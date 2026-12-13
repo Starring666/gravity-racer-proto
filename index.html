@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GRAVITY LAB — 极简重力赛车物理原型</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top Telemetry HUD -->
+  <header class="hud-top">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>GRAVITY LAB</h1>
+        <p>无动力重力改装原型 v0.1</p>
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div class="metric">
+        <span class="label">用时 TIME</span>
+        <span class="value" id="hud-time">0.00<small>s</small></span>
+      </div>
+      <div class="metric">
+        <span class="label">时速 SPEED</span>
+        <span class="value" id="hud-speed">0<small>km/h</small></span>
+      </div>
+      <div class="metric">
+        <span class="label">最佳 BEST</span>
+        <span class="value accent" id="hud-best">--.--<small>s</small></span>
+      </div>
+    </div>
+
+    <div class="cam-controls">
+      <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 跟随</button>
+      <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
+    </div>
+  </header>
+
+  <!-- Live Status Pills (e.g. Ice melting, Spring fired, Soap sliding) -->
+  <div id="status-badges" class="status-badges"></div>
+
+  <!-- Progress Bar -->
+  <div class="progress-wrap">
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+      <div class="progress-ghost" id="progress-ghost" title="最佳影子车位置"></div>
+    </div>
+    <div class="progress-labels">
+      <span>START</span>
+      <span id="hud-dist">0m / 180m</span>
+      <span>FINISH</span>
+    </div>
+  </div>
+
+  <!-- Right Control Panel (Garage & Tuning) -->
+  <aside class="panel">
+    <div class="panel-section">
+      <h2>选择赛道 TRACK</h2>
+      <div class="segmented" id="track-selector">
+        <button data-track="speed" class="active">极速长坡</button>
+        <button data-track="jump">飞跃断桥</button>
+        <button data-track="bumps">搓衣板</button>
+      </div>
+      <p class="hint" id="track-desc">经典下坡冲刺，考验势能转化、重心与滚阻。</p>
+    </div>
+
+    <div class="panel-section">
+      <h2>配重与重心 WEIGHT &amp; CoM</h2>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>配重块重量</span>
+          <strong id="val-weight">2.5 kg</strong>
+        </div>
+        <input type="range" id="slider-weight" min="0" max="6" step="0.5" value="2.5" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>配重位置 (重心)</span>
+          <strong id="val-com">居中 (0.0)</strong>
+        </div>
+        <input type="range" id="slider-com" min="-1" max="1" step="0.1" value="0" />
+        <div class="slider-ticks">
+          <span>← 偏尾 (高势能)</span>
+          <span>偏头 (稳落地) →</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h2>轮组配置 WHEELS</h2>
+      <div class="option-grid" id="wheel-selector">
+        <button data-wheel="standard" class="option-card active">
+          <span class="opt-title">标准胶胎</span>
+          <span class="opt-sub">均衡抓地与滚阻</span>
+        </button>
+        <button data-wheel="ceramic" class="option-card">
+          <span class="opt-title">陶瓷窄轮</span>
+          <span class="opt-sub">极低滚阻 / 易颠簸</span>
+        </button>
+        <button data-wheel="monster" class="option-card">
+          <span class="opt-title">越野大脚</span>
+          <span class="opt-sub">稳过颠簸 / 风阻高</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h2>脑洞改装件 SPECIAL MOD</h2>
+      <div class="option-grid cols-2" id="mod-selector">
+        <button data-mod="none" class="option-card active">
+          <span class="opt-title">无改装</span>
+          <span class="opt-sub">素车基准</span>
+        </button>
+        <button data-mod="spoiler" class="option-card">
+          <span class="opt-title">空气尾翼</span>
+          <span class="opt-sub">减风阻 + 下压力</span>
+        </button>
+        <button data-mod="soap" class="option-card">
+          <span class="opt-title">洗洁精底盘</span>
+          <span class="opt-sub">翻车也能丝滑冲刺</span>
+        </button>
+        <button data-mod="ice" class="option-card">
+          <span class="opt-title">融化冰块</span>
+          <span class="opt-sub">前期重加速 后期变轻</span>
+        </button>
+        <button data-mod="spring" class="option-card">
+          <span class="opt-title">定时弹簧</span>
+          <span class="opt-sub">2.2秒后自动弹射</span>
+        </button>
+        <button data-mod="magnet" class="option-card">
+          <span class="opt-title">磁力底盘</span>
+          <span class="opt-sub">强力吸附不脱轨</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel-actions">
+      <button id="btn-launch" class="btn-primary">释放赛车 (Space)</button>
+      <button id="btn-reset" class="btn-secondary">重置车库 (R)</button>
+    </div>
+  </aside>
+
+  <!-- Finish Banner -->
+  <div id="finish-modal" class="finish-modal hidden">
+    <div class="finish-card">
+      <div class="finish-badge" id="finish-badge">冲线完成</div>
+      <div class="finish-time" id="finish-time">6.42s</div>
+      <div class="finish-delta" id="finish-delta">新纪录!</div>
+      <div class="finish-stats">
+        <div>
+          <span>最高时速</span>
+          <strong id="finish-top-speed">0 km/h</strong>
+        </div>
+        <div>
+          <span>状态</span>
+          <strong id="finish-status">完美完赛</strong>
+        </div>
+      </div>
+      <div class="finish-actions">
+        <button id="btn-retry" class="btn-primary">再跑一次 / 调校 (Space)</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
