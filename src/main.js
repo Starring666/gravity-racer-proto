@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=7';
-import { buildRapierCar } from './car.js?v=7';
-import { GhostSystem } from './ghost.js?v=7';
-import { drawAttitudeHUD } from './hud.js?v=7';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=8';
+import { buildRapierCar } from './car.js?v=8';
+import { GhostSystem } from './ghost.js?v=8';
+import { drawAttitudeHUD } from './hud.js?v=8';
+import { LATEST_BUILD } from './changelog.js?v=8';
 
 // --- App State ---
 const state = {
@@ -596,6 +597,13 @@ renderer.domElement.addEventListener('wheel', (e) => {
 
 window.addEventListener('keydown', (e) => {
   state.keys[e.code] = true;
+  if (noticeModal && !noticeModal.classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      noticeModal.classList.add('hidden');
+    }
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     if (state.mode === 'finished') resetToGarage();
@@ -618,6 +626,23 @@ const sidePanel = document.getElementById('side-panel');
 if (btnTogglePanel && sidePanel) {
   btnTogglePanel.addEventListener('click', () => {
     sidePanel.classList.toggle('collapsed');
+  });
+}
+
+// --- Update Announcement Modal (always shown on page refresh) ---
+const noticeModal = document.getElementById('notice-modal');
+if (noticeModal) {
+  document.getElementById('notice-ver').textContent = LATEST_BUILD.version;
+  document.getElementById('notice-time').textContent = LATEST_BUILD.time;
+  document.getElementById('notice-title').textContent = LATEST_BUILD.title;
+  document.getElementById('notice-list').innerHTML = LATEST_BUILD.notes
+    .map((n) => `<li>${n}</li>`)
+    .join('');
+
+  const closeNotice = () => noticeModal.classList.add('hidden');
+  document.getElementById('btn-close-notice').addEventListener('click', closeNotice);
+  noticeModal.addEventListener('click', (e) => {
+    if (e.target === noticeModal) closeNotice();
   });
 }
 
