@@ -353,21 +353,21 @@ function updateCamera(dt) {
   dirLight.target.position.set(p.x, p.y, 0);
 
   if (state.mode === 'garage' && state.camMode !== 1) {
-    // Clean close-up 3/4 view of the car on the starting ramp
-    camTargetPos.set(p.x + 3.2, p.y + 2.4, 7.2);
-    camLookAt.set(p.x + 0.4, p.y + 0.1, 0);
+    // 车尾后上方斜视角，方便在发车前观察配重与改装件
+    camTargetPos.set(p.x - 5.2, p.y + 2.8, p.z + 3.4);
+    camLookAt.set(p.x + 2.0, p.y + 0.1, p.z);
   } else if (state.camMode === 0) {
-    // Dynamic 3/4 Chase Camera
-    camTargetPos.set(p.x - 9.5, p.y + 5.8, 13.5);
-    camLookAt.set(p.x + 5.5, p.y - 0.5, 0);
+    // 标准赛车追尾视角：车尾正后上方，向前俯瞰赛道
+    camTargetPos.set(p.x - 8.2, p.y + 3.6, p.z);
+    camLookAt.set(p.x + 14.0, p.y - 1.2, p.z);
   } else if (state.camMode === 1) {
-    // Pure Side Profile (great for inspecting suspension & pitch!)
+    // 侧面观察视角（观察悬架与重心俯仰）
     camTargetPos.set(p.x + 3.5, p.y + 2.0, 18.5);
     camLookAt.set(p.x + 3.5, p.y + 0.5, 0);
   } else {
-    // Close-up Action Cam
-    camTargetPos.set(p.x - 5.2, p.y + 2.8, 6.2);
-    camLookAt.set(p.x + 2.5, p.y, 0);
+    // 贴地低机位追尾（速度感更强）
+    camTargetPos.set(p.x - 5.4, p.y + 1.8, p.z);
+    camLookAt.set(p.x + 18.0, p.y - 0.5, p.z);
   }
 
   const smooth = 1 - Math.exp(-7.5 * dt);
@@ -492,7 +492,7 @@ btnLaunch.addEventListener('click', launchRace);
 btnReset.addEventListener('click', resetToGarage);
 btnRetry.addEventListener('click', resetToGarage);
 
-const camNames = ['跟随', '侧面', '近景'];
+const camNames = ['追尾', '侧面', '贴地'];
 btnCam.addEventListener('click', () => {
   state.camMode = (state.camMode + 1) % camNames.length;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
