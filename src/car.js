@@ -546,8 +546,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // --- AAA Racing Game Analytical Smooth Wall-Slide (Trackmania / Hot Wheels Unleashed 方案) ---
-    // 不靠三角网格硬撞护栏，而是沿连续 3D 样条法线直接消除“冲出护栏的法向速度”，保留 100% 前向滑行 + 温和擦墙阻力！
+    // --- AAA Racing Game Analytical Smooth Wall-Slide (真实风火轮顺轨弯道物理) ---
+    // 原理：光滑弯道护栏对车施加的是“向心法向力”，垂直于运动方向（不做负功），
+    // 只改变速度方向而不吞噬动能，同时车头/车尾顺着护栏迅速回正，避免四轮横向搓胎把车刹停！
     let rubbingWall = 0;
     if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
       const rel = pThree.clone().sub(trackFrame.pos);
@@ -555,33 +556,36 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const lat = rel.dot(trackFrame.R);
       const maxLat = Math.max(0.06, trackHalfWidth - 0.74);
 
-      // 仅当车身处于护栏高度范围内才贴墙滑行（飞跃断桥或高空腾空时完全自由！）
       if (heightAboveDeck > -0.45 && heightAboveDeck < 2.2) {
         if (Math.abs(lat) > maxLat) {
-          const wallSign = Math.sign(lat); // +1 右护栏, -1 左护栏
+          const wallSign = Math.sign(lat);
           rubbingWall = wallSign;
 
-          // 1) 无反弹平滑贴回护栏内沿（零弹飞、零卡顿）
+          // 1) 平滑贴回护栏内沿（零反弹）
           const excess = Math.abs(lat) - maxLat;
           pThree.addScaledVector(trackFrame.R, -wallSign * excess);
           body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
 
-          // 2) 只消掉撞向墙面的侧向速度分量，完整保留沿赛道切线向前的速度，并施加可控擦墙阻力
-          const vOut = vLin.dot(trackFrame.R) * wallSign;
-          if (vOut > 0) {
-            vLin.addScaledVector(trackFrame.R, -wallSign * vOut);
+          // 2) 能量守恒弯道导向：把水平面内的合速度顺着赛道切线重定向（法向力不做功，只扣与赛道同等的极低滚阻！）
+          const vT = vLin.dot(trackFrame.T);
+          const vR = vLin.dot(trackFrame.R);
+          const vU = vLin.dot(trackFrame.U);
+          if (vR * wallSign > 0) {
+            const planarSpeed = Math.hypot(Math.max(0, vT), vR);
+            const wallDecel = (isSoap ? 0.0005 : wheelSpec.rollDrag) * 22.0;
+            const keptSpeed = Math.max(0, planarSpeed - wallDecel * dt);
+            vLin.set(0, 0, 0)
+              .addScaledVector(trackFrame.T, keptSpeed)
+              .addScaledVector(trackFrame.U, vU);
+            body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
           }
-          // 护栏摩擦阻力与赛道滚阻保持一致（极低顺滑，高速贴墙过弯不再掉速！）
-          const wallDecel = (isSoap ? 0.0005 : wheelSpec.rollDrag) * 22.0;
-          const vForward = vLin.dot(trackFrame.T);
-          if (vForward > 0.2) {
-            const drop = Math.min(vForward, wallDecel * dt);
-            vLin.addScaledVector(trackFrame.T, -drop);
-          }
-          body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
 
-          // 3) 温和抑制撞墙瞬间产生的甩尾/翻滚角速度，让车像真风火轮一样丝滑贴墙过弯
-          body.setAngvel({ x: av.x * 0.85, y: av.y * 0.75, z: av.z * 0.85 }, true);
+          // 3) 车身航向顺轨对齐护栏：防止车头斜插墙面导致四轮横向死搓把车刹停！
+          const targetBasis = new THREE.Matrix4().makeBasis(trackFrame.T, trackFrame.U, trackFrame.R);
+          const targetQuat = new THREE.Quaternion().setFromRotationMatrix(targetBasis);
+          qThree.slerp(targetQuat, Math.min(1, 14.0 * dt));
+          body.setRotation({ x: qThree.x, y: qThree.y, z: qThree.z, w: qThree.w }, true);
+          body.setAngvel({ x: av.x * 0.7, y: av.y * 0.4, z: av.z * 0.7 }, true);
         }
       }
     }
