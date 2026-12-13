@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=4';
-import { buildRapierCar } from './car.js?v=4';
-import { GhostSystem } from './ghost.js?v=4';
-import { drawAttitudeHUD } from './hud.js?v=4';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=5';
+import { buildRapierCar } from './car.js?v=5';
+import { GhostSystem } from './ghost.js?v=5';
+import { drawAttitudeHUD } from './hud.js?v=5';
 
 // --- App State ---
 const state = {
@@ -390,7 +390,8 @@ function animate(now) {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 6) {
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef);
+      const trackT = currentTrack.spline.sample(state.currentS).T;
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackT);
       world.timestep = FIXED_DT;
       world.step();
       state.raceTime += FIXED_DT;

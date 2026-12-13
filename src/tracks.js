@@ -163,7 +163,7 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
-  const segStep = 1.5;
+  const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
   for (let s = 0; s < spline.length - segStep; s += segStep) {
     const a = spline.sample(s);
     const b = spline.sample(s + segStep);
@@ -233,11 +233,11 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
   trackMesh.receiveShadow = true;
   group.add(trackMesh);
 
-  // Rapier3D Fixed Trimesh Collider (100% exact match with the 3D curved/banked track!)
+  // Rapier3D Fixed Trimesh Collider (low wall-rub friction so car glides along guardrails without ever snagging!)
   const fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   const trimeshDesc = RAPIER.ColliderDesc.trimesh(posArr, idxArr)
-    .setFriction(0.55)
-    .setRestitution(0.06);
+    .setFriction(0.05)
+    .setRestitution(0.02);
   const trackCollider = world.createCollider(trimeshDesc, fixedBody);
 
   // Support Pillars down to Studio Floor

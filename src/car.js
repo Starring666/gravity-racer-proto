@@ -175,7 +175,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const modSpec = MODS[config.mod] || MODS.none;
 
   const isSoap = !!modSpec.soapSlide;
-  const chassisFriction = isSoap ? 0.005 : 0.45;
+  // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
+  const chassisFriction = isSoap ? 0.002 : 0.045;
   const rideH = wheelSpec.radius + wheelSpec.restLen * 0.85 + 0.18;
 
   // Initial world pose aligned to starting ramp frame (T, U, R)
@@ -189,27 +190,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     .setRotation({ x: startQuat.x, y: startQuat.y, z: startQuat.z, w: startQuat.w })
     .setCcdEnabled(true)
     .setLinearDamping(0.0)
-    .setAngularDamping(0.22);
+    .setAngularDamping(0.35);
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Main Chassis Collider
+  // Smooth Rounded-Corner Chassis Collider (roundCuboid) — glides smoothly along curved guardrails, NEVER snags!
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.cuboid(1.52, 0.22, 0.72)
-      .setTranslation(0.02, 0.05, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.26, 0.12, 0.48, 0.20)
+      .setTranslation(0.02, 0.08, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
-      .setRestitution(0.06),
+      .setRestitution(0.02),
     body
   );
 
-  // Roof/Cabin Collider
+  // Rounded Roof/Cabin Collider
   const cabinCol = world.createCollider(
-    RAPIER.ColliderDesc.cuboid(0.58, 0.19, 0.46)
+    RAPIER.ColliderDesc.roundCuboid(0.46, 0.12, 0.34, 0.12)
       .setTranslation(-0.18, 0.44, 0)
       .setMass(0.8)
       .setFriction(chassisFriction)
-      .setRestitution(0.05),
+      .setRestitution(0.02),
     body
   );
 
@@ -399,7 +400,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + Special Mods on True 6-DOF RigidBody
    */
-  function applyForces(dt, raceTime, springFiredRef) {
+  function applyForces(dt, raceTime, springFiredRef, trackTangent) {
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -532,6 +533,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (groundedCount > 0) {
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
+
+      // 温和的导向自回正力矩（类似风火轮车头圆角+窄槽的自然顺轨效应）：防止车在窄弯道里横过来斜卡在两侧护栏之间！
+      if (trackTangent && speed > 1.5) {
+        const alignAxis = new THREE.Vector3().crossVectors(fwdW, trackTangent);
+        const yawAlign = alignAxis.dot(upW);
+        const alignK = 22.0;
+        body.addTorque(
+          { x: upW.x * yawAlign * alignK, y: upW.y * yawAlign * alignK, z: upW.z * yawAlign * alignK },
+          true
+        );
+      }
     }
 
     // 4. Aerodynamic Drag (independent of mass => heavier cars punch through air faster!)
