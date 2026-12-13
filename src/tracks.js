@@ -148,19 +148,28 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
   const group = new THREE.Group();
 
   const hw = (CAR_WIDTH * trackWidthMult) * 0.5;
-  const railH = 0.52;      // Solid Hot Wheels guardrail height
+  const railH = 0.58;      // 视觉护栏保持风火轮经典矮挡板造型
+  const physRailH = 1.55;  // 物理隐形防飞出加高护栏（防止高速圆角底盘顺着矮挡板顶沿爬出赛道）
   const railThick = 0.18;  // Solid guardrail wall thickness
   const deckThick = 0.30;  // Solid track deck thickness
   const outHW = hw + railThick;
 
-  // Build watertight extruded U-channel vertices & indices (used by BOTH Three.js and Rapier3D Trimesh!)
+  // 视觉网格（矮护栏）与物理网格（加高防飞出内墙）分开生成，既美观又绝不弹飞出轨！
   const positions = [];
   const indices = [];
+  const physPositions = [];
+  const physIndices = [];
 
+  function pushQuadTo(posList, idxList, p0, p1, p2, p3) {
+    const base = posList.length / 3;
+    posList.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+    idxList.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
   function pushQuad(p0, p1, p2, p3) {
-    const base = positions.length / 3;
-    positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    pushQuadTo(positions, indices, p0, p1, p2, p3);
+  }
+  function pushPhysQuad(p0, p1, p2, p3) {
+    pushQuadTo(physPositions, physIndices, p0, p1, p2, p3);
   }
 
   const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
@@ -182,17 +191,23 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     const aBotL = pt(a, -outHW, -deckThick), bBotL = pt(b, -outHW, -deckThick);
     const aBotR = pt(a,  outHW, -deckThick), bBotR = pt(b,  outHW, -deckThick);
 
-    // Top deck (facing +U)
+    // Visual Top & Bottom deck
     pushQuad(aInL, aInR, bInR, bInL);
-    // Bottom deck (facing -U)
     pushQuad(aBotR, aBotL, bBotL, bBotR);
 
-    // Left Rail (inner, top lip, outer skirt)
+    // Physics Top deck + Tall Smooth Containment Side Walls (zero bounce, never climbs over rail!)
+    pushPhysQuad(aInL, aInR, bInR, bInL);
+    const aPhysLT = pt(a, -hw, physRailH), bPhysLT = pt(b, -hw, physRailH);
+    const aPhysRT = pt(a,  hw, physRailH), bPhysRT = pt(b,  hw, physRailH);
+    pushPhysQuad(aPhysLT, aInL, bInL, bPhysLT);
+    pushPhysQuad(aInR, aPhysRT, bPhysRT, bInR);
+
+    // Visual Left Rail (inner, top lip, outer skirt)
     pushQuad(aInLT, aInL, bInL, bInLT);
     pushQuad(aOutLT, aInLT, bInLT, bOutLT);
     pushQuad(aBotL, aOutLT, bOutLT, bBotL);
 
-    // Right Rail (inner, top lip, outer skirt)
+    // Visual Right Rail (inner, top lip, outer skirt)
     pushQuad(aInR, aInRT, bInRT, bInR);
     pushQuad(aInRT, aOutRT, bOutRT, bInRT);
     pushQuad(aOutRT, aBotR, bBotR, bOutRT);
@@ -214,6 +229,8 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
 
   const posArr = new Float32Array(positions);
   const idxArr = new Uint32Array(indices);
+  const physPosArr = new Float32Array(physPositions);
+  const physIdxArr = new Uint32Array(physIndices);
 
   // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal!)
   const trackGeo = new THREE.BufferGeometry();
@@ -233,11 +250,11 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
   trackMesh.receiveShadow = true;
   group.add(trackMesh);
 
-  // Rapier3D Fixed Trimesh Collider (low wall-rub friction so car glides along guardrails without ever snagging!)
+  // Rapier3D Fixed Trimesh Collider (zero restitution so car hugs guardrails smoothly instead of bouncing out!)
   const fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  const trimeshDesc = RAPIER.ColliderDesc.trimesh(posArr, idxArr)
+  const trimeshDesc = RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr)
     .setFriction(0.05)
-    .setRestitution(0.02);
+    .setRestitution(0.0);
   const trackCollider = world.createCollider(trimeshDesc, fixedBody);
 
   // Support Pillars down to Studio Floor

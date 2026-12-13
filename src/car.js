@@ -194,13 +194,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Smooth Rounded-Corner Chassis Collider (roundCuboid) — glides smoothly along curved guardrails, NEVER snags!
+  // Smooth Rounded-Corner Chassis Collider (zero restitution so it hugs guardrails instead of bouncing!)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.26, 0.12, 0.48, 0.20)
-      .setTranslation(0.02, 0.08, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.26, 0.12, 0.48, 0.18)
+      .setTranslation(0.02, 0.04, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
-      .setRestitution(0.02),
+      .setRestitution(0.0),
     body
   );
 
@@ -210,7 +210,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       .setTranslation(-0.18, 0.44, 0)
       .setMass(0.8)
       .setFriction(chassisFriction)
-      .setRestitution(0.02),
+      .setRestitution(0.0),
     body
   );
 
