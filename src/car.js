@@ -87,7 +87,7 @@ export function createSupercarVisual(isGhost = false) {
     [V.skirtFL, V.skirtFR, V.skirtRR, V.skirtRL],
   ];
 
-  // True Automotive High-Gloss Clearcoat Paint (Three.js MeshPhysicalMaterial!)
+  // True Automotive Mirror-Gloss Clearcoat Paint (high-contrast liquid mirror reflection!)
   const paintMat = isGhost
     ? new THREE.MeshStandardMaterial({
         color: 0x3b82f6,
@@ -97,37 +97,38 @@ export function createSupercarVisual(isGhost = false) {
         depthWrite: false,
       })
     : new THREE.MeshPhysicalMaterial({
-        color: 0xdc1a16,          // Deep vivid Ferrari/Lambo red
-        roughness: 0.14,
-        metalness: 0.08,
-        clearcoat: 1.0,           // Full mirror clearcoat layer
-        clearcoatRoughness: 0.025,
+        color: 0xc80e0c,           // 深邃高饱和超跑红底漆
+        roughness: 0.07,           // 极光滑底层
+        metalness: 0.32,           // 细腻金属漆底，增强镜面深邃感
+        clearcoat: 1.0,            // 100% 透明镜面清漆层
+        clearcoatRoughness: 0.008, // 纯镜面级清漆粗糙度
+        ior: 1.8,
         reflectivity: 1.0,
-        envMapIntensity: 1.7,
+        envMapIntensity: 2.6,      // 强镜面环境反射
         side: THREE.DoubleSide,
       });
 
   const glassMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x0c131f,
-        roughness: 0.04,
-        metalness: 0.1,
+        color: 0x050912,
+        roughness: 0.02,
+        metalness: 0.25,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        envMapIntensity: 2.1,
+        clearcoatRoughness: 0.005,
+        envMapIntensity: 3.0,
         side: THREE.DoubleSide,
       });
 
   const carbonMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x1a1d24,
-        roughness: 0.22,
-        metalness: 0.35,
-        clearcoat: 0.75,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.2,
+        color: 0x161920,
+        roughness: 0.16,
+        metalness: 0.45,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.8,
         side: THREE.DoubleSide,
       });
 
@@ -355,12 +356,34 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   const wheelState = [
-    { dist: wheelSpec.restLen, grounded: false },
-    { dist: wheelSpec.restLen, grounded: false },
-    { dist: wheelSpec.restLen, grounded: false },
-    { dist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
   ];
   let wheelSpin = 0;
+
+  // Sub-frame interpolation state (eliminates fixed-timestep micro-jitter completely!)
+  const prevPos = startPos.clone();
+  const prevQuat = startQuat.clone();
+  const currPos = startPos.clone();
+  const currQuat = startQuat.clone();
+  const interpPos = startPos.clone();
+  const interpQuat = startQuat.clone();
+
+  function capturePrevPose() {
+    const t = body.translation();
+    const r = body.rotation();
+    prevPos.set(t.x, t.y, t.z);
+    prevQuat.set(r.x, r.y, r.z, r.w);
+  }
+
+  function captureCurrPose() {
+    const t = body.translation();
+    const r = body.rotation();
+    currPos.set(t.x, t.y, t.z);
+    currQuat.set(r.x, r.y, r.z, r.w);
+  }
 
   // Reusable scratch vectors (zero GC churn per frame)
   const qThree = new THREE.Quaternion();
@@ -379,20 +402,20 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const rightProj = new THREE.Vector3();
   const totalForce = new THREE.Vector3();
 
-  function syncPose() {
-    const t = body.translation();
-    const r = body.rotation();
-    pThree.set(t.x, t.y, t.z);
-    qThree.set(r.x, r.y, r.z, r.w);
-    rootGroup.position.copy(pThree);
-    rootGroup.quaternion.copy(qThree);
+  function syncPose(alpha = 1.0) {
+    interpPos.lerpVectors(prevPos, currPos, alpha);
+    interpQuat.slerpQuaternions(prevQuat, currQuat, alpha);
 
-    upW.set(0, 1, 0).applyQuaternion(qThree);
+    rootGroup.position.copy(interpPos);
+    rootGroup.quaternion.copy(interpQuat);
+
+    upW.set(0, 1, 0).applyQuaternion(interpQuat);
 
     for (let i = 0; i < 4; i++) {
-      anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
-      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].dist);
-      wheelMeshes[i].quaternion.copy(qThree);
+      wheelState[i].smoothDist += (wheelState[i].dist - wheelState[i].smoothDist) * 0.45;
+      anchorW.copy(wheelAnchors[i]).applyQuaternion(interpQuat).add(interpPos);
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist);
+      wheelMeshes[i].quaternion.copy(interpQuat);
       wheelMeshes[i].rotateZ(-wheelSpin);
     }
   }
@@ -632,12 +655,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     return { groundedCount, isFlipped, rubbingWall, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
-  syncPose();
+  syncPose(1.0);
 
   return {
     body,
     rootGroup,
     wheelMeshes,
+    capturePrevPose,
+    captureCurrPose,
     syncPose,
     applyForces,
     dispose() {

@@ -240,8 +240,9 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
 
   const trackMat = new THREE.MeshStandardMaterial({
     color: 0xee4818, // 经典风火轮橙红色
-    roughness: 0.72, // 哑光金属质感（无镜面反光）
-    metalness: 0.25,
+    roughness: 0.78, // 哑光金属质感（压低环境反射，把镜面高光留给车身！）
+    metalness: 0.22,
+    envMapIntensity: 0.18,
     side: THREE.DoubleSide,
   });
 

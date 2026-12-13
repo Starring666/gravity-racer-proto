@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=10';
-import { buildRapierCar } from './car.js?v=10';
-import { GhostSystem } from './ghost.js?v=10';
-import { drawAttitudeHUD } from './hud.js?v=10';
-import { LATEST_BUILD } from './changelog.js?v=10';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=11';
+import { buildRapierCar } from './car.js?v=11';
+import { GhostSystem } from './ghost.js?v=11';
+import { drawAttitudeHUD } from './hud.js?v=11';
+import { LATEST_BUILD } from './changelog.js?v=11';
 
 // --- App State ---
 const state = {
@@ -55,32 +55,42 @@ function resizeHud() {
 }
 resizeHud();
 
-// --- Custom Studio Showroom HDRI Environment (for authentic mirror clearcoat carpaint!) ---
+// --- High-Contrast Showroom HDRI Environment (makes clearcoat carpaint reflect like liquid glass!) ---
 function buildStudioEnvironment() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0xdfe6f0);
+  // 深色高反差影棚穹顶（仅用于环境反射，不影响明亮的背景）——让纯白灯条在车漆上形成极锐利的镜面反射！
+  envScene.background = new THREE.Color(0x161c26);
 
-  // Overhead bright studio softbox light panels
-  const brightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 4.6, 4.8) });
-  for (let x = -20; x <= 20; x += 10) {
-    for (let z = -20; z <= 20; z += 14) {
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 9.5), brightMat);
-      strip.position.set(x, 14, z);
-      strip.rotation.x = Math.PI / 2;
-      envScene.add(strip);
-    }
+  // 超亮锐利头顶条形棚灯箱（直接映出清晰镜面灯带）
+  const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(10.0, 10.4, 11.2) });
+  for (let x = -24; x <= 24; x += 12) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 36.0), stripMat);
+    strip.position.set(x, 14, 0);
+    strip.rotation.x = Math.PI / 2;
+    envScene.add(strip);
   }
-  // Horizon glow band + dark ground bounce for crisp metallic/clearcoat contrast
+
+  // 左右两侧横向补光灯带（让车身侧面棱面也有极强镜面反光层次）
+  const sideStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.5, 7.0, 8.0) });
+  for (const side of [-1, 1]) {
+    const sLight = new THREE.Mesh(new THREE.PlaneGeometry(42, 3.2), sideStripMat);
+    sLight.position.set(0, 6.5, side * 20);
+    sLight.lookAt(0, 6.5, 0);
+    envScene.add(sLight);
+  }
+
+  // 地平线微亮反射环 + 深色地面反射
   const groundBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(120, 120),
-    new THREE.MeshBasicMaterial({ color: 0x3a3e46 })
+    new THREE.PlaneGeometry(140, 140),
+    new THREE.MeshBasicMaterial({ color: 0x0c0f14 })
   );
-  groundBounce.position.y = -12;
+  groundBounce.position.y = -10;
   groundBounce.rotation.x = -Math.PI / 2;
   envScene.add(groundBounce);
 
-  const envRT = pmrem.fromScene(envScene, 0.02);
+  // sigma = 0.0 保留最锐利的镜面灯条边缘！
+  const envRT = pmrem.fromScene(envScene, 0.0);
   scene.environment = envRT.texture;
   pmrem.dispose();
 }
@@ -391,18 +401,26 @@ function animate(now) {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 6) {
+      currentCar.capturePrevPose();
       const tPos = currentCar.body.translation();
       state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
       telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw);
       world.timestep = FIXED_DT;
       world.step();
+      currentCar.captureCurrPose();
       state.raceTime += FIXED_DT;
       accumulator -= FIXED_DT;
       steps++;
     }
 
-    currentCar.syncPose();
+    // 亚帧平滑插值（完全消除 60Hz/120Hz 屏幕与固定物理步长不同步导致的微小抽搐！）
+    const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+    currentCar.syncPose(interpAlpha);
+
+    // 相机与 HUD 统一使用插值后的平滑视觉坐标
+    const renderPos = currentCar.rootGroup.position;
+    const renderQuat = currentCar.rootGroup.quaternion;
 
     if (telemetry) {
       const { pos, quat, speedKmh, isFlipped, iceRemain, magnetActive, groundedCount } = telemetry;
@@ -457,8 +475,13 @@ function animate(now) {
         state.stallTimer = 0;
       }
 
-      updateCamera(dt, pos, speedKmh);
-      drawAttitudeHUD(hudCanvas, telemetry.fwd, telemetry.right, telemetry.up, state.camMode !== 4);
+      updateCamera(dt, renderPos, speedKmh);
+      const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(renderQuat);
+      const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(renderQuat);
+      const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(renderQuat);
+      drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
+    } else {
+      updateCamera(dt, renderPos, state.topSpeedKmh);
     }
   } else {
     const pos = currentCar.rootGroup.position;
