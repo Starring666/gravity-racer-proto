@@ -400,6 +400,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + Special Mods on True 6-DOF RigidBody
    */
   function applyForces(dt, raceTime, springFiredRef) {
+    // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
+    body.resetForces(true);
+    body.resetTorques(true);
+
     const t = body.translation();
     const r = body.rotation();
     const lv = body.linvel();
@@ -456,21 +460,22 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
       const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
       const hit = world.castRayAndGetNormal(ray, maxRay, true, undefined, undefined, undefined, body);
 
-      if (hit && hit.timeOfImpact <= maxRay) {
+      const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
+      if (hit && toi <= maxRay) {
         groundedCount++;
         wheelState[i].grounded = true;
-        wheelState[i].dist = Math.max(0.04, hit.timeOfImpact - wheelSpec.radius);
+        wheelState[i].dist = Math.max(0.04, toi - wheelSpec.radius);
 
-        const compression = maxRay - hit.timeOfImpact;
+        const compression = maxRay - toi;
         hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
 
         // Exact 3D contact point & point velocity (v_lin + omega × r)
-        contactW.copy(anchorW).addScaledVector(upW, -hit.timeOfImpact);
+        contactW.copy(anchorW).addScaledVector(upW, -toi);
         rVec.copy(contactW).sub(comVec);
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const Fn = Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn);
+        const Fn = Math.min(650, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
 
         // Project car forward & right onto road tangent plane
         fwdProj.copy(fwdW).addScaledVector(hitN, -fwdW.dot(hitN));
