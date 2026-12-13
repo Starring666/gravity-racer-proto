@@ -170,7 +170,7 @@ export function createSupercarVisual(isGhost = false) {
  * - 4-Wheel Independent Raycast Suspension
  * - 48-Segment Perfectly Round 3D Wheels
  */
-export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
+export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle) {
   const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const modSpec = MODS[config.mod] || MODS.none;
 
@@ -454,20 +454,30 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
     let groundedCount = 0;
     const comW = body.worldCom();
     const comVec = new THREE.Vector3(comW.x, comW.y, comW.z);
+    const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
 
     for (let i = 0; i < 4; i++) {
       anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
       const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
-      const hit = world.castRayAndGetNormal(ray, maxRay, true, undefined, undefined, undefined, body);
+      // solid=false + EXCLUDE_DYNAMIC guarantees wheel rays ONLY hit the fixed 3D track trimesh!
+      const hit = world.castRayAndGetNormal(ray, maxRay, false, excludeDynFlag);
 
       const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
-      if (hit && toi <= maxRay) {
+      const isTrack = hit && (!trackColliderHandle || !hit.collider || hit.collider.handle === trackColliderHandle);
+      if (isTrack && toi > 0.02 && toi <= maxRay) {
+        hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
+        // Only treat surfaces facing upward relative to the car as drivable road (prevents wall/underside kick!)
+        if (hitN.dot(upW) < 0.35) {
+          wheelState[i].grounded = false;
+          wheelState[i].dist = wheelSpec.restLen;
+          continue;
+        }
+
         groundedCount++;
         wheelState[i].grounded = true;
         wheelState[i].dist = Math.max(0.04, toi - wheelSpec.radius);
 
         const compression = maxRay - toi;
-        hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
 
         // Exact 3D contact point & point velocity (v_lin + omega × r)
         contactW.copy(anchorW).addScaledVector(upW, -toi);
@@ -475,7 +485,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const Fn = Math.min(650, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+        const Fn = Math.min(280, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+
+        // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
+        body.addForceAtPoint(
+          { x: hitN.x * Fn, y: hitN.y * Fn, z: hitN.z * Fn },
+          { x: anchorW.x, y: anchorW.y, z: anchorW.z },
+          true
+        );
 
         // Project car forward & right onto road tangent plane
         fwdProj.copy(fwdW).addScaledVector(hitN, -fwdW.dot(hitN));
@@ -486,22 +503,24 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
 
-        // Lateral tire grip (resists sideways skidding in 3D turns!)
+        // Lateral tire grip & rolling resistance applied with realistic rollInfluence=0.14
+        // (prevents self-exciting roll-bounce flips while keeping real CoM-height lean in curves!)
         const gripMult = config.mod === 'magnet' ? 1.8 : 1.0;
         const maxLatF = Fn * wheelSpec.latGrip * gripMult;
-        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * wheelSpec.latGrip, -maxLatF, maxLatF);
-
-        // Low rolling resistance along wheel travel direction
+        const fLat = THREE.MathUtils.clamp(-vLat * 10.0 * wheelSpec.latGrip, -maxLatF, maxLatF);
         const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
-          .addScaledVector(hitN, Fn)
           .addScaledVector(rightProj, fLat)
           .addScaledVector(fwdProj, fRoll);
 
+        const gripPtX = comVec.x + (contactW.x - comVec.x) * 0.14;
+        const gripPtY = comVec.y + (contactW.y - comVec.y) * 0.14;
+        const gripPtZ = comVec.z + (contactW.z - comVec.z) * 0.14;
+
         body.addForceAtPoint(
           { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: contactW.x, y: contactW.y, z: contactW.z },
+          { x: gripPtX, y: gripPtY, z: gripPtZ },
           true
         );
       } else {
@@ -545,7 +564,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
     let magnetActive = false;
     if (config.mod === 'magnet') {
       const mRay = new RAPIER.Ray({ x: pThree.x, y: pThree.y, z: pThree.z }, downDir);
-      const mHit = world.castRayAndGetNormal(mRay, 2.8, true, undefined, undefined, undefined, body);
+      const mHit = world.castRayAndGetNormal(mRay, 2.8, false, excludeDynFlag);
       if (mHit) {
         magnetActive = true;
         const mf = modSpec.magForce * mass * 0.22;

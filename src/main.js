@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js';
-import { buildRapierCar } from './car.js';
-import { GhostSystem } from './ghost.js';
-import { drawAttitudeHUD } from './hud.js';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=4';
+import { buildRapierCar } from './car.js?v=4';
+import { GhostSystem } from './ghost.js?v=4';
+import { drawAttitudeHUD } from './hud.js?v=4';
 
 // --- App State ---
 const state = {
@@ -218,7 +218,7 @@ function rebuildCar() {
   if (!currentTrack) return;
   if (currentCar) currentCar.dispose();
   const startFrame = currentTrack.spline.sample(currentTrack.spline.startS);
-  currentCar = buildRapierCar(state.config, startFrame, scene, world, RAPIER);
+  currentCar = buildRapierCar(state.config, startFrame, scene, world, RAPIER, currentTrack.trackCollider.handle);
   state.currentS = currentTrack.spline.startS;
 
   // Snap camera behind car on rebuild
