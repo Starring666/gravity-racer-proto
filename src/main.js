@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=11';
-import { buildRapierCar } from './car.js?v=11';
-import { GhostSystem } from './ghost.js?v=11';
-import { drawAttitudeHUD } from './hud.js?v=11';
-import { LATEST_BUILD } from './changelog.js?v=11';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=12';
+import { buildRapierCar } from './car.js?v=12';
+import { GhostSystem } from './ghost.js?v=12';
+import { drawAttitudeHUD } from './hud.js?v=12';
+import { LATEST_BUILD } from './changelog.js?v=12';
 
 // --- App State ---
 const state = {
@@ -358,20 +358,25 @@ function updateCamera(dt, carPos, speedKmh) {
   const lookFr = currentTrack.spline.sample(state.currentS + 14);
   const sm = 1 - Math.exp(-10.0 * dt);
 
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const portraitFovBoost = isPortrait ? 15 : 0;
+
   if (state.camMode === 3) {
     // 车头前上方视角
     camTargetPos.copy(carPos).addScaledVector(fr.T, 6.0).addScaledVector(fr.U, 2.45).addScaledVector(fr.R, 0.85);
     camTargetLook.copy(carPos).addScaledVector(fr.U, 0.25);
-    camera.fov = 50 + Math.min(14, speedKmh * 0.08);
+    camera.fov = 50 + portraitFovBoost + Math.min(14, speedKmh * 0.08);
   } else {
-    let distBack = 6.4, distUp = 2.55, sideOff = 0;
-    if (state.mode === 'garage') { distBack = 5.4; distUp = 2.25; sideOff = 1.25; }
-    else if (state.camMode === 1) { distBack = 4.4; distUp = 1.60; sideOff = 0; }
-    else if (state.camMode === 2) { distBack = 9.0; distUp = 4.50; sideOff = 0; }
+    let distBack = isPortrait ? 7.4 : 6.4;
+    let distUp = isPortrait ? 2.9 : 2.55;
+    let sideOff = 0;
+    if (state.mode === 'garage') { distBack = isPortrait ? 6.4 : 5.4; distUp = 2.4; sideOff = 1.15; }
+    else if (state.camMode === 1) { distBack = isPortrait ? 5.2 : 4.4; distUp = 1.70; sideOff = 0; }
+    else if (state.camMode === 2) { distBack = isPortrait ? 10.5 : 9.0; distUp = 4.80; sideOff = 0; }
 
     camTargetPos.copy(carPos).addScaledVector(fr.T, -distBack).addScaledVector(fr.U, distUp).addScaledVector(fr.R, sideOff);
     camTargetLook.copy(lookFr.pos).addScaledVector(lookFr.U, 0.65);
-    camera.fov = 54 + Math.min(18, speedKmh * 0.09);
+    camera.fov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.09);
   }
 
   const targetUp = fr.U.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 0.28, 0)).normalize();
@@ -643,14 +648,88 @@ window.addEventListener('resize', () => {
   resizeHud();
 });
 
-// Mobile panel toggle
+// Mobile portrait: default tuning drawer collapsed for full-screen 3D view + close button
 const btnTogglePanel = document.getElementById('btn-toggle-panel');
+const btnClosePanel = document.getElementById('btn-close-panel');
 const sidePanel = document.getElementById('side-panel');
+if (sidePanel && window.innerWidth <= 900) {
+  sidePanel.classList.add('collapsed');
+}
 if (btnTogglePanel && sidePanel) {
   btnTogglePanel.addEventListener('click', () => {
     sidePanel.classList.toggle('collapsed');
   });
 }
+if (btnClosePanel && sidePanel) {
+  btnClosePanel.addEventListener('click', () => {
+    sidePanel.classList.add('collapsed');
+  });
+}
+
+// Double-tap (mobile) & Double-click (desktop) on 3D canvas to Launch / Reset!
+function handleDoubleTapLaunch() {
+  if (noticeModal && !noticeModal.classList.contains('hidden')) return;
+  if (sidePanel && window.innerWidth <= 900 && !sidePanel.classList.contains('collapsed')) {
+    sidePanel.classList.add('collapsed');
+  }
+  if (state.mode === 'finished') resetToGarage();
+  else launchRace();
+}
+
+renderer.domElement.addEventListener('dblclick', (e) => {
+  if (state.camMode === 4) return;
+  e.preventDefault();
+  handleDoubleTapLaunch();
+});
+
+let lastTapTime = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+let touchMoved = false;
+
+renderer.domElement.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1) return;
+  touchMoved = false;
+  if (state.camMode === 4) {
+    state.freeCam.dragging = true;
+    state.freeCam.lastX = e.touches[0].clientX;
+    state.freeCam.lastY = e.touches[0].clientY;
+  }
+}, { passive: true });
+
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (e.touches.length !== 1) return;
+  const tx = e.touches[0].clientX;
+  const ty = e.touches[0].clientY;
+  if (state.camMode === 4 && state.freeCam.dragging) {
+    const dx = tx - state.freeCam.lastX;
+    const dy = ty - state.freeCam.lastY;
+    if (Math.hypot(dx, dy) > 4) touchMoved = true;
+    state.freeCam.lastX = tx;
+    state.freeCam.lastY = ty;
+    state.freeCam.yaw += dx * 0.006;
+    state.freeCam.pitch = THREE.MathUtils.clamp(state.freeCam.pitch - dy * 0.006, -1.45, 1.45);
+  } else {
+    touchMoved = true;
+  }
+}, { passive: true });
+
+renderer.domElement.addEventListener('touchend', (e) => {
+  state.freeCam.dragging = false;
+  if (touchMoved || e.changedTouches.length !== 1) return;
+  const now = performance.now();
+  const tx = e.changedTouches[0].clientX;
+  const ty = e.changedTouches[0].clientY;
+  if (now - lastTapTime < 340 && Math.hypot(tx - lastTapX, ty - lastTapY) < 40) {
+    e.preventDefault();
+    lastTapTime = 0;
+    handleDoubleTapLaunch();
+  } else {
+    lastTapTime = now;
+    lastTapX = tx;
+    lastTapY = ty;
+  }
+}, { passive: false });
 
 // --- Update Announcement Modal (always shown on page refresh) ---
 const noticeModal = document.getElementById('notice-modal');

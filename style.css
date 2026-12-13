@@ -31,6 +31,37 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 0;
+  touch-action: none;
+}
+
+.double-tap-hint {
+  position: fixed;
+  bottom: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  background: rgba(24, 26, 32, 0.62);
+  color: rgba(255, 255, 255, 0.92);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+.double-tap-hint.hidden {
+  display: none;
+}
+
+.panel-mobile-header {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
 }
 
 #hud-canvas {
@@ -103,26 +134,62 @@ html, body {
 
 @media (max-width: 900px) {
   .hud-top {
-    right: 12px;
-    left: 12px;
-    flex-wrap: wrap;
+    top: max(10px, env(safe-area-inset-top));
+    right: 10px;
+    left: 10px;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
   }
   .brand { display: none; }
-  .progress-wrap {
-    right: 12px;
-    left: 12px;
-    bottom: 12px;
+  .telemetry {
+    justify-content: space-between;
+    padding: 6px 12px;
+    gap: 6px;
   }
-  .finish-modal { right: 0; }
+  .metric {
+    min-width: 0;
+    flex: 1;
+    padding-right: 8px;
+  }
+  .metric .value {
+    font-size: 16px;
+  }
+  .cam-controls {
+    justify-content: space-between;
+  }
+  .chip-btn {
+    flex: 1;
+    text-align: center;
+    padding: 7px 8px;
+    font-size: 11.5px;
+  }
+  .status-badges {
+    top: 118px;
+    left: 10px;
+  }
+  .progress-wrap {
+    right: 10px;
+    left: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 8px 12px;
+  }
+  .double-tap-hint {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .finish-modal { right: 0; padding: 16px; }
   .mobile-only { display: inline-flex; }
+  .panel-mobile-header { display: flex; }
   .panel {
     top: auto;
-    bottom: 72px;
-    right: 12px;
-    left: 12px;
-    width: auto;
-    max-height: 54vh;
+    bottom: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+    max-height: 68vh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 40;
   }
   .panel.collapsed {
     display: none;

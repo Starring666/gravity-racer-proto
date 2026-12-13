@@ -59,8 +59,9 @@
   </header>
 
   <div id="status-badges" class="status-badges"></div>
+  <div id="double-tap-hint" class="double-tap-hint">双击屏幕释放 / 重置赛车</div>
   <div id="free-cam-hint" class="free-cam-hint hidden">
-    自由视角：左键拖拽旋转 · 滚轮前进/后退 · WASD 移动 · Q/E 升降
+    自由视角：拖拽旋转 · 滚轮前进/后退 · WASD 移动 · Q/E 升降
   </div>
 
   <!-- Progress Bar -->
@@ -78,6 +79,10 @@
 
   <!-- Right Tuning Panel -->
   <aside id="side-panel" class="panel">
+    <div class="panel-mobile-header mobile-only">
+      <strong>改装调校 GARAGE</strong>
+      <button id="btn-close-panel" class="chip-btn">完成</button>
+    </div>
     <div class="panel-section">
       <h2>1. 风火轮 3D 赛道 TRACK</h2>
       <div class="segmented" id="track-selector">
@@ -220,6 +225,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=11"></script>
+  <script type="module" src="./src/main.js?v=12"></script>
 </body>
 </html>
