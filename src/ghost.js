@@ -1,27 +1,18 @@
 import * as THREE from 'three';
+import { createSupercarVisual } from './car.js';
 
-const STORAGE_PREFIX = 'gravity_lab_best_v1_';
+const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 
 export class GhostSystem {
   constructor(scene) {
     this.scene = scene;
     this.enabled = true;
     this.recording = [];
-    this.bestRun = null; // { time, frames: [[t, x, y, z, qx, qy, qz, qw], ...] }
+    this.lastSampleTime = -1;
+    this.bestRun = null;
 
-    // Minimalist translucent blue ghost car
-    this.mesh = new THREE.Group();
-    const ghostMat = new THREE.MeshStandardMaterial({
-      color: 0x2f7ae5,
-      transparent: true,
-      opacity: 0.34,
-      roughness: 0.25,
-      depthWrite: false,
-    });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.52, 1.42), ghostMat);
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.36, 1.02), ghostMat);
-    cabin.position.set(-0.18, 0.44, 0);
-    this.mesh.add(body, cabin);
+    const { group } = createSupercarVisual(true);
+    this.mesh = group;
     this.mesh.visible = false;
     this.scene.add(this.mesh);
   }
@@ -42,14 +33,11 @@ export class GhostSystem {
     const prevBest = this.bestRun ? this.bestRun.time : null;
     const isNewBest = prevBest === null || finishTime < prevBest;
     if (isNewBest) {
-      this.bestRun = {
-        time: finishTime,
-        frames: this.recording,
-      };
+      this.bestRun = { time: finishTime, frames: this.recording };
       try {
         localStorage.setItem(STORAGE_PREFIX + trackId, JSON.stringify(this.bestRun));
       } catch {
-        // Ignore quota errors
+        // ignore storage quota
       }
     }
     return { isNewBest, prevBest };
@@ -60,20 +48,19 @@ export class GhostSystem {
     this.lastSampleTime = -1;
   }
 
-  recordFrame(t, body) {
-    if (t - this.lastSampleTime < 0.05) return; // 20 Hz sampling
+  recordFrame(t, s, pos, quat) {
+    if (t - this.lastSampleTime < 0.05) return;
     this.lastSampleTime = t;
-    const p = body.position;
-    const q = body.quaternion;
     this.recording.push([
       Number(t.toFixed(3)),
-      Number(p.x.toFixed(3)),
-      Number(p.y.toFixed(3)),
-      Number(p.z.toFixed(3)),
-      Number(q.x.toFixed(4)),
-      Number(q.y.toFixed(4)),
-      Number(q.z.toFixed(4)),
-      Number(q.w.toFixed(4)),
+      Number(s.toFixed(2)),
+      Number(pos.x.toFixed(3)),
+      Number(pos.y.toFixed(3)),
+      Number(pos.z.toFixed(3)),
+      Number(quat.x.toFixed(4)),
+      Number(quat.y.toFixed(4)),
+      Number(quat.z.toFixed(4)),
+      Number(quat.w.toFixed(4)),
     ]);
   }
 
@@ -86,27 +73,23 @@ export class GhostSystem {
     const frames = this.bestRun.frames;
     this.mesh.visible = true;
 
-    // Find bracketing frames
     let idx = 0;
-    while (idx < frames.length - 2 && frames[idx + 1][0] < t) {
-      idx++;
-    }
+    while (idx < frames.length - 2 && frames[idx + 1][0] < t) idx++;
     const f0 = frames[idx];
     const f1 = frames[idx + 1];
-    const span = Math.max(0.0001, f1[0] - f0[0]);
-    const alpha = Math.min(1, Math.max(0, (t - f0[0]) / span));
+    const alpha = Math.min(1, Math.max(0, (t - f0[0]) / Math.max(0.0001, f1[0] - f0[0])));
 
-    const x = f0[1] + (f1[1] - f0[1]) * alpha;
-    const y = f0[2] + (f1[2] - f0[2]) * alpha;
-    const z = f0[3] + (f1[3] - f0[3]) * alpha;
-
-    this.mesh.position.set(x, y, z);
-
-    const q0 = new THREE.Quaternion(f0[4], f0[5], f0[6], f0[7]);
-    const q1 = new THREE.Quaternion(f1[4], f1[5], f1[6], f1[7]);
+    const s = f0[1] + (f1[1] - f0[1]) * alpha;
+    this.mesh.position.set(
+      f0[2] + (f1[2] - f0[2]) * alpha,
+      f0[3] + (f1[3] - f0[3]) * alpha,
+      f0[4] + (f1[4] - f0[4]) * alpha
+    );
+    const q0 = new THREE.Quaternion(f0[5], f0[6], f0[7], f0[8]);
+    const q1 = new THREE.Quaternion(f1[5], f1[6], f1[7], f1[8]);
     this.mesh.quaternion.slerpQuaternions(q0, q1, alpha);
 
-    return x;
+    return s;
   }
 
   hide() {

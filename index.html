@@ -2,28 +2,37 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GRAVITY LAB — 极简重力赛车物理原型</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
-        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+        "rapier3d": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"
       }
     }
   </script>
 </head>
 <body>
   <div id="canvas-container"></div>
+  <canvas id="hud-canvas"></canvas>
+
+  <!-- Loading Overlay for Rapier3D WASM -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <div>正在加载 Rapier3D 刚体物理引擎 (WASM)...</div>
+    </div>
+  </div>
 
   <!-- Top Telemetry HUD -->
   <header class="hud-top">
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>GRAVITY LAB</h1>
-        <p>无动力重力改装原型 v0.1</p>
+        <h1>GRAVITY LAB 3D</h1>
+        <p>Three.js 清漆 PBR × Rapier3D 6-DOF 真物理</p>
       </div>
     </div>
 
@@ -43,106 +52,129 @@
     </div>
 
     <div class="cam-controls">
-      <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 跟随</button>
+      <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
       <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
+      <button id="btn-toggle-panel" class="chip-btn mobile-only">调校面板</button>
     </div>
   </header>
 
-  <!-- Live Status Pills (e.g. Ice melting, Spring fired, Soap sliding) -->
   <div id="status-badges" class="status-badges"></div>
+  <div id="free-cam-hint" class="free-cam-hint hidden">
+    自由视角：左键拖拽旋转 · 滚轮前进/后退 · WASD 移动 · Q/E 升降
+  </div>
 
   <!-- Progress Bar -->
   <div class="progress-wrap">
     <div class="progress-track">
       <div class="progress-fill" id="progress-fill"></div>
-      <div class="progress-ghost" id="progress-ghost" title="最佳影子车位置"></div>
+      <div class="progress-ghost" id="progress-ghost"></div>
     </div>
     <div class="progress-labels">
       <span>START</span>
-      <span id="hud-dist">0m / 180m</span>
+      <span id="hud-dist">0m / 280m</span>
       <span>FINISH</span>
     </div>
   </div>
 
-  <!-- Right Control Panel (Garage & Tuning) -->
-  <aside class="panel">
+  <!-- Right Tuning Panel -->
+  <aside id="side-panel" class="panel">
     <div class="panel-section">
-      <h2>选择赛道 TRACK</h2>
+      <h2>1. 风火轮 3D 赛道 TRACK</h2>
       <div class="segmented" id="track-selector">
-        <button data-track="speed" class="active">极速长坡</button>
-        <button data-track="jump">飞跃断桥</button>
-        <button data-track="bumps">搓衣板</button>
+        <button data-track="hotwheels" class="active">S弯大回旋</button>
+        <button data-track="spiral">螺旋断桥</button>
+        <button data-track="serpent">蛇形波浪</button>
       </div>
-      <p class="hint" id="track-desc">经典下坡冲刺，考验势能转化、重心与滚阻。</p>
-    </div>
+      <p class="hint" id="track-desc">经典风火轮极速俯冲 + 左右大倾角弯道，真实 6 自由度离心侧倾与护栏碰撞！</p>
 
-    <div class="panel-section">
-      <h2>配重与重心 WEIGHT &amp; CoM</h2>
-      <div class="slider-row">
+      <div class="slider-row" style="margin-top: 8px;">
         <div class="slider-header">
-          <span>配重块重量</span>
-          <strong id="val-weight">2.5 kg</strong>
+          <span>赛道宽度 (相对车宽)</span>
+          <strong id="val-width">1.32× 贴身风火轮</strong>
         </div>
-        <input type="range" id="slider-weight" min="0" max="6" step="0.5" value="2.5" />
-      </div>
-
-      <div class="slider-row">
-        <div class="slider-header">
-          <span>配重位置 (重心)</span>
-          <strong id="val-com">居中 (0.0)</strong>
-        </div>
-        <input type="range" id="slider-com" min="-1" max="1" step="0.1" value="0" />
-        <div class="slider-ticks">
-          <span>← 偏尾 (高势能)</span>
-          <span>偏头 (稳落地) →</span>
-        </div>
+        <input type="range" id="slider-width" min="1.15" max="2.4" step="0.05" value="1.32" />
       </div>
     </div>
 
     <div class="panel-section">
-      <h2>轮组配置 WHEELS</h2>
+      <h2>2. 真实 3D 配重与质心 (X / Y / Z)</h2>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>金色配重块重量</span>
+          <strong id="val-weight">3.0 kg</strong>
+        </div>
+        <input type="range" id="slider-weight" min="0" max="6" step="0.5" value="3.0" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>X 轴 (前后重心)</span>
+          <strong id="val-com-x">居中 (0.00)</strong>
+        </div>
+        <input type="range" id="slider-com-x" min="-1.0" max="1.0" step="0.1" value="0" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>Y 轴 (高低重心)</span>
+          <strong id="val-com-y">标准 (+0.05)</strong>
+        </div>
+        <input type="range" id="slider-com-y" min="-0.10" max="0.55" step="0.05" value="0.05" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>Z 轴 (左右偏心)</span>
+          <strong id="val-com-z">居中 (0.00)</strong>
+        </div>
+        <input type="range" id="slider-com-z" min="-0.55" max="0.55" step="0.05" value="0" />
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h2>3. 轮组配置 WHEELS</h2>
       <div class="option-grid" id="wheel-selector">
         <button data-wheel="standard" class="option-card active">
-          <span class="opt-title">标准胶胎</span>
-          <span class="opt-sub">均衡抓地与滚阻</span>
+          <span class="opt-title">超跑光头胎</span>
+          <span class="opt-sub">低阻均衡抓地</span>
         </button>
         <button data-wheel="ceramic" class="option-card">
-          <span class="opt-title">陶瓷窄轮</span>
-          <span class="opt-sub">极低滚阻 / 易颠簸</span>
+          <span class="opt-title">陶瓷刀锋轮</span>
+          <span class="opt-sub">极低滚阻 / 极限极速</span>
         </button>
         <button data-wheel="monster" class="option-card">
-          <span class="opt-title">越野大脚</span>
-          <span class="opt-sub">稳过颠簸 / 风阻高</span>
+          <span class="opt-title">大脚稳控轮</span>
+          <span class="opt-sub">高抓地 / 抗颠簸</span>
         </button>
       </div>
     </div>
 
     <div class="panel-section">
-      <h2>脑洞改装件 SPECIAL MOD</h2>
+      <h2>4. 脑洞改装件 SPECIAL MOD</h2>
       <div class="option-grid cols-2" id="mod-selector">
         <button data-mod="none" class="option-card active">
           <span class="opt-title">无改装</span>
           <span class="opt-sub">素车基准</span>
         </button>
         <button data-mod="spoiler" class="option-card">
-          <span class="opt-title">空气尾翼</span>
-          <span class="opt-sub">减风阻 + 下压力</span>
+          <span class="opt-title">晶体GT尾翼</span>
+          <span class="opt-sub">减风阻+稳姿</span>
         </button>
         <button data-mod="soap" class="option-card">
-          <span class="opt-title">洗洁精底盘</span>
-          <span class="opt-sub">翻车也能丝滑冲刺</span>
+          <span class="opt-title">洗洁精涂层</span>
+          <span class="opt-sub">贴墙/翻车零阻</span>
         </button>
         <button data-mod="ice" class="option-card">
-          <span class="opt-title">融化冰块</span>
-          <span class="opt-sub">前期重加速 后期变轻</span>
+          <span class="opt-title">融化冰晶</span>
+          <span class="opt-sub">起步重冲刺轻</span>
         </button>
         <button data-mod="spring" class="option-card">
-          <span class="opt-title">定时弹簧</span>
-          <span class="opt-sub">2.2秒后自动弹射</span>
+          <span class="opt-title">定时推进器</span>
+          <span class="opt-sub">2.0s自动弹射</span>
         </button>
         <button data-mod="magnet" class="option-card">
-          <span class="opt-title">磁力底盘</span>
-          <span class="opt-sub">强力吸附不脱轨</span>
+          <span class="opt-title">磁力吸轨</span>
+          <span class="opt-sub">强吸不脱轨</span>
         </button>
       </div>
     </div>

@@ -1,285 +1,569 @@
 import * as THREE from 'three';
-import * as CANNON from 'cannon-es';
 import { WHEELS, MODS } from './parts.js';
 
-export function buildCar(config, startPose, scene, world, chassisMaterial) {
+/**
+ * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
+ */
+function buildFacetedGeometry(faces) {
+  const pos = [];
+  for (const f of faces) {
+    if (f.length === 3) {
+      pos.push(...f[0], ...f[1], ...f[2]);
+    } else if (f.length === 4) {
+      pos.push(...f[0], ...f[1], ...f[2], ...f[0], ...f[2], ...f[3]);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds the faceted Lamborghini-style supercar visual Group (reusable for both player & ghost!)
+ */
+export function createSupercarVisual(isGhost = false) {
+  const group = new THREE.Group();
+
+  const V = {
+    noseTip:  [ 1.78, -0.08,  0.00],
+    noseL:    [ 1.48, -0.06, -0.58],
+    noseR:    [ 1.48, -0.06,  0.58],
+    hoodMid:  [ 0.85,  0.22,  0.00],
+    fendFL:   [ 0.78,  0.24, -0.74],
+    fendFR:   [ 0.78,  0.24,  0.74],
+    skirtFL:  [ 0.82, -0.16, -0.72],
+    skirtFR:  [ 0.82, -0.16,  0.72],
+    windTopL: [ 0.08,  0.64, -0.44],
+    windTopR: [ 0.08,  0.64,  0.44],
+    roofMid:  [-0.22,  0.68,  0.00],
+    roofRL:   [-0.62,  0.58, -0.42],
+    roofRR:   [-0.62,  0.58,  0.42],
+    hipL:     [-0.78,  0.34, -0.78],
+    hipR:     [-0.78,  0.34,  0.78],
+    skirtRL:  [-0.92, -0.16, -0.74],
+    skirtRR:  [-0.92, -0.16,  0.74],
+    tailTopL: [-1.58,  0.36, -0.66],
+    tailTopR: [-1.58,  0.36,  0.66],
+    tailMid:  [-1.66,  0.32,  0.00],
+    tailBotL: [-1.54, -0.12, -0.62],
+    tailBotR: [-1.54, -0.12,  0.62],
+    diffMid:  [-1.60, -0.15,  0.00],
+  };
+
+  const paintFaces = [
+    [V.noseTip, V.noseL, V.hoodMid],
+    [V.noseTip, V.hoodMid, V.noseR],
+    [V.noseL, V.fendFL, V.hoodMid],
+    [V.noseR, V.hoodMid, V.fendFR],
+    [V.noseL, V.skirtFL, V.fendFL],
+    [V.noseR, V.fendFR, V.skirtFR],
+    [V.windTopL, V.roofRL, V.roofMid],
+    [V.windTopR, V.roofMid, V.roofRR],
+    [V.windTopL, V.roofMid, V.windTopR],
+    [V.fendFL, V.skirtFL, V.skirtRL, V.hipL],
+    [V.fendFR, V.hipR, V.skirtRR, V.skirtFR],
+    [V.hipL, V.tailTopL, V.roofRL],
+    [V.hipR, V.roofRR, V.tailTopR],
+    [V.hipL, V.skirtRL, V.tailBotL, V.tailTopL],
+    [V.hipR, V.tailTopR, V.tailBotR, V.skirtRR],
+  ];
+
+  const glassFaces = [
+    [V.hoodMid, V.fendFL, V.windTopL],
+    [V.hoodMid, V.windTopR, V.fendFR],
+    [V.hoodMid, V.windTopL, V.windTopR],
+    [V.fendFL, V.hipL, V.windTopL],
+    [V.windTopL, V.hipL, V.roofRL],
+    [V.fendFR, V.windTopR, V.hipR],
+    [V.windTopR, V.roofRR, V.hipR],
+  ];
+
+  const carbonFaces = [
+    [V.roofRL, V.tailTopL, V.tailMid, V.roofMid],
+    [V.roofRR, V.roofMid, V.tailMid, V.tailTopR],
+    [V.tailTopL, V.tailBotL, V.diffMid, V.tailMid],
+    [V.tailTopR, V.tailMid, V.diffMid, V.tailBotR],
+    [V.skirtFL, V.skirtFR, V.skirtRR, V.skirtRL],
+  ];
+
+  // True Automotive High-Gloss Clearcoat Paint (Three.js MeshPhysicalMaterial!)
+  const paintMat = isGhost
+    ? new THREE.MeshStandardMaterial({
+        color: 0x3b82f6,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.2,
+        depthWrite: false,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0xdc1a16,          // Deep vivid Ferrari/Lambo red
+        roughness: 0.14,
+        metalness: 0.08,
+        clearcoat: 1.0,           // Full mirror clearcoat layer
+        clearcoatRoughness: 0.025,
+        reflectivity: 1.0,
+        envMapIntensity: 1.7,
+        side: THREE.DoubleSide,
+      });
+
+  const glassMat = isGhost
+    ? paintMat
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x0c131f,
+        roughness: 0.04,
+        metalness: 0.1,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 2.1,
+        side: THREE.DoubleSide,
+      });
+
+  const carbonMat = isGhost
+    ? paintMat
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x1a1d24,
+        roughness: 0.22,
+        metalness: 0.35,
+        clearcoat: 0.75,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.2,
+        side: THREE.DoubleSide,
+      });
+
+  const paintMesh = new THREE.Mesh(buildFacetedGeometry(paintFaces), paintMat);
+  const glassMesh = new THREE.Mesh(buildFacetedGeometry(glassFaces), glassMat);
+  const carbonMesh = new THREE.Mesh(buildFacetedGeometry(carbonFaces), carbonMat);
+
+  if (!isGhost) {
+    paintMesh.castShadow = true;
+    paintMesh.receiveShadow = true;
+    glassMesh.castShadow = true;
+    carbonMesh.castShadow = true;
+  }
+
+  group.add(paintMesh, glassMesh, carbonMesh);
+
+  // Glowing Y-Blade LED Taillights
+  if (!isGhost) {
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b24,
+      emissive: 0xff2a14,
+      emissiveIntensity: 2.4,
+      roughness: 0.2,
+    });
+    const ledGeo = new THREE.BoxGeometry(0.06, 0.08, 0.42);
+    const ledL = new THREE.Mesh(ledGeo, ledMat);
+    ledL.position.set(-1.60, 0.21, -0.39);
+    const ledR = new THREE.Mesh(ledGeo, ledMat);
+    ledR.position.set(-1.60, 0.21, 0.39);
+    group.add(ledL, ledR);
+  }
+
+  return { group, paintMat, carbonMat };
+}
+
+/**
+ * Builds the full 6-DOF Rapier3D Rigid-Body Car with:
+ * - Continuous Collision Detection (CCD)
+ * - Arbitrary 3D Center-of-Mass (X, Y, Z) movable weight block
+ * - 4-Wheel Independent Raycast Suspension
+ * - 48-Segment Perfectly Round 3D Wheels
+ */
+export function buildRapierCar(config, startFrame, scene, world, RAPIER) {
   const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const modSpec = MODS[config.mod] || MODS.none;
 
-  const baseMass = 4.0;
-  const weightMass = config.weightMass; // 0..6 kg
-  const comSlider = config.comPos;      // -1 (rear) .. +1 (front)
-  const initialExtraMass = modSpec.extraMass || 0;
-  const totalMass = baseMass + weightMass + initialExtraMass;
+  const isSoap = !!modSpec.soapSlide;
+  const chassisFriction = isSoap ? 0.005 : 0.45;
+  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.85 + 0.18;
 
-  // Chassis dimensions (forward = +X, up = +Y, right = +Z)
-  const L = 2.8;
-  const H = 0.52;
-  const W = 1.42;
+  // Initial world pose aligned to starting ramp frame (T, U, R)
+  const startPos = startFrame.pos.clone().addScaledVector(startFrame.U, rideH);
+  const rotMat = new THREE.Matrix4().makeBasis(startFrame.T, startFrame.U, startFrame.R);
+  const startQuat = new THREE.Quaternion().setFromRotationMatrix(rotMat);
 
-  // Weight block position in chassis-frame (before CoM shift)
-  const weightInChassisX = comSlider * 1.1;
+  // 6-DOF Dynamic RigidBody with CCD enabled (prevents high-speed tunneling through Hot Wheels rails!)
+  const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+    .setTranslation(startPos.x, startPos.y, startPos.z)
+    .setRotation({ x: startQuat.x, y: startQuat.y, z: startQuat.z, w: startQuat.w })
+    .setCcdEnabled(true)
+    .setLinearDamping(0.0)
+    .setAngularDamping(0.22);
 
-  // True Center of Mass X in chassis-frame
-  // Make weight position meaningfully shift the rigid body's CoM
-  const comX = totalMass > 0 ? (weightMass * weightInChassisX) / totalMass : 0;
+  const body = world.createRigidBody(bodyDesc);
 
-  // Create rigid body at CoM; shift chassis box & wheels by -comX so body origin = true CoM
-  const chassisBody = new CANNON.Body({
-    mass: totalMass,
-    material: chassisMaterial,
-    angularDamping: 0.12,
-    linearDamping: 0.0,
-  });
-
-  // Main chassis collision box shifted by -comX
-  const chassisShape = new CANNON.Box(new CANNON.Vec3(L * 0.5, H * 0.5, W * 0.5));
-  chassisBody.addShape(chassisShape, new CANNON.Vec3(-comX, 0, 0));
-
-  // Add subtle roof/cabin collider so upside-down sliding behaves predictably
-  const cabinShape = new CANNON.Box(new CANNON.Vec3(0.7, 0.24, W * 0.42));
-  chassisBody.addShape(cabinShape, new CANNON.Vec3(-comX - 0.15, H * 0.5 + 0.22, 0));
-
-  // Position chassis so the geometric center of the car starts at startPose,
-  // which naturally puts a rear-weighted CoM slightly HIGHER up the starting ramp (real Pinewood Derby physics!)
-  const cosP = Math.cos(startPose.pitch);
-  const sinP = Math.sin(startPose.pitch);
-  chassisBody.position.set(
-    startPose.x + comX * cosP,
-    startPose.y + comX * sinP,
-    startPose.z
+  // Main Chassis Collider
+  const mainCol = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(1.52, 0.22, 0.72)
+      .setTranslation(0.02, 0.05, 0)
+      .setMass(3.6)
+      .setFriction(chassisFriction)
+      .setRestitution(0.06),
+    body
   );
-  chassisBody.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), startPose.pitch);
 
-  // Create RaycastVehicle
-  const vehicle = new CANNON.RaycastVehicle({
-    chassisBody,
-    indexRightAxis: 2,
-    indexUpAxis: 1,
-    indexForwardAxis: 0,
-  });
+  // Roof/Cabin Collider
+  const cabinCol = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.58, 0.19, 0.46)
+      .setTranslation(-0.18, 0.44, 0)
+      .setMass(0.8)
+      .setFriction(chassisFriction)
+      .setRestitution(0.05),
+    body
+  );
 
-  const wheelOptions = {
-    radius: wheelSpec.radius,
-    directionLocal: new CANNON.Vec3(0, -1, 0),
-    suspensionStiffness: wheelSpec.suspensionStiffness,
-    suspensionRestLength: wheelSpec.suspensionRestLength,
-    frictionSlip: wheelSpec.frictionSlip,
-    dampingRelaxation: wheelSpec.dampingRelaxation,
-    dampingCompression: wheelSpec.dampingCompression,
-    maxSuspensionForce: 100000,
-    rollInfluence: 0.08,
-    axleLocal: new CANNON.Vec3(0, 0, 1),
-    chassisConnectionPointLocal: new CANNON.Vec3(),
-    maxSuspensionTravel: 0.45,
-    customSlidingRotationalSpeed: -30,
-    useCustomSlidingRotationalSpeed: true,
-  };
-
-  const axleX = 0.96;
-  const axleZ = W * 0.5 + wheelSpec.width * 0.48;
-  const axleY = -0.1;
-
-  const wheelPositions = [
-    new CANNON.Vec3(axleX - comX, axleY, -axleZ),  // Front Left
-    new CANNON.Vec3(axleX - comX, axleY, axleZ),   // Front Right
-    new CANNON.Vec3(-axleX - comX, axleY, -axleZ), // Rear Left
-    new CANNON.Vec3(-axleX - comX, axleY, axleZ),  // Rear Right
-  ];
-
-  wheelPositions.forEach((pos) => {
-    vehicle.addWheel({
-      ...wheelOptions,
-      chassisConnectionPointLocal: pos.clone(),
-    });
-  });
-
-  vehicle.addToWorld(world);
-
-  // --- THREE.JS VISUALS ---
-  const rootGroup = new THREE.Group();
-  const visualOffset = new THREE.Group();
-  visualOffset.position.set(-comX, 0, 0);
-  rootGroup.add(visualOffset);
-
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0xe85d4a,
-    roughness: 0.42,
-    metalness: 0.06,
-  });
-  const cabinMat = new THREE.MeshStandardMaterial({
-    color: 0x262825,
-    roughness: 0.35,
-  });
-  const noseMat = new THREE.MeshStandardMaterial({
-    color: 0xfaf7f0,
-    roughness: 0.5,
-  });
-
-  // Minimalist main block
-  const chassisMesh = new THREE.Mesh(new THREE.BoxGeometry(L, H, W), bodyMat);
-  chassisMesh.castShadow = true;
-  chassisMesh.receiveShadow = true;
-  visualOffset.add(chassisMesh);
-
-  // Minimalist nose stripe (shows front clearly)
-  const noseStripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, H + 0.02, W + 0.02), noseMat);
-  noseStripe.position.set(L * 0.5 - 0.24, 0, 0);
-  visualOffset.add(noseStripe);
-
-  // Minimalist cockpit block
-  const cabinMesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.36, W * 0.72), cabinMat);
-  cabinMesh.position.set(-0.18, H * 0.5 + 0.18, 0);
-  cabinMesh.castShadow = true;
-  visualOffset.add(cabinMesh);
-
-  // Movable Brass/Gold Weight Block (visually shows weight & CoM!)
-  let weightMesh = null;
-  if (weightMass > 0.05) {
-    const scale = 0.55 + (weightMass / 6.0) * 0.65;
-    const wGeo = new THREE.BoxGeometry(0.52 * scale, 0.36 * scale, 0.68 * scale);
-    const wMat = new THREE.MeshStandardMaterial({
-      color: 0xe2b13c,
-      roughness: 0.28,
-      metalness: 0.65,
-    });
-    weightMesh = new THREE.Mesh(wGeo, wMat);
-    weightMesh.position.set(weightInChassisX, H * 0.5 + 0.36 + (0.18 * scale), 0);
-    weightMesh.castShadow = true;
-    visualOffset.add(weightMesh);
+  // Movable 3D Weight Block Collider (shifts TRUE 3D Center-of-Mass & Inertia Tensor in X, Y, Z!)
+  let weightCol = null;
+  if (config.weightMass > 0.05) {
+    weightCol = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
+        .setTranslation(config.comX, config.comY, config.comZ)
+        .setMass(config.weightMass)
+        .setFriction(chassisFriction)
+        .setRestitution(0.05),
+      body
+    );
   }
 
-  // CoM Marker (tiny glowing pin at exact body origin = true CoM)
-  const comPin = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0x2f7ae5 })
-  );
-  comPin.position.set(0, H * 0.5 + 0.04, W * 0.5 + 0.08);
-  rootGroup.add(comPin);
+  // Extra Mod Mass Collider (especially Melting Ice!)
+  let iceCol = null;
+  if (modSpec.extraMass > 0.05) {
+    iceCol = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.22, 0.18, 0.22)
+        .setTranslation(-0.35, 0.52, 0)
+        .setMass(modSpec.extraMass)
+        .setFriction(chassisFriction),
+      body
+    );
+  }
 
-  // Special Mod Visuals
+  // --- THREE.JS VISUALS ---
+  const { group: rootGroup, paintMat, carbonMat } = createSupercarVisual(false);
   const modVisuals = {};
 
-  if (config.mod === 'spoiler') {
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x222422, roughness: 0.4 });
-    const pylonGeo = new THREE.BoxGeometry(0.12, 0.46, 0.08);
-    for (const s of [-0.42, 0.42]) {
-      const p = new THREE.Mesh(pylonGeo, wingMat);
-      p.position.set(-L * 0.5 + 0.22, H * 0.5 + 0.22, s);
-      visualOffset.add(p);
-    }
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, W + 0.24), accentWingMat());
-    wing.position.set(-L * 0.5 + 0.16, H * 0.5 + 0.46, 0);
-    wing.rotation.z = 0.22;
-    wing.castShadow = true;
-    visualOffset.add(wing);
-  } else if (config.mod === 'soap') {
-    const soapMat = new THREE.MeshStandardMaterial({
-      color: 0x5eead4,
-      roughness: 0.1,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.85,
+  // Visible Gold Weight Prism at exact 3D (comX, comY, comZ)
+  if (config.weightMass > 0.05) {
+    const s = 0.55 + (config.weightMass / 6.0) * 0.65;
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xe8b93c,
+      roughness: 0.18,
+      metalness: 0.92,
+      envMapIntensity: 1.6,
     });
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(L + 0.12, 0.12, W + 0.12), soapMat);
-    plate.position.set(0, -H * 0.5 - 0.04, 0);
-    visualOffset.add(plate);
-    const roofSoap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.09, W * 0.78), soapMat);
-    roofSoap.position.set(-0.18, H * 0.5 + 0.39, 0);
-    visualOffset.add(roofSoap);
+    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 * s, 0), goldMat);
+    prism.scale.set(1.3, 0.85, 1.0);
+    prism.position.set(config.comX, Math.max(0.22, config.comY + 0.35), config.comZ);
+    prism.castShadow = true;
+    rootGroup.add(prism);
+  }
+
+  // Special Mod Visuals
+  if (config.mod === 'spoiler') {
+    const pylonGeo = new THREE.BoxGeometry(0.14, 0.44, 0.07);
+    for (const side of [-0.34, 0.34]) {
+      const p = new THREE.Mesh(pylonGeo, carbonMat);
+      p.position.set(-1.32, 0.52, side);
+      p.rotation.z = 0.28;
+      rootGroup.add(p);
+    }
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 1.68), paintMat);
+    wing.position.set(-1.46, 0.76, 0);
+    wing.rotation.z = 0.14;
+    wing.castShadow = true;
+    rootGroup.add(wing);
   } else if (config.mod === 'ice') {
-    const iceMat = new THREE.MeshStandardMaterial({
-      color: 0x9be7ff,
-      roughness: 0.12,
-      metalness: 0.05,
+    const iceMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8be2ff,
+      roughness: 0.08,
+      metalness: 0.0,
+      transmission: 0.65,
       transparent: true,
       opacity: 0.78,
+      clearcoat: 1.0,
     });
-    const iceCube = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.75, 1.05), iceMat);
-    iceCube.position.set(-0.2, H * 0.5 + 0.72, 0);
-    iceCube.castShadow = true;
-    visualOffset.add(iceCube);
-    modVisuals.iceCube = iceCube;
+    const iceMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), iceMat);
+    iceMesh.position.set(-0.42, 0.86, 0);
+    iceMesh.castShadow = true;
+    rootGroup.add(iceMesh);
+    modVisuals.iceMesh = iceMesh;
   } else if (config.mod === 'spring') {
-    const springGroup = new THREE.Group();
-    const pistonMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.5 });
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 12), pistonMat);
-    rod.rotation.z = Math.PI / 2;
-    rod.position.set(-L * 0.5 - 0.25, 0, 0);
-    springGroup.add(rod);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.65), new THREE.MeshStandardMaterial({ color: 0x262825 }));
-    pad.position.set(-L * 0.5 - 0.52, 0, 0);
-    springGroup.add(pad);
-    visualOffset.add(springGroup);
-    modVisuals.springGroup = springGroup;
+    const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.75 });
+    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.52, 16), springMat);
+    piston.rotation.z = Math.PI / 2;
+    piston.position.set(-1.76, 0.10, 0);
+    rootGroup.add(piston);
+    modVisuals.piston = piston;
+  } else if (config.mod === 'soap') {
+    const soapMat = new THREE.MeshPhysicalMaterial({
+      color: 0x5eead4,
+      roughness: 0.05,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 1.38), soapMat);
+    plate.position.set(0, -0.18, 0);
+    rootGroup.add(plate);
   } else if (config.mod === 'magnet') {
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
-    const blueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35 });
-    const magFront = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, W * 0.65), redMat);
-    magFront.position.set(0.35, -H * 0.5 - 0.06, 0);
-    const magBack = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, W * 0.65), blueMat);
-    magBack.position.set(-0.35, -H * 0.5 - 0.06, 0);
-    visualOffset.add(magFront, magBack);
+    const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.3, metalness: 0.6 });
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.10, 0.9), magMat);
+    bar.position.set(0, -0.19, 0);
+    rootGroup.add(bar);
   }
 
   scene.add(rootGroup);
 
-  // Wheel Meshes (Minimalist Cylinders with spoke bar so rotation is crisp & visible)
+  // --- 4 Perfectly Round 48-Segment 3D Wheels ---
   const wheelMeshes = [];
-  const tireMat = new THREE.MeshStandardMaterial({ color: wheelSpec.color, roughness: 0.72 });
-  const hubMat = new THREE.MeshStandardMaterial({ color: wheelSpec.hubColor, roughness: 0.4 });
+  const wheelAnchors = [
+    new THREE.Vector3( 0.98, -0.04, -0.68), // FL
+    new THREE.Vector3( 0.98, -0.04,  0.68), // FR
+    new THREE.Vector3(-0.98, -0.04, -0.68), // RL
+    new THREE.Vector3(-0.98, -0.04,  0.68), // RR
+  ];
+
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.42, metalness: 0.05 });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: wheelSpec.rimColor,
+    roughness: 0.18,
+    metalness: 0.88,
+    envMapIntensity: 1.6,
+  });
+  const hubMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.3, metalness: 0.7 });
 
   for (let i = 0; i < 4; i++) {
     const wGroup = new THREE.Group();
-    const tireGeo = new THREE.CylinderGeometry(wheelSpec.radius, wheelSpec.radius, wheelSpec.width, 20);
+    const tireGeo = new THREE.CylinderGeometry(wheelSpec.radius, wheelSpec.radius, wheelSpec.width, 48);
     tireGeo.rotateX(Math.PI / 2);
     const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.castShadow = true;
     tire.receiveShadow = true;
     wGroup.add(tire);
 
-    // Hubcap + spoke stripe
-    const spokeGeo = new THREE.BoxGeometry(wheelSpec.radius * 1.4, 0.1, wheelSpec.width + 0.03);
-    const spoke = new THREE.Mesh(spokeGeo, hubMat);
-    wGroup.add(spoke);
+    const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.015, 48);
+    rimGeo.rotateX(Math.PI / 2);
+    wGroup.add(new THREE.Mesh(rimGeo, rimMat));
+
+    const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.025, 24);
+    hubGeo.rotateX(Math.PI / 2);
+    wGroup.add(new THREE.Mesh(hubGeo, hubMat));
 
     scene.add(wGroup);
     wheelMeshes.push(wGroup);
   }
 
-  function syncVisuals() {
-    rootGroup.position.copy(chassisBody.position);
-    rootGroup.quaternion.copy(chassisBody.quaternion);
+  const wheelState = [
+    { dist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, grounded: false },
+  ];
+  let wheelSpin = 0;
 
-    for (let i = 0; i < vehicle.wheelInfos.length; i++) {
-      vehicle.updateWheelTransform(i);
-      const t = vehicle.wheelInfos[i].worldTransform;
-      wheelMeshes[i].position.copy(t.position);
-      wheelMeshes[i].quaternion.copy(t.quaternion);
+  // Reusable scratch vectors (zero GC churn per frame)
+  const qThree = new THREE.Quaternion();
+  const pThree = new THREE.Vector3();
+  const vLin = new THREE.Vector3();
+  const vAng = new THREE.Vector3();
+  const fwdW = new THREE.Vector3();
+  const upW = new THREE.Vector3();
+  const rightW = new THREE.Vector3();
+  const anchorW = new THREE.Vector3();
+  const contactW = new THREE.Vector3();
+  const rVec = new THREE.Vector3();
+  const ptVel = new THREE.Vector3();
+  const hitN = new THREE.Vector3();
+  const fwdProj = new THREE.Vector3();
+  const rightProj = new THREE.Vector3();
+  const totalForce = new THREE.Vector3();
+
+  function syncPose() {
+    const t = body.translation();
+    const r = body.rotation();
+    pThree.set(t.x, t.y, t.z);
+    qThree.set(r.x, r.y, r.z, r.w);
+    rootGroup.position.copy(pThree);
+    rootGroup.quaternion.copy(qThree);
+
+    upW.set(0, 1, 0).applyQuaternion(qThree);
+
+    for (let i = 0; i < 4; i++) {
+      anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].dist);
+      wheelMeshes[i].quaternion.copy(qThree);
+      wheelMeshes[i].rotateZ(-wheelSpin);
     }
   }
 
-  syncVisuals();
+  /**
+   * 4-Wheel Independent Raycast Suspension + Aerodynamics + Special Mods on True 6-DOF RigidBody
+   */
+  function applyForces(dt, raceTime, springFiredRef) {
+    const t = body.translation();
+    const r = body.rotation();
+    const lv = body.linvel();
+    const av = body.angvel();
+
+    pThree.set(t.x, t.y, t.z);
+    qThree.set(r.x, r.y, r.z, r.w);
+    vLin.set(lv.x, lv.y, lv.z);
+    vAng.set(av.x, av.y, av.z);
+
+    fwdW.set(1, 0, 0).applyQuaternion(qThree);
+    upW.set(0, 1, 0).applyQuaternion(qThree);
+    rightW.set(0, 0, 1).applyQuaternion(qThree);
+
+    const mass = body.mass();
+    const speed = vLin.length();
+    const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
+    const maxRay = wheelSpec.restLen + wheelSpec.radius;
+
+    // 1. Melting Ice Mass Update
+    let iceRemain = 1;
+    if (config.mod === 'ice' && iceCol) {
+      iceRemain = Math.max(0, 1 - raceTime / modSpec.meltSec);
+      const newIceMass = Math.max(0.05, modSpec.extraMass * iceRemain);
+      iceCol.setMass(newIceMass);
+      if (modVisuals.iceMesh) {
+        const sc = Math.max(0.02, Math.cbrt(iceRemain));
+        modVisuals.iceMesh.scale.set(sc, sc, sc);
+        modVisuals.iceMesh.visible = iceRemain > 0.03;
+      }
+    }
+
+    // 2. Timed Spring Booster
+    if (config.mod === 'spring' && !springFiredRef.fired && raceTime >= modSpec.triggerSec) {
+      springFiredRef.fired = true;
+      body.applyImpulse(
+        {
+          x: fwdW.x * modSpec.boostImpulse,
+          y: fwdW.y * modSpec.boostImpulse,
+          z: fwdW.z * modSpec.boostImpulse,
+        },
+        true
+      );
+      if (modVisuals.piston) modVisuals.piston.position.x = -2.18;
+    }
+
+    // 3. Four-Wheel Independent Raycast Suspension!
+    let groundedCount = 0;
+    const comW = body.worldCom();
+    const comVec = new THREE.Vector3(comW.x, comW.y, comW.z);
+
+    for (let i = 0; i < 4; i++) {
+      anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
+      const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
+      const hit = world.castRayAndGetNormal(ray, maxRay, true, undefined, undefined, undefined, body);
+
+      if (hit && hit.timeOfImpact <= maxRay) {
+        groundedCount++;
+        wheelState[i].grounded = true;
+        wheelState[i].dist = Math.max(0.04, hit.timeOfImpact - wheelSpec.radius);
+
+        const compression = maxRay - hit.timeOfImpact;
+        hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
+
+        // Exact 3D contact point & point velocity (v_lin + omega × r)
+        contactW.copy(anchorW).addScaledVector(upW, -hit.timeOfImpact);
+        rVec.copy(contactW).sub(comVec);
+        ptVel.copy(vAng).cross(rVec).add(vLin);
+
+        const vn = ptVel.dot(hitN);
+        const Fn = Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn);
+
+        // Project car forward & right onto road tangent plane
+        fwdProj.copy(fwdW).addScaledVector(hitN, -fwdW.dot(hitN));
+        if (fwdProj.lengthSq() > 1e-5) fwdProj.normalize();
+        rightProj.copy(rightW).addScaledVector(hitN, -rightW.dot(hitN));
+        if (rightProj.lengthSq() > 1e-5) rightProj.normalize();
+
+        const vFwd = ptVel.dot(fwdProj);
+        const vLat = ptVel.dot(rightProj);
+
+        // Lateral tire grip (resists sideways skidding in 3D turns!)
+        const gripMult = config.mod === 'magnet' ? 1.8 : 1.0;
+        const maxLatF = Fn * wheelSpec.latGrip * gripMult;
+        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * wheelSpec.latGrip, -maxLatF, maxLatF);
+
+        // Low rolling resistance along wheel travel direction
+        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
+
+        totalForce.set(0, 0, 0)
+          .addScaledVector(hitN, Fn)
+          .addScaledVector(rightProj, fLat)
+          .addScaledVector(fwdProj, fRoll);
+
+        body.addForceAtPoint(
+          { x: totalForce.x, y: totalForce.y, z: totalForce.z },
+          { x: contactW.x, y: contactW.y, z: contactW.z },
+          true
+        );
+      } else {
+        wheelState[i].grounded = false;
+        wheelState[i].dist = wheelSpec.restLen;
+      }
+    }
+
+    if (groundedCount > 0) {
+      const fwdSpeed = vLin.dot(fwdW);
+      wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
+    }
+
+    // 4. Aerodynamic Drag (independent of mass => heavier cars punch through air faster!)
+    if (speed > 0.05) {
+      const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
+      const fDrag = cAir * speed * speed;
+      body.addForce(
+        { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
+        true
+      );
+    }
+
+    // 5. Spoiler Downforce & Mid-Air Stabilization
+    if (config.mod === 'spoiler') {
+      const df = modSpec.downforce * speed * speed;
+      body.addForce({ x: -upW.x * df, y: -upW.y * df, z: -upW.z * df }, true);
+      if (groundedCount === 0) {
+        body.setAngvel(
+          {
+            x: av.x * Math.max(0, 1 - modSpec.pitchStab * dt),
+            y: av.y * Math.max(0, 1 - modSpec.pitchStab * dt),
+            z: av.z * Math.max(0, 1 - modSpec.pitchStab * dt),
+          },
+          true
+        );
+      }
+    }
+
+    // 6. Magnet Track Attraction (casts a center ray downward to pull car toward track surface!)
+    let magnetActive = false;
+    if (config.mod === 'magnet') {
+      const mRay = new RAPIER.Ray({ x: pThree.x, y: pThree.y, z: pThree.z }, downDir);
+      const mHit = world.castRayAndGetNormal(mRay, 2.8, true, undefined, undefined, undefined, body);
+      if (mHit) {
+        magnetActive = true;
+        const mf = modSpec.magForce * mass * 0.22;
+        body.addForce({ x: -mHit.normal.x * mf, y: -mHit.normal.y * mf, z: -mHit.normal.z * mf }, true);
+      }
+    }
+
+    const isFlipped = upW.y < 0.2;
+    return { groundedCount, isFlipped, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+  }
+
+  syncPose();
 
   return {
-    chassisBody,
-    vehicle,
+    body,
     rootGroup,
     wheelMeshes,
-    wheelSpec,
-    modSpec,
-    modVisuals,
-    basePlusWeightMass: baseMass + weightMass,
-    comX,
-    syncVisuals,
+    syncPose,
+    applyForces,
     dispose() {
       scene.remove(rootGroup);
       wheelMeshes.forEach((m) => scene.remove(m));
-      vehicle.removeFromWorld(world);
+      world.removeRigidBody(body);
     },
   };
-}
-
-function accentWingMat() {
-  return new THREE.MeshStandardMaterial({ color: 0xe85d4a, roughness: 0.4 });
 }

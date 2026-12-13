@@ -1,102 +1,174 @@
 import * as THREE from 'three';
-import * as CANNON from 'cannon-es';
-import { buildTrack, TRACK_DEFS } from './tracks.js';
-import { buildCar } from './car.js';
+import RAPIER from 'rapier3d';
+import { buildTrackEntities, TRACK_META } from './tracks.js';
+import { buildRapierCar } from './car.js';
 import { GhostSystem } from './ghost.js';
-import { MODS } from './parts.js';
+import { drawAttitudeHUD } from './hud.js';
 
 // --- App State ---
 const state = {
-  mode: 'garage', // 'garage' | 'racing' | 'finished'
-  trackId: 'speed',
-  camMode: 0, // 0: 3/4 Chase, 1: Side Profile, 2: Close-up
+  mode: 'garage', // garage | racing | finished
+  trackId: 'hotwheels',
+  camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
   config: {
-    weightMass: 2.5,
-    comPos: 0.0,
+    trackWidthMult: 1.32,
+    weightMass: 3.0,
+    comX: 0.0,  // -1.0 (车尾) .. +1.0 (车头)
+    comY: 0.05, // -0.10 (超低重心) .. +0.55 (高重心)
+    comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
     mod: 'none',
   },
   raceTime: 0,
   topSpeedKmh: 0,
-  springFired: false,
+  springRef: { fired: false },
   wasFlipped: false,
   stallTimer: 0,
+  currentS: 5,
+  freeCam: { x: 0, y: 48, z: 25, yaw: 0, pitch: -0.35, dragging: false, lastX: 0, lastY: 0 },
+  keys: {},
 };
 
-// --- Three.js Scene ---
+// --- Three.js Scene & Renderer ---
 const container = document.getElementById('canvas-container');
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf3efe6);
-scene.fog = new THREE.Fog(0xf3efe6, 90, 260);
+const hudCanvas = document.getElementById('hud-canvas');
 
-const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 400);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xedf0f5);
+scene.fog = new THREE.Fog(0xedf0f5, 110, 320);
+
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
 container.appendChild(renderer.domElement);
 
-// Minimalist Soft Studio Lighting
-const hemiLight = new THREE.HemisphereLight(0xfffdf8, 0xd8d0c0, 0.95);
+function resizeHud() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  hudCanvas.width = Math.floor(window.innerWidth * dpr);
+  hudCanvas.height = Math.floor(window.innerHeight * dpr);
+}
+resizeHud();
+
+// --- Custom Studio Showroom HDRI Environment (for authentic mirror clearcoat carpaint!) ---
+function buildStudioEnvironment() {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0xdfe6f0);
+
+  // Overhead bright studio softbox light panels
+  const brightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 4.6, 4.8) });
+  for (let x = -20; x <= 20; x += 10) {
+    for (let z = -20; z <= 20; z += 14) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 9.5), brightMat);
+      strip.position.set(x, 14, z);
+      strip.rotation.x = Math.PI / 2;
+      envScene.add(strip);
+    }
+  }
+  // Horizon glow band + dark ground bounce for crisp metallic/clearcoat contrast
+  const groundBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(120, 120),
+    new THREE.MeshBasicMaterial({ color: 0x3a3e46 })
+  );
+  groundBounce.position.y = -12;
+  groundBounce.rotation.x = -Math.PI / 2;
+  envScene.add(groundBounce);
+
+  const envRT = pmrem.fromScene(envScene, 0.02);
+  scene.environment = envRT.texture;
+  pmrem.dispose();
+}
+buildStudioEnvironment();
+
+// --- Lighting ---
+const hemiLight = new THREE.HemisphereLight(0xf6f9ff, 0x8e867c, 0.72);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfff8eb, 1.15);
-dirLight.position.set(35, 65, 40);
+const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
+dirLight.position.set(40, 85, -35);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 10;
-dirLight.shadow.camera.far = 220;
-const d = 55;
-dirLight.shadow.camera.left = -d;
-dirLight.shadow.camera.right = d;
-dirLight.shadow.camera.top = d;
-dirLight.shadow.camera.bottom = -d;
-dirLight.shadow.bias = -0.0005;
+dirLight.shadow.camera.far = 260;
+const shadowD = 55;
+dirLight.shadow.camera.left = -shadowD;
+dirLight.shadow.camera.right = shadowD;
+dirLight.shadow.camera.top = shadowD;
+dirLight.shadow.camera.bottom = -shadowD;
+dirLight.shadow.bias = -0.0004;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// Subtle minimalist horizon grid floor far below
-const floorMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(800, 400),
-  new THREE.MeshStandardMaterial({ color: 0xebe5d9, roughness: 1.0 })
-);
-floorMesh.rotation.x = -Math.PI / 2;
-floorMesh.position.set(100, -24, 0);
-floorMesh.receiveShadow = true;
-scene.add(floorMesh);
+// --- Visible 3D Overhead Studio Softbox Lights & Sun Disc ---
+const studioLightsGroup = new THREE.Group();
+const lampFrameMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.5, metalness: 0.5 });
+const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+for (let x = -40; x <= 320; x += 32) {
+  for (let z = -120; z <= 120; z += 40) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 11.5), lampFrameMat);
+    housing.position.set(x, 66.25, z);
+    const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 11.0), lampGlowMat);
+    diffuser.position.set(x, 65.98, z);
+    diffuser.rotation.x = Math.PI / 2;
+    studioLightsGroup.add(housing, diffuser);
+  }
+}
+const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 24), new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide }));
+const sunVec = new THREE.Vector3(0.42, 0.82, -0.38).normalize();
+sunDisc.position.copy(sunVec).multiplyScalar(280);
+sunDisc.lookAt(0, 0, 0);
+studioLightsGroup.add(sunDisc);
+scene.add(studioLightsGroup);
 
-// --- Cannon-es Physics World ---
-const world = new CANNON.World();
-world.gravity.set(0, -18, 0);
-world.broadphase = new CANNON.SAPBroadphase(world);
-world.defaultContactMaterial.friction = 0.25;
-world.defaultContactMaterial.restitution = 0.08;
+// --- Minimalist Architectural Grid Floor ---
+function createGridFloor() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e5e2da';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(30, 34, 42, 0.10)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 512; i += 102.4) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(30, 34, 42, 0.22)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, 512, 512);
 
-const groundMaterial = new CANNON.Material('ground');
-const normalChassisMaterial = new CANNON.Material('chassis');
-const soapChassisMaterial = new CANNON.Material('soapChassis');
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(24, 24);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-world.addContactMaterial(
-  new CANNON.ContactMaterial(groundMaterial, normalChassisMaterial, {
-    friction: 0.42,
-    restitution: 0.08,
-  })
-);
-world.addContactMaterial(
-  new CANNON.ContactMaterial(groundMaterial, soapChassisMaterial, {
-    friction: 0.004, // 洗洁精底盘：翻车也能丝滑滑行！
-    restitution: 0.04,
-  })
-);
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(1200, 1200),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88, metalness: 0.05 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  return floor;
+}
+const floorMesh = createGridFloor();
 
-// --- Entities ---
+// --- Physics & Entities (populated after RAPIER.init) ---
+let world = null;
 let currentTrack = null;
 let currentCar = null;
 const ghost = new GhostSystem(scene);
 
-// --- DOM References ---
+// --- DOM Elements ---
+const loadingOverlay = document.getElementById('loading-overlay');
 const hudTime = document.getElementById('hud-time');
 const hudSpeed = document.getElementById('hud-speed');
 const hudBest = document.getElementById('hud-best');
@@ -104,6 +176,7 @@ const hudDist = document.getElementById('hud-dist');
 const progressFill = document.getElementById('progress-fill');
 const progressGhost = document.getElementById('progress-ghost');
 const statusBadges = document.getElementById('status-badges');
+const freeHintEl = document.getElementById('free-cam-hint');
 const trackDesc = document.getElementById('track-desc');
 const btnLaunch = document.getElementById('btn-launch');
 const btnReset = document.getElementById('btn-reset');
@@ -117,35 +190,49 @@ const finishTopSpeedEl = document.getElementById('finish-top-speed');
 const finishStatusEl = document.getElementById('finish-status');
 const btnRetry = document.getElementById('btn-retry');
 
-const sliderWeight = document.getElementById('slider-weight');
+const slWidth = document.getElementById('slider-width');
+const valWidth = document.getElementById('val-width');
+const slWeight = document.getElementById('slider-weight');
 const valWeight = document.getElementById('val-weight');
-const sliderCom = document.getElementById('slider-com');
-const valCom = document.getElementById('val-com');
+const slComX = document.getElementById('slider-com-x');
+const valComX = document.getElementById('val-com-x');
+const slComY = document.getElementById('slider-com-y');
+const valComY = document.getElementById('val-com-y');
+const slComZ = document.getElementById('slider-com-z');
+const valComZ = document.getElementById('val-com-z');
 
-// --- Rebuild Track & Car ---
+// --- Track & Car Lifecycle ---
 function loadTrack(trackId) {
   state.trackId = trackId;
   if (currentTrack) currentTrack.dispose();
-  currentTrack = buildTrack(trackId, scene, world, groundMaterial);
-  trackDesc.textContent = TRACK_DEFS[trackId].desc;
+  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, scene, world, RAPIER);
+  floorMesh.position.set(120, currentTrack.floorY, 0);
+  trackDesc.textContent = TRACK_META[trackId].desc;
 
   const best = ghost.loadBest(trackId);
   hudBest.innerHTML = best ? `${best.time.toFixed(2)}<small>s</small>` : `--.--<small>s</small>`;
-
   resetToGarage();
 }
 
 function rebuildCar() {
+  if (!currentTrack) return;
   if (currentCar) currentCar.dispose();
-  const mat = state.config.mod === 'soap' ? soapChassisMaterial : normalChassisMaterial;
-  currentCar = buildCar(state.config, currentTrack.startPose, scene, world, mat);
+  const startFrame = currentTrack.spline.sample(currentTrack.spline.startS);
+  currentCar = buildRapierCar(state.config, startFrame, scene, world, RAPIER);
+  state.currentS = currentTrack.spline.startS;
+
+  // Snap camera behind car on rebuild
+  const pos = currentCar.rootGroup.position;
+  camera.position.copy(pos).addScaledVector(startFrame.T, -5.8).addScaledVector(startFrame.U, 2.5).addScaledVector(startFrame.R, 1.2);
+  camLookSmooth.copy(pos).addScaledVector(startFrame.T, 10.0);
+  camUpSmooth.copy(startFrame.U);
 }
 
 function resetToGarage() {
   state.mode = 'garage';
   state.raceTime = 0;
   state.topSpeedKmh = 0;
-  state.springFired = false;
+  state.springRef.fired = false;
   state.wasFlipped = false;
   state.stallTimer = 0;
 
@@ -155,7 +242,7 @@ function resetToGarage() {
   hudSpeed.innerHTML = `0<small>km/h</small>`;
   progressFill.style.width = '0%';
   progressGhost.style.opacity = '0';
-  hudDist.textContent = `0m / ${currentTrack.def.finishX}m`;
+  hudDist.textContent = `0m / ${currentTrack.spline.finishS}m`;
   btnLaunch.textContent = '释放赛车 (Space)';
 
   ghost.hide();
@@ -185,7 +272,7 @@ function finishRace(dnfReason = null) {
     finishDeltaEl.textContent = dnfReason;
     finishDeltaEl.classList.add('slower');
     finishTopSpeedEl.textContent = `${Math.round(state.topSpeedKmh)} km/h`;
-    finishStatusEl.textContent = '尝试调整重心或零件';
+    finishStatusEl.textContent = '试试调整 3D 重心或零件';
     return;
   }
 
@@ -198,298 +285,190 @@ function finishRace(dnfReason = null) {
   const { isNewBest, prevBest } = ghost.saveIfBest(state.trackId, state.raceTime);
   if (isNewBest) {
     hudBest.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-    if (prevBest !== null) {
-      const diff = prevBest - state.raceTime;
-      finishDeltaEl.textContent = `新纪录! 比上次快 -${diff.toFixed(2)}s`;
-    } else {
-      finishDeltaEl.textContent = '首个纪录已保存 (影子车已生成)';
-    }
+    finishDeltaEl.textContent =
+      prevBest !== null
+        ? `新纪录! 比上次快 -${(prevBest - state.raceTime).toFixed(2)}s`
+        : '首个纪录已保存 (3D 影子车已激活)';
     finishDeltaEl.classList.remove('slower');
   } else {
-    const diff = state.raceTime - prevBest;
-    finishDeltaEl.textContent = `比最佳慢 +${diff.toFixed(2)}s`;
+    finishDeltaEl.textContent = `比最佳慢 +${(state.raceTime - prevBest).toFixed(2)}s`;
     finishDeltaEl.classList.add('slower');
   }
 }
 
-// --- Physics Forces for Gravity Racing & Wacky Mods ---
-const upVec = new CANNON.Vec3(0, 1, 0);
-const tmpLocalUp = new CANNON.Vec3();
-const tmpForward = new CANNON.Vec3();
-
-function applyCustomPhysics(dt) {
-  const body = currentCar.chassisBody;
-  const wheelSpec = currentCar.wheelSpec;
-  const modSpec = currentCar.modSpec;
-
-  const v = body.velocity;
-  const speed = v.length();
-
-  // Keep car gently aligned to track center (Z = 0) so minor numerical drift doesn't ruin straight runs
-  const zErr = body.position.z;
-  body.applyForce(new CANNON.Vec3(0, 0, -zErr * 18 - v.z * 8), body.position);
-  body.angularVelocity.y *= 0.85;
-  body.angularVelocity.x *= 0.92;
-
-  // Check grounded wheel count
-  let groundedWheels = 0;
-  for (let i = 0; i < currentCar.vehicle.wheelInfos.length; i++) {
-    if (currentCar.vehicle.wheelInfos[i].isInContact) groundedWheels++;
-  }
-
-  // Check upside-down state
-  body.quaternion.vmult(upVec, tmpLocalUp);
-  const isUpsideDown = tmpLocalUp.y < 0.15;
-  if (isUpsideDown) state.wasFlipped = true;
-
-  // 1. Aerodynamic Drag: F = -c * v * |v| (independent of mass => heavier cars fight air drag better!)
-  const airCoeff = 0.0155 * wheelSpec.airDragFactor * (modSpec.airDragMult || 1.0);
-  if (speed > 0.01) {
-    const dragMag = airCoeff * speed * speed;
-    body.applyForce(
-      new CANNON.Vec3((-v.x / speed) * dragMag, (-v.y / speed) * dragMag, (-v.z / speed) * dragMag),
-      body.position
-    );
-  }
-
-  // 2. Rolling Resistance (only when wheels touch ground)
-  if (groundedWheels > 0 && speed > 0.05) {
-    const rollMag = wheelSpec.rollingDrag * body.mass * 18 * (groundedWheels / 4);
-    body.applyForce(
-      new CANNON.Vec3((-v.x / speed) * rollMag, 0, 0),
-      body.position
-    );
-  }
-
-  // 3. Mod-specific mechanics
-  const badges = [];
-
-  if (state.config.mod === 'spoiler') {
-    // Downforce proportional to speed^2
-    const df = modSpec.downforce * speed * speed;
-    body.applyForce(new CANNON.Vec3(0, -df, 0), body.position);
-    // Mid-air pitch stabilization
-    if (groundedWheels === 0) {
-      body.angularVelocity.z *= Math.max(0, 1 - modSpec.pitchStabilize * dt);
-      badges.push({ text: '尾翼空中稳姿中', cls: 'info' });
-    }
-  }
-
-  if (state.config.mod === 'ice') {
-    const remainRatio = Math.max(0, 1 - state.raceTime / modSpec.meltDuration);
-    const newMass = currentCar.basePlusWeightMass + modSpec.extraMass * remainRatio;
-    if (Math.abs(newMass - body.mass) > 0.05) {
-      body.mass = newMass;
-      body.updateMassProperties();
-    }
-    if (currentCar.modVisuals.iceCube) {
-      const s = Math.max(0.01, Math.cbrt(remainRatio));
-      currentCar.modVisuals.iceCube.scale.set(s, s, s);
-      currentCar.modVisuals.iceCube.visible = remainRatio > 0.02;
-    }
-    badges.push({ text: `冰块剩余 ${Math.round(remainRatio * 100)}%`, cls: 'info' });
-  }
-
-  if (state.config.mod === 'spring') {
-    if (!state.springFired && state.raceTime >= modSpec.triggerTime) {
-      state.springFired = true;
-      body.quaternion.vmult(new CANNON.Vec3(1, 0.05, 0), tmpForward);
-      tmpForward.normalize();
-      body.applyImpulse(
-        new CANNON.Vec3(
-          tmpForward.x * modSpec.impulseStrength,
-          tmpForward.y * modSpec.impulseStrength,
-          0
-        ),
-        body.position
-      );
-      if (currentCar.modVisuals.springGroup) {
-        currentCar.modVisuals.springGroup.position.x = -0.45;
-      }
-    }
-    if (state.springFired) {
-      badges.push({ text: '定时弹簧已弹射!', cls: 'good' });
-    } else {
-      const left = Math.max(0, modSpec.triggerTime - state.raceTime);
-      badges.push({ text: `弹簧倒计时 ${left.toFixed(1)}s`, cls: 'warn' });
-    }
-  }
-
-  if (state.config.mod === 'magnet') {
-    const trackY = currentTrack.def.sample(body.position.x);
-    const isOverGap = currentTrack.def.isGap(body.position.x);
-    const heightAboveTrack = body.position.y - trackY;
-    if (!isOverGap && heightAboveTrack > -0.5 && heightAboveTrack < 2.6) {
-      body.applyForce(new CANNON.Vec3(0, -modSpec.magnetForce * body.mass * 0.16, 0), body.position);
-      badges.push({ text: '磁力吸附贴地中', cls: 'info' });
-    }
-  }
-
-  if (state.config.mod === 'soap' && isUpsideDown) {
-    badges.push({ text: '洗洁精翻车丝滑冲刺!', cls: 'good' });
-  } else if (isUpsideDown) {
-    badges.push({ text: '车辆翻覆!', cls: 'warn' });
-  }
-
-  renderBadges(badges);
-}
-
-function renderBadges(badges) {
-  statusBadges.innerHTML = badges
-    .map((b) => `<div class="status-pill ${b.cls}">${b.text}</div>`)
-    .join('');
-}
-
-// --- Camera Follow ---
+// --- Camera System (5 Modes: 3D追尾 / 贴地追尾 / 高空俯瞰 / 车头前上 / 自由视角) ---
 const camTargetPos = new THREE.Vector3();
-const camLookAt = new THREE.Vector3();
-const carFwdVec = new CANNON.Vec3();
-const carUpVec = new CANNON.Vec3();
-let smoothedCamPitch = -0.6;
+const camTargetLook = new THREE.Vector3();
+const camLookSmooth = new THREE.Vector3();
+const camUpSmooth = new THREE.Vector3(0, 1, 0);
 
-function updateCamera(dt) {
-  if (!currentCar) return;
-  const body = currentCar.chassisBody;
-  const p = body.position;
+function initFreeCamFromCurrent() {
+  const fc = state.freeCam;
+  fc.x = camera.position.x;
+  fc.y = camera.position.y;
+  fc.z = camera.position.z;
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+  fc.yaw = Math.atan2(dir.z, dir.x);
+  fc.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -0.98, 0.98));
+}
 
-  // Move directional light shadow frustum with car
-  dirLight.position.set(p.x + 25, p.y + 45, 35);
-  dirLight.target.position.set(p.x, p.y, 0);
+function updateFreeCam(dt) {
+  const fc = state.freeCam;
+  const spd = 40 * dt;
+  const cy = Math.cos(fc.yaw), sy = Math.sin(fc.yaw);
+  const cp = Math.cos(fc.pitch), sp = Math.sin(fc.pitch);
+  const fwd = new THREE.Vector3(cy * cp, sp, sy * cp);
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
 
-  // 计算车身当前俯仰角（翻车时回退到平缓俯仰，避免画面倒转眩晕）
-  body.quaternion.vmult(new CANNON.Vec3(1, 0, 0), carFwdVec);
-  body.quaternion.vmult(new CANNON.Vec3(0, 1, 0), carUpVec);
-  const flipped = carUpVec.y < 0.25;
-  const rawPitch = flipped
-    ? -0.15
-    : Math.max(-0.95, Math.min(0.65, Math.atan2(carFwdVec.y, carFwdVec.x)));
+  if (state.keys['KeyW'] || state.keys['ArrowUp']) { fc.x += fwd.x * spd; fc.y += fwd.y * spd; fc.z += fwd.z * spd; }
+  if (state.keys['KeyS'] || state.keys['ArrowDown']) { fc.x -= fwd.x * spd; fc.y -= fwd.y * spd; fc.z -= fwd.z * spd; }
+  if (state.keys['KeyD'] || state.keys['ArrowRight']) { fc.x += right.x * spd; fc.y += right.y * spd; fc.z += right.z * spd; }
+  if (state.keys['KeyA'] || state.keys['ArrowLeft']) { fc.x -= right.x * spd; fc.y -= right.y * spd; fc.z -= right.z * spd; }
+  if (state.keys['KeyE']) fc.y += spd;
+  if (state.keys['KeyQ']) fc.y -= spd;
 
-  const pitchSmooth = 1 - Math.exp(-8.0 * dt);
-  smoothedCamPitch += (rawPitch - smoothedCamPitch) * pitchSmooth;
-  const cP = Math.cos(smoothedCamPitch);
-  const sP = Math.sin(smoothedCamPitch);
+  camera.position.set(fc.x, fc.y, fc.z);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(fc.x + fwd.x * 10, fc.y + fwd.y * 10, fc.z + fwd.z * 10);
+}
 
-  if (state.mode === 'garage' && state.camMode !== 1) {
-    // 相对车身角度固定在车尾后上方微侧视角，沿斜坡后方与法线偏移
-    const distBack = 6.4, distUp = 2.8;
-    camTargetPos.set(
-      p.x - cP * distBack - sP * distUp,
-      p.y - sP * distBack + cP * distUp,
-      p.z + 2.2
-    );
-    camLookAt.set(p.x + cP * 9.0, p.y + sP * 9.0, p.z);
-  } else if (state.camMode === 0) {
-    // 标准赛车追尾视角：相对车身角度固定在车尾正后上方，绝不埋地
-    const distBack = 7.8, distUp = 3.2;
-    camTargetPos.set(
-      p.x - cP * distBack - sP * distUp,
-      p.y - sP * distBack + cP * distUp,
-      p.z
-    );
-    camLookAt.set(
-      p.x + cP * 14.0 - sP * 0.5,
-      p.y + sP * 14.0 + cP * 0.5,
-      p.z
-    );
-  } else if (state.camMode === 1) {
-    // 侧面观察视角（观察悬架与重心俯仰）
-    camTargetPos.set(p.x + 3.5, p.y + 2.0, 18.5);
-    camLookAt.set(p.x + 3.5, p.y + 0.5, 0);
+function updateCamera(dt, carPos, speedKmh) {
+  dirLight.position.set(carPos.x + 35, carPos.y + 65, carPos.z - 30);
+  dirLight.target.position.copy(carPos);
+  sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
+  sunDisc.lookAt(camera.position);
+
+  if (state.camMode === 4) {
+    updateFreeCam(dt);
+    return;
+  }
+
+  const fr = currentTrack.spline.sample(state.currentS);
+  const lookFr = currentTrack.spline.sample(state.currentS + 14);
+  const sm = 1 - Math.exp(-10.0 * dt);
+
+  if (state.camMode === 3) {
+    // 车头前上方视角
+    camTargetPos.copy(carPos).addScaledVector(fr.T, 6.0).addScaledVector(fr.U, 2.45).addScaledVector(fr.R, 0.85);
+    camTargetLook.copy(carPos).addScaledVector(fr.U, 0.25);
+    camera.fov = 50 + Math.min(14, speedKmh * 0.08);
   } else {
-    // 贴地低机位追尾（相对车身角度）
-    const distBack = 5.2, distUp = 1.85;
-    camTargetPos.set(
-      p.x - cP * distBack - sP * distUp,
-      p.y - sP * distBack + cP * distUp,
-      p.z
-    );
-    camLookAt.set(
-      p.x + cP * 15.0 - sP * 0.4,
-      p.y + sP * 15.0 + cP * 0.4,
-      p.z
-    );
+    let distBack = 6.4, distUp = 2.55, sideOff = 0;
+    if (state.mode === 'garage') { distBack = 5.4; distUp = 2.25; sideOff = 1.25; }
+    else if (state.camMode === 1) { distBack = 4.4; distUp = 1.60; sideOff = 0; }
+    else if (state.camMode === 2) { distBack = 9.0; distUp = 4.50; sideOff = 0; }
+
+    camTargetPos.copy(carPos).addScaledVector(fr.T, -distBack).addScaledVector(fr.U, distUp).addScaledVector(fr.R, sideOff);
+    camTargetLook.copy(lookFr.pos).addScaledVector(lookFr.U, 0.65);
+    camera.fov = 54 + Math.min(18, speedKmh * 0.09);
   }
 
-  // 安全防穿地保护
-  if (state.camMode !== 1 && currentTrack && !currentTrack.def.isGap(camTargetPos.x)) {
-    const minY = currentTrack.def.sample(camTargetPos.x) + 1.4;
-    if (camTargetPos.y < minY) camTargetPos.y = minY;
-  }
+  const targetUp = fr.U.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 0.28, 0)).normalize();
+  camera.position.lerp(camTargetPos, sm);
+  camLookSmooth.lerp(camTargetLook, sm);
+  camUpSmooth.lerp(targetUp, sm).normalize();
 
-  const smooth = 1 - Math.exp(-10.0 * dt);
-  camera.position.lerp(camTargetPos, smooth);
-  camera.lookAt(camLookAt);
+  camera.up.copy(camUpSmooth);
+  camera.updateProjectionMatrix();
+  camera.lookAt(camLookSmooth);
 }
 
 // --- Main Loop ---
 let lastTime = performance.now();
-const fixedTimeStep = 1 / 120;
+const FIXED_DT = 1 / 120;
+let accumulator = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (state.mode === 'racing' && currentCar) {
-    const subSteps = 2;
-    const subDt = dt / subSteps;
-    for (let s = 0; s < subSteps; s++) {
-      applyCustomPhysics(subDt);
-      world.step(fixedTimeStep, subDt, 4);
-      state.raceTime += subDt;
+  if (!currentCar || !currentTrack) return;
+
+  let telemetry = null;
+  if (state.mode === 'racing') {
+    accumulator += dt;
+    let steps = 0;
+    while (accumulator >= FIXED_DT && steps < 6) {
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef);
+      world.timestep = FIXED_DT;
+      world.step();
+      state.raceTime += FIXED_DT;
+      accumulator -= FIXED_DT;
+      steps++;
     }
 
-    currentCar.syncVisuals();
-    ghost.recordFrame(state.raceTime, currentCar.chassisBody);
-    const ghostX = ghost.updatePlayback(state.raceTime);
+    currentCar.syncPose();
 
-    const body = currentCar.chassisBody;
-    const speedKmh = body.velocity.length() * 3.6;
-    if (speedKmh > state.topSpeedKmh) state.topSpeedKmh = speedKmh;
+    if (telemetry) {
+      const { pos, quat, speedKmh, isFlipped, iceRemain, magnetActive, groundedCount } = telemetry;
+      if (isFlipped) state.wasFlipped = true;
+      if (speedKmh > state.topSpeedKmh) state.topSpeedKmh = speedKmh;
 
-    // Update Telemetry HUD
-    hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-    hudSpeed.innerHTML = `${Math.round(speedKmh)}<small>km/h</small>`;
+      state.currentS = currentTrack.spline.findNearestS(pos, state.currentS);
+      ghost.recordFrame(state.raceTime, state.currentS, pos, quat);
+      const ghostS = ghost.updatePlayback(state.raceTime);
 
-    const finX = currentTrack.def.finishX;
-    const dist = Math.max(0, body.position.x - currentTrack.def.startX);
-    const totalDist = finX - currentTrack.def.startX;
-    const pct = Math.min(100, (dist / totalDist) * 100);
-    progressFill.style.width = `${pct}%`;
-    hudDist.textContent = `${Math.min(finX, Math.round(body.position.x))}m / ${finX}m`;
+      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
+      hudSpeed.innerHTML = `${Math.round(speedKmh)}<small>km/h</small>`;
 
-    if (ghostX !== null) {
-      const gPct = Math.min(100, Math.max(0, ((ghostX - currentTrack.def.startX) / totalDist) * 100));
-      progressGhost.style.left = `${gPct}%`;
-      progressGhost.style.opacity = '1';
-    } else {
-      progressGhost.style.opacity = '0';
-    }
+      const finS = currentTrack.spline.finishS;
+      const totalD = finS - currentTrack.spline.startS;
+      const pct = Math.min(100, Math.max(0, ((state.currentS - currentTrack.spline.startS) / totalD) * 100));
+      progressFill.style.width = `${pct}%`;
+      hudDist.textContent = `${Math.min(finS, Math.round(state.currentS))}m / ${finS}m`;
 
-    // Finish Check
-    if (body.position.x >= finX) {
-      finishRace(null);
-    } else if (body.position.y < -22) {
-      finishRace('掉入断谷! 调整速度或重心再试');
-    } else if (state.raceTime > 2.5 && body.velocity.x < 0.6) {
-      state.stallTimer += dt;
-      if (state.stallTimer > 1.8) {
-        finishRace('卡停在赛道上! 尝试增加配重或洗洁精底盘');
+      if (ghostS !== null) {
+        const gPct = Math.min(100, Math.max(0, ((ghostS - currentTrack.spline.startS) / totalD) * 100));
+        progressGhost.style.left = `${gPct}%`;
+        progressGhost.style.opacity = '1';
+      } else {
+        progressGhost.style.opacity = '0';
       }
-    } else {
-      state.stallTimer = 0;
+
+      // Status Pills
+      const pills = [];
+      if (state.config.mod === 'ice') pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
+      if (state.config.mod === 'spring') {
+        pills.push(state.springRef.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
+      }
+      if (magnetActive) pills.push('磁力吸轨激活');
+      if (state.config.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
+      if (state.config.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
+      else if (isFlipped) pills.push('车辆翻覆!');
+      statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+
+      // Finish / Void DNF Checks
+      const trackYHere = currentTrack.spline.sample(state.currentS).pos.y;
+      const fellIntoVoid = pos.y < currentTrack.floorY + 0.8 || pos.y < trackYHere - 14;
+      if (!fellIntoVoid && state.currentS >= finS) {
+        finishRace(null);
+      } else if (fellIntoVoid) {
+        finishRace('飞出赛道坠落! 尝试调整 3D 重心或赛道宽度');
+      } else if (state.raceTime > 2.8 && speedKmh < 2.2) {
+        state.stallTimer += dt;
+        if (state.stallTimer > 1.8) finishRace('卡停在赛道上! 试试增加配重或洗洁精涂层');
+      } else {
+        state.stallTimer = 0;
+      }
+
+      updateCamera(dt, pos, speedKmh);
+      drawAttitudeHUD(hudCanvas, telemetry.fwd, telemetry.right, telemetry.up, state.camMode !== 4);
     }
-  } else if (state.mode === 'finished' && currentCar) {
-    // Let car coast briefly after crossing finish line
-    world.step(fixedTimeStep, dt, 3);
-    currentCar.syncVisuals();
+  } else {
+    const pos = currentCar.rootGroup.position;
+    const q = currentCar.rootGroup.quaternion;
+    const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const right = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    updateCamera(dt, pos, 0);
+    drawAttitudeHUD(hudCanvas, fwd, right, up, state.camMode !== 4);
   }
 
-  updateCamera(dt);
   renderer.render(scene, camera);
 }
 
-// --- UI Event Bindings ---
+// --- UI Bindings ---
 document.querySelectorAll('#track-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#track-selector button').forEach((b) => b.classList.remove('active'));
@@ -498,20 +477,39 @@ document.querySelectorAll('#track-selector button').forEach((btn) => {
   });
 });
 
-sliderWeight.addEventListener('input', () => {
-  state.config.weightMass = parseFloat(sliderWeight.value);
-  valWeight.textContent = `${state.config.weightMass.toFixed(1)} kg`;
-  if (state.mode !== 'garage') resetToGarage();
-  else rebuildCar();
+slWidth.addEventListener('input', () => {
+  const v = parseFloat(slWidth.value);
+  state.config.trackWidthMult = v;
+  const tag = v <= 1.35 ? '贴身风火轮' : v <= 1.75 ? '标准窄道' : '宽体赛道';
+  valWidth.textContent = `${v.toFixed(2)}× ${tag}`;
+  loadTrack(state.trackId);
 });
 
-sliderCom.addEventListener('input', () => {
-  const v = parseFloat(sliderCom.value);
-  state.config.comPos = v;
-  const label = v < -0.05 ? `偏尾 (${v.toFixed(1)})` : v > 0.05 ? `偏头 (+${v.toFixed(1)})` : '居中 (0.0)';
-  valCom.textContent = label;
-  if (state.mode !== 'garage') resetToGarage();
-  else rebuildCar();
+slWeight.addEventListener('input', () => {
+  state.config.weightMass = parseFloat(slWeight.value);
+  valWeight.textContent = `${state.config.weightMass.toFixed(1)} kg`;
+  resetToGarage();
+});
+
+slComX.addEventListener('input', () => {
+  const v = parseFloat(slComX.value);
+  state.config.comX = v;
+  valComX.textContent = v < -0.05 ? `偏尾 (${v.toFixed(2)})` : v > 0.05 ? `偏头 (+${v.toFixed(2)})` : '居中 (0.00)';
+  resetToGarage();
+});
+
+slComY.addEventListener('input', () => {
+  const v = parseFloat(slComY.value);
+  state.config.comY = v;
+  valComY.textContent = v < 0 ? `超低 (${v.toFixed(2)})` : v > 0.25 ? `偏高 (+${v.toFixed(2)})` : `标准 (+${v.toFixed(2)})`;
+  resetToGarage();
+});
+
+slComZ.addEventListener('input', () => {
+  const v = parseFloat(slComZ.value);
+  state.config.comZ = v;
+  valComZ.textContent = v < -0.05 ? `偏左 (${v.toFixed(2)})` : v > 0.05 ? `偏右 (+${v.toFixed(2)})` : '居中 (0.00)';
+  resetToGarage();
 });
 
 document.querySelectorAll('#wheel-selector button').forEach((btn) => {
@@ -519,8 +517,7 @@ document.querySelectorAll('#wheel-selector button').forEach((btn) => {
     document.querySelectorAll('#wheel-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.config.wheel = btn.dataset.wheel;
-    if (state.mode !== 'garage') resetToGarage();
-    else rebuildCar();
+    resetToGarage();
   });
 });
 
@@ -529,8 +526,7 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
     document.querySelectorAll('#mod-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.config.mod = btn.dataset.mod;
-    if (state.mode !== 'garage') resetToGarage();
-    else rebuildCar();
+    resetToGarage();
   });
 });
 
@@ -538,10 +534,18 @@ btnLaunch.addEventListener('click', launchRace);
 btnReset.addEventListener('click', resetToGarage);
 btnRetry.addEventListener('click', resetToGarage);
 
-const camNames = ['追尾', '侧面', '贴地'];
+const camNames = ['3D追尾', '贴地追尾', '高空俯瞰', '车头前上', '自由视角'];
 btnCam.addEventListener('click', () => {
   state.camMode = (state.camMode + 1) % camNames.length;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
+  if (state.camMode === 4) {
+    initFreeCamFromCurrent();
+    freeHintEl.classList.remove('hidden');
+    renderer.domElement.style.cursor = 'grab';
+  } else {
+    freeHintEl.classList.add('hidden');
+    renderer.domElement.style.cursor = 'default';
+  }
 });
 
 btnGhost.addEventListener('click', () => {
@@ -551,24 +555,78 @@ btnGhost.addEventListener('click', () => {
   if (!ghost.enabled) ghost.hide();
 });
 
+// Free Camera Mouse & Touch Controls
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (state.camMode !== 4) return;
+  state.freeCam.dragging = true;
+  state.freeCam.lastX = e.clientX;
+  state.freeCam.lastY = e.clientY;
+  renderer.domElement.style.cursor = 'grabbing';
+});
+window.addEventListener('mousemove', (e) => {
+  if (state.camMode !== 4 || !state.freeCam.dragging) return;
+  const dx = e.clientX - state.freeCam.lastX;
+  const dy = e.clientY - state.freeCam.lastY;
+  state.freeCam.lastX = e.clientX;
+  state.freeCam.lastY = e.clientY;
+  state.freeCam.yaw += dx * 0.005;
+  state.freeCam.pitch = THREE.MathUtils.clamp(state.freeCam.pitch - dy * 0.005, -1.45, 1.45);
+});
+window.addEventListener('mouseup', () => {
+  if (state.freeCam.dragging) {
+    state.freeCam.dragging = false;
+    if (state.camMode === 4) renderer.domElement.style.cursor = 'grab';
+  }
+});
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (state.camMode !== 4) return;
+  e.preventDefault();
+  const fc = state.freeCam;
+  const step = -Math.sign(e.deltaY) * 6.5;
+  const cy = Math.cos(fc.yaw), sy = Math.sin(fc.yaw);
+  const cp = Math.cos(fc.pitch), sp = Math.sin(fc.pitch);
+  fc.x += cy * cp * step;
+  fc.y += sp * step;
+  fc.z += sy * cp * step;
+}, { passive: false });
+
 window.addEventListener('keydown', (e) => {
+  state.keys[e.code] = true;
   if (e.code === 'Space') {
     e.preventDefault();
     if (state.mode === 'finished') resetToGarage();
     else launchRace();
-  } else if (e.code === 'KeyR') {
-    resetToGarage();
-  } else if (e.code === 'KeyC') {
-    btnCam.click();
-  }
+  } else if (e.code === 'KeyR') resetToGarage();
+  else if (e.code === 'KeyC') btnCam.click();
 });
+window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  resizeHud();
 });
 
-// --- Boot ---
-loadTrack('speed');
-requestAnimationFrame(animate);
+// Mobile panel toggle
+const btnTogglePanel = document.getElementById('btn-toggle-panel');
+const sidePanel = document.getElementById('side-panel');
+if (btnTogglePanel && sidePanel) {
+  btnTogglePanel.addEventListener('click', () => {
+    sidePanel.classList.toggle('collapsed');
+  });
+}
+
+// --- Boot Rapier3D WASM ---
+async function boot() {
+  await RAPIER.init();
+  world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+  loadingOverlay.classList.add('hidden');
+  loadTrack('hotwheels');
+  requestAnimationFrame(animate);
+}
+
+boot().catch((err) => {
+  console.error(err);
+  loadingOverlay.textContent = `物理引擎加载失败: ${err.message}`;
+});

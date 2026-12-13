@@ -1,274 +1,311 @@
 import * as THREE from 'three';
-import * as CANNON from 'cannon-es';
 
-export const TRACK_DEFS = {
-  speed: {
-    id: 'speed',
-    name: '极速长坡',
-    desc: '经典下坡冲刺，考验势能转化、重心靠后与低滚阻。',
-    finishX: 185,
-    startX: 3.5,
-    sample(x) {
-      // 0..45m: steep ramp with smooth cosine ease-out from y=28 to y=0
-      if (x < 0) return 28;
-      if (x <= 52) {
-        const t = x / 52;
-        // Steep at start, smooth transition into flat
-        return 28 * Math.pow(1 - t, 1.85);
-      }
-      // Subtle gentle downhill grade to keep momentum alive
-      return -0.015 * (x - 52);
-    },
-    isGap() {
-      return false;
-    },
+export const CAR_WIDTH = 1.50;
+
+export const TRACK_META = {
+  hotwheels: {
+    name: 'S弯大回旋',
+    desc: '经典风火轮极速俯冲 + 左右大倾角弯道，真实 6 自由度离心侧倾与护栏碰撞！',
   },
-  jump: {
-    id: 'jump',
-    name: '飞跃断桥',
-    desc: '高速起跳跨越断谷！重心太靠后会空中后空翻，太靠前会栽头。',
-    finishX: 185,
-    startX: 3.5,
-    sample(x) {
-      if (x < 0) return 30;
-      if (x <= 46) {
-        const t = x / 46;
-        return 30 * Math.pow(1 - t, 1.75);
-      }
-      // Launch ramp kicker: x from 46 to 64 rises smoothly by +4.2m
-      if (x <= 64) {
-        const t = (x - 46) / 18;
-        return 4.2 * (0.5 - 0.5 * Math.cos(Math.PI * t));
-      }
-      // Gap from 64 to 86
-      // Landing down-slope from 86 to 118: starts at y=-1.5 down to y=-11
-      if (x >= 86 && x <= 118) {
-        const t = (x - 86) / 32;
-        return -1.5 - 9.5 * (0.5 - 0.5 * Math.cos(Math.PI * t));
-      }
-      if (x > 118) {
-        return -11 - 0.02 * (x - 118);
-      }
-      return -100;
-    },
-    isGap(x) {
-      return x > 64 && x < 86;
-    },
+  spiral: {
+    name: '螺旋断桥',
+    desc: '左倾螺旋俯冲起跳飞跃断谷！真刚体空中姿态 + 四轮独立落地缓冲。',
   },
-  bumps: {
-    id: 'bumps',
-    name: '搓衣板',
-    desc: '连续波浪颠簸路段！硬避震小轮会疯狂弹跳失速，大脚轮与磁力底盘大显身手。',
-    finishX: 185,
-    startX: 3.5,
-    sample(x) {
-      if (x < 0) return 29;
-      let baseY;
-      if (x <= 42) {
-        const t = x / 42;
-        baseY = 29 * Math.pow(1 - t, 1.8);
-      } else {
-        baseY = -0.06 * (x - 42);
-      }
-      // Washboard bumps between x=46 and x=150
-      if (x >= 46 && x <= 150) {
-        const fadeIn = Math.min(1, (x - 46) / 8);
-        const fadeOut = Math.min(1, (150 - x) / 8);
-        const amp = 0.58 * fadeIn * fadeOut;
-        baseY += amp * Math.sin((x - 46) * 0.95);
-      }
-      return baseY;
-    },
-    isGap() {
-      return false;
-    },
+  serpent: {
+    name: '蛇形波浪',
+    desc: '连续左右蛇形弯 + 波浪搓衣板，极度考验 3D 重心高度与悬架阻尼。',
   },
 };
 
-export function buildTrack(trackId, scene, world, groundMaterial) {
-  const def = TRACK_DEFS[trackId] || TRACK_DEFS.speed;
-  const group = new THREE.Group();
-  const bodies = [];
+export function buildTrackSpline(id) {
+  const length = 300;
+  const ds = 1.0;
+  const n = Math.floor(length / ds) + 1;
+  const pts = [];
 
-  const trackWidth = 6.2;
-  const deckThickness = 1.2;
-  const railHeight = 0.9;
-  const railThickness = 0.25;
+  let x = 0, y = 52, z = 0;
+  let yaw = 0;
 
-  const deckMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e0d4,
-    roughness: 0.85,
-    metalness: 0.02,
-  });
-  const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xd5cec0,
-    roughness: 0.9,
-  });
-  const railMat = new THREE.MeshStandardMaterial({
-    color: 0xc9c1b2,
-    roughness: 0.7,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: 0xe85d4a,
-    roughness: 0.5,
-  });
-  const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x262825,
-    roughness: 0.6,
-  });
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0xdcd6ca,
-    roughness: 0.9,
-  });
+  for (let i = 0; i <= n; i++) {
+    const s = i * ds;
+    let curvature = 0;
+    let slope = 0;
+    let bank = 0;
+    let isGap = false;
 
-  const step = trackId === 'bumps' ? 1.2 : 2.0;
-  const minX = -4;
-  const maxX = def.finishX + 34;
+    if (id === 'hotwheels') {
+      if (s < 55) slope = -0.58 * (1 - 0.52 * (s / 55));
+      else if (s < 245) slope = -0.11 - 0.04 * Math.sin((s - 55) * 0.06);
+      else slope = -0.06;
 
-  let segIdx = 0;
-  for (let x = minX; x < maxX; x += step) {
-    const x1 = x;
-    const x2 = x + step;
-    const midX = (x1 + x2) * 0.5;
-    if (def.isGap(midX) || def.isGap(x1) || def.isGap(x2)) continue;
+      if (s > 35 && s < 115) curvature = 0.020 * Math.sin((Math.PI * (s - 35)) / 80);
+      else if (s > 125 && s < 205) curvature = -0.022 * Math.sin((Math.PI * (s - 125)) / 80);
+      else if (s > 215 && s < 268) curvature = 0.016 * Math.sin((Math.PI * (s - 215)) / 53);
+      bank = curvature * 16.0;
+    } else if (id === 'spiral') {
+      if (s < 58) slope = -0.56 * (1 - 0.42 * (s / 58));
+      else if (s < 78) slope = 0.22 * Math.sin((Math.PI * (s - 58)) / 20);
+      else if (s >= 78 && s <= 100) {
+        isGap = true;
+        slope = -0.14;
+      } else if (s < 145) slope = -0.34;
+      else slope = -0.10;
 
-    const y1 = def.sample(x1);
-    const y2 = def.sample(x2);
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const segLen = Math.hypot(dx, dy);
-    const angle = Math.atan2(dy, dx);
-
-    const midY = (y1 + y2) * 0.5;
-    // Offset box center along the inward normal so the TOP face lies exactly on (x1,y1)->(x2,y2)
-    const nx = -Math.sin(angle);
-    const ny = Math.cos(angle);
-    const cx = midX - nx * (deckThickness * 0.5);
-    const cy = midY - ny * (deckThickness * 0.5);
-
-    const overlapLen = segLen + 0.12;
-
-    // Visual deck
-    const geo = new THREE.BoxGeometry(overlapLen, deckThickness, trackWidth);
-    const mesh = new THREE.Mesh(geo, segIdx % 2 === 0 ? deckMat : stripeMat);
-    mesh.position.set(cx, cy, 0);
-    mesh.rotation.z = angle;
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
-    group.add(mesh);
-
-    // Physics deck
-    const body = new CANNON.Body({
-      mass: 0,
-      material: groundMaterial,
-      shape: new CANNON.Box(new CANNON.Vec3(overlapLen * 0.5, deckThickness * 0.5, trackWidth * 0.5)),
-    });
-    body.position.set(cx, cy, 0);
-    body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle);
-    world.addBody(body);
-    bodies.push(body);
-
-    // Side guardrails (Hot Wheels style)
-    const railY = midY + ny * (railHeight * 0.5);
-    const railX = midX + nx * (railHeight * 0.5);
-    for (const side of [-1, 1]) {
-      const rz = side * (trackWidth * 0.5 + railThickness * 0.5);
-      const rGeo = new THREE.BoxGeometry(overlapLen, railHeight, railThickness);
-      const rMesh = new THREE.Mesh(rGeo, railMat);
-      rMesh.position.set(railX, railY, rz);
-      rMesh.rotation.z = angle;
-      rMesh.castShadow = true;
-      rMesh.receiveShadow = true;
-      group.add(rMesh);
-
-      const rBody = new CANNON.Body({
-        mass: 0,
-        material: groundMaterial,
-        shape: new CANNON.Box(new CANNON.Vec3(overlapLen * 0.5, railHeight * 0.5, railThickness * 0.5)),
-      });
-      rBody.position.set(railX, railY, rz);
-      rBody.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle);
-      world.addBody(rBody);
-      bodies.push(rBody);
+      if (s > 15 && s < 65) curvature = -0.018 * Math.sin((Math.PI * (s - 15)) / 50);
+      else if (s > 125 && s < 225) curvature = 0.022 * Math.sin((Math.PI * (s - 125)) / 100);
+      else if (s > 235 && s < 285) curvature = -0.015 * Math.sin((Math.PI * (s - 235)) / 50);
+      bank = isGap ? 0 : curvature * 17.0;
+    } else {
+      if (s < 46) slope = -0.60 * (1 - 0.48 * (s / 46));
+      else {
+        slope = -0.14;
+        if (s > 55 && s < 235) {
+          const fade = Math.min(1, (s - 55) / 12, (235 - s) / 12);
+          slope += 0.22 * fade * Math.cos((s - 55) * 0.52);
+        }
+      }
+      if (s > 30 && s < 265) curvature = 0.017 * Math.sin((s - 30) * 0.055);
+      bank = curvature * 14.0;
     }
 
-    // Minimalist support pillars every ~20m
-    if (segIdx % (trackId === 'bumps' ? 16 : 10) === 0 && midY > -14) {
-      const pillarH = Math.max(2, midY + 22);
-      const pGeo = new THREE.BoxGeometry(0.9, pillarH, 0.9);
-      for (const side of [-1, 1]) {
-        const pMesh = new THREE.Mesh(pGeo, pillarMat);
-        pMesh.position.set(midX, midY - deckThickness - pillarH * 0.5, side * (trackWidth * 0.36));
-        pMesh.receiveShadow = true;
-        group.add(pMesh);
+    const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
+    const T = new THREE.Vector3(Math.cos(yaw) * horiz, slope, Math.sin(yaw) * horiz).normalize();
+    const r0 = new THREE.Vector3(-Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    const u0 = new THREE.Vector3().crossVectors(r0, T).normalize();
+
+    const cb = Math.cos(bank);
+    const sb = Math.sin(bank);
+    const R = r0.clone().multiplyScalar(cb).addScaledVector(u0, sb).normalize();
+    const U = r0.clone().multiplyScalar(-sb).addScaledVector(u0, cb).normalize();
+
+    pts.push({
+      s,
+      pos: new THREE.Vector3(x, y, z),
+      yaw,
+      slope,
+      curvature,
+      bank,
+      isGap,
+      T,
+      R,
+      U,
+    });
+
+    x += T.x * ds;
+    y += T.y * ds;
+    z += T.z * ds;
+    yaw += curvature * ds;
+  }
+
+  let minY = Infinity;
+  for (const p of pts) if (p.pos.y < minY) minY = p.pos.y;
+
+  function sample(s) {
+    const clamped = Math.max(0, Math.min(length - 0.001, s));
+    const idx = Math.floor(clamped / ds);
+    const u = (clamped - idx * ds) / ds;
+    const a = pts[idx];
+    const b = pts[Math.min(n, idx + 1)];
+    return {
+      s: clamped,
+      pos: a.pos.clone().lerp(b.pos, u),
+      yaw: a.yaw + (b.yaw - a.yaw) * u,
+      slope: a.slope + (b.slope - a.slope) * u,
+      curvature: a.curvature + (b.curvature - a.curvature) * u,
+      bank: a.bank + (b.bank - a.bank) * u,
+      isGap: a.isGap || b.isGap,
+      T: a.T.clone().lerp(b.T, u).normalize(),
+      R: a.R.clone().lerp(b.R, u).normalize(),
+      U: a.U.clone().lerp(b.U, u).normalize(),
+    };
+  }
+
+  // Project any 3D world point onto nearest spline s (for progress bar & finish line!)
+  function findNearestS(worldPos, hintS) {
+    const startIdx = Math.max(0, Math.floor((hintS - 12) / ds));
+    const endIdx = Math.min(n, Math.ceil((hintS + 20) / ds));
+    let bestS = hintS;
+    let bestD2 = Infinity;
+    for (let i = startIdx; i <= endIdx; i++) {
+      const d2 = pts[i].pos.distanceToSquared(worldPos);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestS = pts[i].s;
       }
     }
-
-    segIdx++;
+    return bestS;
   }
 
-  // Start line marker
-  const startY = def.sample(def.startX);
-  const startLine = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, trackWidth - 0.2), accentMat);
-  startLine.position.set(def.startX + 1.6, startY - 0.65, 0);
-  group.add(startLine);
+  return { id, length, startS: 5, finishS: 280, pts, ds, sample, findNearestS, minY };
+}
 
-  // Finish Gate Arch
-  const finX = def.finishX;
-  const finY = def.sample(finX);
-  const archH = 5.4;
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, archH, 0.55), darkMat);
-    post.position.set(finX, finY + archH * 0.5, side * (trackWidth * 0.5 + 0.2));
-    post.castShadow = true;
-    group.add(post);
+/**
+ * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
+ * AND returns the exact matching Rapier3D Trimesh collider!
+ */
+export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER) {
+  const spline = buildTrackSpline(trackId);
+  const group = new THREE.Group();
+
+  const hw = (CAR_WIDTH * trackWidthMult) * 0.5;
+  const railH = 0.52;      // Solid Hot Wheels guardrail height
+  const railThick = 0.18;  // Solid guardrail wall thickness
+  const deckThick = 0.30;  // Solid track deck thickness
+  const outHW = hw + railThick;
+
+  // Build watertight extruded U-channel vertices & indices (used by BOTH Three.js and Rapier3D Trimesh!)
+  const positions = [];
+  const indices = [];
+
+  function pushQuad(p0, p1, p2, p3) {
+    const base = positions.length / 3;
+    positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, trackWidth + 1.1), accentMat);
-  beam.position.set(finX, finY + archH, 0);
-  beam.castShadow = true;
-  group.add(beam);
 
-  // Checkered finish strip on the deck
-  for (let i = 0; i < 6; i++) {
-    const sq = new THREE.Mesh(
-      new THREE.BoxGeometry(0.8, 0.06, trackWidth / 6),
-      i % 2 === 0 ? darkMat : new THREE.MeshStandardMaterial({ color: 0xffffff })
+  const segStep = 1.5;
+  for (let s = 0; s < spline.length - segStep; s += segStep) {
+    const a = spline.sample(s);
+    const b = spline.sample(s + segStep);
+    if (a.isGap || b.isGap) continue;
+
+    const pt = (fr, rOff, uOff) =>
+      fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
+
+    // 8 cross-section points of the thick U-channel at a and b
+    const aInL = pt(a, -hw, 0),          bInL = pt(b, -hw, 0);
+    const aInR = pt(a,  hw, 0),          bInR = pt(b,  hw, 0);
+    const aInLT = pt(a, -hw, railH),     bInLT = pt(b, -hw, railH);
+    const aInRT = pt(a,  hw, railH),     bInRT = pt(b,  hw, railH);
+    const aOutLT = pt(a, -outHW, railH), bOutLT = pt(b, -outHW, railH);
+    const aOutRT = pt(a,  outHW, railH), bOutRT = pt(b,  outHW, railH);
+    const aBotL = pt(a, -outHW, -deckThick), bBotL = pt(b, -outHW, -deckThick);
+    const aBotR = pt(a,  outHW, -deckThick), bBotR = pt(b,  outHW, -deckThick);
+
+    // Top deck (facing +U)
+    pushQuad(aInL, aInR, bInR, bInL);
+    // Bottom deck (facing -U)
+    pushQuad(aBotR, aBotL, bBotL, bBotR);
+
+    // Left Rail (inner, top lip, outer skirt)
+    pushQuad(aInLT, aInL, bInL, bInLT);
+    pushQuad(aOutLT, aInLT, bInLT, bOutLT);
+    pushQuad(aBotL, aOutLT, bOutLT, bBotL);
+
+    // Right Rail (inner, top lip, outer skirt)
+    pushQuad(aInR, aInRT, bInRT, bInR);
+    pushQuad(aInRT, aOutRT, bOutRT, bInRT);
+    pushQuad(aOutRT, aBotR, bBotR, bOutRT);
+
+    // Solid end-caps at start, finish, and gap boundaries
+    const prevGap = s === 0 || spline.sample(Math.max(0, s - segStep)).isGap;
+    const nextGap = s + segStep >= spline.length - segStep || spline.sample(Math.min(spline.length - 0.1, s + segStep * 1.5)).isGap;
+    if (prevGap) {
+      pushQuad(aBotL, aBotR, aInR, aInL);
+      pushQuad(aBotL, aInL, aInLT, aOutLT);
+      pushQuad(aInR, aBotR, aOutRT, aInRT);
+    }
+    if (nextGap) {
+      pushQuad(bInL, bInR, bBotR, bBotL);
+      pushQuad(bOutLT, bInLT, bInL, bBotL);
+      pushQuad(bInRT, bOutRT, bBotR, bInR);
+    }
+  }
+
+  const posArr = new Float32Array(positions);
+  const idxArr = new Uint32Array(indices);
+
+  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal!)
+  const trackGeo = new THREE.BufferGeometry();
+  trackGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  trackGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
+  trackGeo.computeVertexNormals();
+
+  const trackMat = new THREE.MeshStandardMaterial({
+    color: 0xee4818, // 经典风火轮橙红色
+    roughness: 0.72, // 哑光金属质感（无镜面反光）
+    metalness: 0.25,
+    side: THREE.DoubleSide,
+  });
+
+  const trackMesh = new THREE.Mesh(trackGeo, trackMat);
+  trackMesh.castShadow = true;
+  trackMesh.receiveShadow = true;
+  group.add(trackMesh);
+
+  // Rapier3D Fixed Trimesh Collider (100% exact match with the 3D curved/banked track!)
+  const fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const trimeshDesc = RAPIER.ColliderDesc.trimesh(posArr, idxArr)
+    .setFriction(0.55)
+    .setRestitution(0.06);
+  const trackCollider = world.createCollider(trimeshDesc, fixedBody);
+
+  // Support Pillars down to Studio Floor
+  const floorY = spline.minY - 6;
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa0aa,
+    roughness: 0.65,
+    metalness: 0.35,
+  });
+  for (let s = 12; s < spline.length - 8; s += 20) {
+    const fr = spline.sample(s);
+    if (fr.isGap) continue;
+    const h = fr.pos.y - deckThick - floorY;
+    if (h < 1.0) continue;
+    const pGeo = new THREE.CylinderGeometry(0.24, 0.28, h, 12);
+    const pMesh = new THREE.Mesh(pGeo, pillarMat);
+    pMesh.position.set(fr.pos.x, floorY + h * 0.5, fr.pos.z);
+    pMesh.castShadow = true;
+    pMesh.receiveShadow = true;
+    group.add(pMesh);
+  }
+
+  // Distance Arches every 50m + Finish Gate Arch
+  const archDarkMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.45, metalness: 0.5 });
+  const archRedMat = new THREE.MeshStandardMaterial({ color: 0xe63b22, roughness: 0.35, metalness: 0.3 });
+
+  function addGateArch(s, isFinish) {
+    const fr = spline.sample(s);
+    const gateH = isFinish ? 4.4 : 3.6;
+    const postR = isFinish ? 0.24 : 0.16;
+    const gateGroup = new THREE.Group();
+    gateGroup.position.copy(fr.pos);
+
+    const basis = new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R);
+    gateGroup.quaternion.setFromRotationMatrix(basis);
+
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(postR * 2, gateH, postR * 2), archDarkMat);
+      post.position.set(0, gateH * 0.5, side * (outHW + postR));
+      post.castShadow = true;
+      gateGroup.add(post);
+    }
+    const beam = new THREE.Mesh(
+      new THREE.BoxGeometry(isFinish ? 0.55 : 0.32, isFinish ? 0.72 : 0.32, (outHW + postR * 2) * 2),
+      archRedMat
     );
-    sq.position.set(finX, finY + 0.04, -trackWidth * 0.5 + (i + 0.5) * (trackWidth / 6));
-    group.add(sq);
+    beam.position.set(0, gateH, 0);
+    beam.castShadow = true;
+    gateGroup.add(beam);
+    group.add(gateGroup);
   }
 
-  // Distance milestone posts every 40m
-  for (let mx = 40; mx < finX; mx += 40) {
-    if (def.isGap(mx)) continue;
-    const my = def.sample(mx);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8), accentMat);
-    pole.position.set(mx, my + 1.1, -(trackWidth * 0.5 + 0.8));
-    group.add(pole);
+  for (let s = 50; s < spline.finishS - 15; s += 50) {
+    if (!spline.sample(s).isGap) addGateArch(s, false);
   }
+  addGateArch(spline.finishS, true);
 
   scene.add(group);
 
-  // Compute exact start pose on the starting ramp
-  const sX = def.startX;
-  const sY1 = def.sample(sX - 0.5);
-  const sY2 = def.sample(sX + 0.5);
-  const startAngle = Math.atan2(sY2 - sY1, 1.0);
-  const startPose = {
-    x: sX,
-    y: def.sample(sX) + 1.25,
-    z: 0,
-    pitch: startAngle,
-  };
-
   return {
-    def,
+    spline,
+    floorY,
     group,
-    bodies,
-    startPose,
+    fixedBody,
+    trackCollider,
     dispose() {
       scene.remove(group);
-      bodies.forEach((b) => world.removeBody(b));
+      world.removeRigidBody(fixedBody);
     },
   };
 }
