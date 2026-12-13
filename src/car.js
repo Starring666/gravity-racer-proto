@@ -571,11 +571,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           if (vOut > 0) {
             vLin.addScaledVector(trackFrame.R, -wallSign * vOut);
           }
-          // 温和的擦墙滑动阻力（洗洁精涂层几乎零阻力！）
-          const wallDrag = isSoap ? 0.08 : 0.65;
+          // 护栏摩擦阻力与赛道滚阻保持一致（极低顺滑，高速贴墙过弯不再掉速！）
+          const wallDecel = (isSoap ? 0.0005 : wheelSpec.rollDrag) * 22.0;
           const vForward = vLin.dot(trackFrame.T);
-          if (vForward > 0.5) {
-            vLin.addScaledVector(trackFrame.T, -vForward * wallDrag * dt);
+          if (vForward > 0.2) {
+            const drop = Math.min(vForward, wallDecel * dt);
+            vLin.addScaledVector(trackFrame.T, -drop);
           }
           body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
 
