@@ -343,34 +343,80 @@ function renderBadges(badges) {
 // --- Camera Follow ---
 const camTargetPos = new THREE.Vector3();
 const camLookAt = new THREE.Vector3();
+const carFwdVec = new CANNON.Vec3();
+const carUpVec = new CANNON.Vec3();
+let smoothedCamPitch = -0.6;
 
 function updateCamera(dt) {
   if (!currentCar) return;
-  const p = currentCar.chassisBody.position;
+  const body = currentCar.chassisBody;
+  const p = body.position;
 
   // Move directional light shadow frustum with car
   dirLight.position.set(p.x + 25, p.y + 45, 35);
   dirLight.target.position.set(p.x, p.y, 0);
 
+  // 计算车身当前俯仰角（翻车时回退到平缓俯仰，避免画面倒转眩晕）
+  body.quaternion.vmult(new CANNON.Vec3(1, 0, 0), carFwdVec);
+  body.quaternion.vmult(new CANNON.Vec3(0, 1, 0), carUpVec);
+  const flipped = carUpVec.y < 0.25;
+  const rawPitch = flipped
+    ? -0.15
+    : Math.max(-0.95, Math.min(0.65, Math.atan2(carFwdVec.y, carFwdVec.x)));
+
+  const pitchSmooth = 1 - Math.exp(-8.0 * dt);
+  smoothedCamPitch += (rawPitch - smoothedCamPitch) * pitchSmooth;
+  const cP = Math.cos(smoothedCamPitch);
+  const sP = Math.sin(smoothedCamPitch);
+
   if (state.mode === 'garage' && state.camMode !== 1) {
-    // 车尾后上方斜视角，方便在发车前观察配重与改装件
-    camTargetPos.set(p.x - 5.2, p.y + 2.8, p.z + 3.4);
-    camLookAt.set(p.x + 2.0, p.y + 0.1, p.z);
+    // 相对车身角度固定在车尾后上方微侧视角，沿斜坡后方与法线偏移
+    const distBack = 6.4, distUp = 2.8;
+    camTargetPos.set(
+      p.x - cP * distBack - sP * distUp,
+      p.y - sP * distBack + cP * distUp,
+      p.z + 2.2
+    );
+    camLookAt.set(p.x + cP * 9.0, p.y + sP * 9.0, p.z);
   } else if (state.camMode === 0) {
-    // 标准赛车追尾视角：车尾正后上方，向前俯瞰赛道
-    camTargetPos.set(p.x - 8.2, p.y + 3.6, p.z);
-    camLookAt.set(p.x + 14.0, p.y - 1.2, p.z);
+    // 标准赛车追尾视角：相对车身角度固定在车尾正后上方，绝不埋地
+    const distBack = 7.8, distUp = 3.2;
+    camTargetPos.set(
+      p.x - cP * distBack - sP * distUp,
+      p.y - sP * distBack + cP * distUp,
+      p.z
+    );
+    camLookAt.set(
+      p.x + cP * 14.0 - sP * 0.5,
+      p.y + sP * 14.0 + cP * 0.5,
+      p.z
+    );
   } else if (state.camMode === 1) {
     // 侧面观察视角（观察悬架与重心俯仰）
     camTargetPos.set(p.x + 3.5, p.y + 2.0, 18.5);
     camLookAt.set(p.x + 3.5, p.y + 0.5, 0);
   } else {
-    // 贴地低机位追尾（速度感更强）
-    camTargetPos.set(p.x - 5.4, p.y + 1.8, p.z);
-    camLookAt.set(p.x + 18.0, p.y - 0.5, p.z);
+    // 贴地低机位追尾（相对车身角度）
+    const distBack = 5.2, distUp = 1.85;
+    camTargetPos.set(
+      p.x - cP * distBack - sP * distUp,
+      p.y - sP * distBack + cP * distUp,
+      p.z
+    );
+    camLookAt.set(
+      p.x + cP * 15.0 - sP * 0.4,
+      p.y + sP * 15.0 + cP * 0.4,
+      p.z
+    );
   }
 
-  const smooth = 1 - Math.exp(-7.5 * dt);
+  // 安全防穿地保护
+  if (state.camMode !== 1 && currentTrack && !currentTrack.def.isGap(camTargetPos.x)) {
+    const minY = currentTrack.def.sample(camTargetPos.x) + 1.4;
+    if (camTargetPos.y < minY) camTargetPos.y = minY;
+  }
+
+  const smooth = 1 - Math.exp(-10.0 * dt);
   camera.position.lerp(camTargetPos, smooth);
   camera.lookAt(camLookAt);
 }
