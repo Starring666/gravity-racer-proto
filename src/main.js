@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=6';
-import { buildRapierCar } from './car.js?v=6';
-import { GhostSystem } from './ghost.js?v=6';
-import { drawAttitudeHUD } from './hud.js?v=6';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=7';
+import { buildRapierCar } from './car.js?v=7';
+import { GhostSystem } from './ghost.js?v=7';
+import { drawAttitudeHUD } from './hud.js?v=7';
 
 // --- App State ---
 const state = {
@@ -390,8 +390,10 @@ function animate(now) {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 6) {
-      const trackT = currentTrack.spline.sample(state.currentS).T;
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackT);
+      const tPos = currentCar.body.translation();
+      state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
+      const trackFr = currentTrack.spline.sample(state.currentS);
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw);
       world.timestep = FIXED_DT;
       world.step();
       state.raceTime += FIXED_DT;
@@ -434,6 +436,7 @@ function animate(now) {
         pills.push(state.springRef.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
       }
       if (magnetActive) pills.push('磁力吸轨激活');
+      if (telemetry.rubbingWall !== 0) pills.push(state.config.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
       if (state.config.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
       if (state.config.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
       else if (isFlipped) pills.push('车辆翻覆!');

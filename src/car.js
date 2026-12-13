@@ -398,9 +398,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   /**
-   * 4-Wheel Independent Raycast Suspension + Aerodynamics + Special Mods on True 6-DOF RigidBody
+   * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackTangent) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth) {
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -534,15 +534,54 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
 
-      // 温和的导向自回正力矩（类似风火轮车头圆角+窄槽的自然顺轨效应）：防止车在窄弯道里横过来斜卡在两侧护栏之间！
-      if (trackTangent && speed > 1.5) {
-        const alignAxis = new THREE.Vector3().crossVectors(fwdW, trackTangent);
+      // 温和的导向自回正力矩：防止车在窄槽里横过来
+      if (trackFrame && speed > 1.5) {
+        const alignAxis = new THREE.Vector3().crossVectors(fwdW, trackFrame.T);
         const yawAlign = alignAxis.dot(upW);
-        const alignK = 22.0;
+        const alignK = 24.0;
         body.addTorque(
           { x: upW.x * yawAlign * alignK, y: upW.y * yawAlign * alignK, z: upW.z * yawAlign * alignK },
           true
         );
+      }
+    }
+
+    // --- AAA Racing Game Analytical Smooth Wall-Slide (Trackmania / Hot Wheels Unleashed 方案) ---
+    // 不靠三角网格硬撞护栏，而是沿连续 3D 样条法线直接消除“冲出护栏的法向速度”，保留 100% 前向滑行 + 温和擦墙阻力！
+    let rubbingWall = 0;
+    if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
+      const rel = pThree.clone().sub(trackFrame.pos);
+      const heightAboveDeck = rel.dot(trackFrame.U);
+      const lat = rel.dot(trackFrame.R);
+      const maxLat = Math.max(0.06, trackHalfWidth - 0.74);
+
+      // 仅当车身处于护栏高度范围内才贴墙滑行（飞跃断桥或高空腾空时完全自由！）
+      if (heightAboveDeck > -0.45 && heightAboveDeck < 2.2) {
+        if (Math.abs(lat) > maxLat) {
+          const wallSign = Math.sign(lat); // +1 右护栏, -1 左护栏
+          rubbingWall = wallSign;
+
+          // 1) 无反弹平滑贴回护栏内沿（零弹飞、零卡顿）
+          const excess = Math.abs(lat) - maxLat;
+          pThree.addScaledVector(trackFrame.R, -wallSign * excess);
+          body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+
+          // 2) 只消掉撞向墙面的侧向速度分量，完整保留沿赛道切线向前的速度，并施加可控擦墙阻力
+          const vOut = vLin.dot(trackFrame.R) * wallSign;
+          if (vOut > 0) {
+            vLin.addScaledVector(trackFrame.R, -wallSign * vOut);
+          }
+          // 温和的擦墙滑动阻力（洗洁精涂层几乎零阻力！）
+          const wallDrag = isSoap ? 0.08 : 0.65;
+          const vForward = vLin.dot(trackFrame.T);
+          if (vForward > 0.5) {
+            vLin.addScaledVector(trackFrame.T, -vForward * wallDrag * dt);
+          }
+          body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
+
+          // 3) 温和抑制撞墙瞬间产生的甩尾/翻滚角速度，让车像真风火轮一样丝滑贴墙过弯
+          body.setAngvel({ x: av.x * 0.85, y: av.y * 0.75, z: av.z * 0.85 }, true);
+        }
       }
     }
 
@@ -585,7 +624,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     const isFlipped = upW.y < 0.2;
-    return { groundedCount, isFlipped, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+    return { groundedCount, isFlipped, rubbingWall, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
   syncPose();

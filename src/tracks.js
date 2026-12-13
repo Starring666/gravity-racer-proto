@@ -195,12 +195,12 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     pushQuad(aInL, aInR, bInR, bInL);
     pushQuad(aBotR, aBotL, bBotL, bBotR);
 
-    // Physics Top deck + Tall Smooth Containment Side Walls (zero bounce, never climbs over rail!)
-    pushPhysQuad(aInL, aInR, bInR, bInL);
-    const aPhysLT = pt(a, -hw, physRailH), bPhysLT = pt(b, -hw, physRailH);
-    const aPhysRT = pt(a,  hw, physRailH), bPhysRT = pt(b,  hw, physRailH);
-    pushPhysQuad(aPhysLT, aInL, bInL, bPhysLT);
-    pushPhysQuad(aInR, aPhysRT, bPhysRT, bInR);
+    // Physics Trimesh: ONLY smooth road deck (slightly wider than hw so wheels near the rail never drop off)!
+    // Side guardrail containment is handled analytically along the smooth 3D spline (AAA racing game wall-slide!),
+    // completely eliminating triangle-seam snags and Baumgarte bounce kicks!
+    const aDeckL = pt(a, -outHW, 0), bDeckL = pt(b, -outHW, 0);
+    const aDeckR = pt(a,  outHW, 0), bDeckR = pt(b,  outHW, 0);
+    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL);
 
     // Visual Left Rail (inner, top lip, outer skirt)
     pushQuad(aInLT, aInL, bInL, bInLT);
@@ -316,6 +316,7 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
 
   return {
     spline,
+    hw,
     floorY,
     group,
     fixedBody,
