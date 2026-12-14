@@ -681,7 +681,7 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
   //    哪怕直道平推行驶，灯带反光也会按真实物理视差从车头丝滑掠过车尾，彻底消除“反光焊死在车上”！
   if (!isGhost) {
     const envBoxMin = new THREE.Vector3(-120, -40, -140);
-    const envBoxMax = new THREE.Vector3(220, 480, 180);
+    const envBoxMax = new THREE.Vector3(220, 540, 180);
     const envRoomPos = new THREE.Vector3(50, 220, 20);
 
     const applyCarReflectionShader = (mat) => {

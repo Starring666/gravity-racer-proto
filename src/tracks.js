@@ -21,7 +21,7 @@ export const TRACK_META = {
   },
   mega2k: {
     name: '2km终极过山车',
-    desc: '2000m 史诗级立体巨塔：4 座 360° 垂直大回环 + 540° 螺旋下潜塔 + 9 连发夹 U 弯 + 2 处短距断崖飞跃！',
+    desc: '极致紧凑 2000m 立体巨塔（占地缩减 90% 至 155m×64m）：4 座 360° 垂直大回环 + 360°/540°/720° 三重螺旋下潜塔 + 10 连 180° 发夹弯 + 2 处新阻尼标定 12m 上坡断崖！',
   },
 };
 
@@ -31,7 +31,7 @@ export function buildTrackSpline(id) {
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
-  let x = 0, y = id === 'mega2k' ? 450 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = id === 'mega2k' ? 505 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   for (let i = 0; i <= n; i++) {
@@ -44,12 +44,13 @@ export function buildTrackSpline(id) {
     let isGap = false;
 
     if (id === 'mega2k') {
-      // 2000m 史诗级立体风火轮巨塔：4×360°垂直水滴回环 + 3×螺旋下潜(含540°大螺旋) + 9×U型/发夹急弯 + 2×短距安全断崖！
+      // 极致紧凑 2000m 垂直折叠过山车巨塔（占地仅 155m×63.5m，较旧版缩减 10 倍，全程零自交 >=12.8m 净空）：
+      // 4×360°水滴回环 + 360°/540°/720°三重螺旋下潜塔 + 10×180°发夹弯 + 2×按 v0.81 渐进滞空风阻标定的 12m 上坡起跳断崖！
       const loopRanges = [
-        { start: 72,   len: 70, shift: 5.2 },  // 360° 大回环 #1
-        { start: 626,  len: 70, shift: 5.2 },  // 360° 大回环 #2
-        { start: 1260, len: 70, shift: 5.2 },  // 360° 大回环 #3
-        { start: 1860, len: 70, shift: 5.2 },  // 360° 终极回环 #4
+        { start: 72,   len: 70, shift: 5.2 },  // 360° 大回环 #1 (+X)
+        { start: 542,  len: 70, shift: 5.2 },  // 360° 大回环 #2 (+X)
+        { start: 990,  len: 70, shift: 5.2 },  // 360° 大回环 #3 (-X)
+        { start: 1884, len: 70, shift: 5.2 },  // 360° 终极回环 #4 (-X)
       ];
       let inLoop = false;
       for (const lp of loopRanges) {
@@ -64,70 +65,86 @@ export function buildTrackSpline(id) {
       }
 
       if (!inLoop) {
-        // 默认持续下坡保持高动能，仅在回环前陡坡蓄速并平滑拉平入环
-        slope = -0.22;
+        slope = -0.24;
 
-        // 4 个 360° 回环前的陡坡蓄速与平滑入环段
+        // 回环 #1 72m 极速俯冲入环
         if (s < 58) slope = -0.68;
         else if (s < 72) slope = -0.68 * Math.cos(((s - 58) / 14) * Math.PI * 0.5);
-        else if (s >= 142 && s < 156) slope = -0.22 * ((s - 142) / 14);
-        // 短距上坡起跳断崖 #1：先减速上坡起跳（坡度平滑抬至 +0.26 上坡），越过 12m 短缝后平顺落到同高接驳坡，可控不飞超远！
-        else if (s >= 472 && s < 494) slope = -0.24;
-        else if (s >= 494 && s < 512) {
-          const u = (s - 494) / 18;
-          slope = -0.24 + 0.50 * Math.sin(u * Math.PI * 0.5); // 平滑抬至 +0.26 上坡起跳台！
+        else if (s >= 142 && s < 154) slope = -0.24 * ((s - 142) / 12);
+        // 360° 螺旋下潜塔 #1
+        else if (s >= 216 && s < 352) slope = -0.28;
+        // 断崖 #1（按 v0.81 渐进滞空风阻标定：+15°上坡起跳 -> 12m 断缝(-1.68m落差) -> 36m 直线承接坡）
+        else if (s >= 352 && s < 368) slope = -0.32;
+        else if (s >= 368 && s < 386) {
+          const u = (s - 368) / 18;
+          slope = -0.32 + 0.58 * Math.sin(u * Math.PI * 0.5);
         }
-        else if (s >= 512 && s <= 524) { isGap = true; slope = 0.08; } // 12m 短距上坡断崖
-        else if (s > 524 && s < 540) {
-          const u = (s - 524) / 16;
-          slope = -0.10 - 0.35 * u; // 落地坡顺势下倾承接，再转入回环 #2 蓄速
+        else if (s >= 386 && s <= 398) { isGap = true; slope = -0.14; }
+        else if (s > 398 && s < 434) {
+          const u = (s - 398) / 36;
+          slope = -0.22 - 0.08 * u;
         }
         // 回环 #2 蓄速段
-        else if (s >= 540 && s < 612) slope = -0.58;
-        else if (s >= 612 && s < 626) slope = -0.58 * Math.cos(((s - 612) / 14) * Math.PI * 0.5);
-        else if (s >= 696 && s < 710) slope = -0.22 * ((s - 696) / 14);
-        // 短距上坡起跳断崖 #2（同样采用可控上坡起跳 + 12m 短缝）
-        else if (s >= 1090 && s < 1112) slope = -0.24;
-        else if (s >= 1112 && s < 1130) {
-          const u = (s - 1112) / 18;
-          slope = -0.24 + 0.50 * Math.sin(u * Math.PI * 0.5); // 平滑抬至 +0.26 上坡起跳台！
-        }
-        else if (s >= 1130 && s <= 1142) { isGap = true; slope = 0.08; } // 12m 短距上坡断崖
-        else if (s > 1142 && s < 1170) {
-          const u = (s - 1142) / 28;
-          slope = -0.10 - 0.45 * u;
-        }
+        else if (s >= 492 && s < 528) slope = -0.64;
+        else if (s >= 528 && s < 542) slope = -0.64 * Math.cos(((s - 528) / 14) * Math.PI * 0.5);
+        else if (s >= 612 && s < 624) slope = -0.24 * ((s - 612) / 12);
+        // 540°（1.5 圈）螺旋下潜塔 #2
+        else if (s >= 688 && s < 886) slope = -0.28;
         // 回环 #3 蓄速段
-        else if (s >= 1170 && s < 1246) slope = -0.58;
-        else if (s >= 1246 && s < 1260) slope = -0.58 * Math.cos(((s - 1246) / 14) * Math.PI * 0.5);
-        else if (s >= 1330 && s < 1344) slope = -0.22 * ((s - 1330) / 14);
+        else if (s >= 950 && s < 976) slope = -0.64;
+        else if (s >= 976 && s < 990) slope = -0.64 * Math.cos(((s - 976) / 14) * Math.PI * 0.5);
+        else if (s >= 1060 && s < 1072) slope = -0.24 * ((s - 1060) / 12);
+        // 断崖 #2（同样按 v0.81 渐进滞空风阻标定：+15°上坡起跳 -> 12m 断缝 -> 36m 直线承接坡）
+        else if (s >= 1130 && s < 1156) slope = -0.34;
+        else if (s >= 1156 && s < 1174) {
+          const u = (s - 1156) / 18;
+          slope = -0.34 + 0.60 * Math.sin(u * Math.PI * 0.5);
+        }
+        else if (s >= 1174 && s <= 1186) { isGap = true; slope = -0.14; }
+        else if (s > 1186 && s < 1222) {
+          const u = (s - 1186) / 36;
+          slope = -0.22 - 0.08 * u;
+        }
+        // 720°（整整 2 圈！）超级双层螺旋下潜巨塔 #3
+        else if (s >= 1286 && s < 1546) slope = -0.29;
         // 回环 #4 终极蓄速段
-        else if (s >= 1796 && s < 1846) slope = -0.62;
-        else if (s >= 1846 && s < 1860) slope = -0.62 * Math.cos(((s - 1846) / 14) * Math.PI * 0.5);
-        else if (s >= 1930 && s < 1944) slope = -0.18 * ((s - 1930) / 14);
-        else if (s >= 1944) slope = -0.16;
+        else if (s >= 1836 && s < 1870) slope = -0.64;
+        else if (s >= 1870 && s < 1884) slope = -0.64 * Math.cos(((s - 1870) / 14) * Math.PI * 0.5);
+        else if (s >= 1954 && s < 1968) slope = -0.18 * ((s - 1954) / 14);
+        else if (s >= 1968) slope = -0.16;
 
-        // 密集立体弯道组合（少量直道，大量 U 弯、发夹弯与多层向下螺旋弯！）
+        // 紧贴塔心往返折叠：10 座 180° 发夹 U 弯 + 3 座多层垂直螺旋下潜塔（360° / 540° / 720°）
         const turns = [
-          { a: 162,  b: 226,  ang:  Math.PI },         // 180° 右 U 弯
-          { a: 234,  b: 374,  ang: -2.0 * Math.PI },   // 360° 左螺旋下潜塔
-          { a: 384,  b: 446,  ang:  Math.PI },         // 180° 右 U 弯
-          { a: 706,  b: 764,  ang: -Math.PI },         // 180° 左 U 弯
-          { a: 770,  b: 828,  ang:  Math.PI },         // 180° 右 U 弯
-          { a: 834,  b: 878,  ang: -0.85 * Math.PI },  // 153° 左发夹急弯
-          { a: 886,  b: 1074, ang:  3.0 * Math.PI },   // 540°（1.5 圈！）超级右螺旋下潜巨塔
-          { a: 1342, b: 1396, ang: -Math.PI },         // 180° 左急 U 弯
-          { a: 1402, b: 1456, ang:  Math.PI },         // 180° 右急 U 弯
-          { a: 1462, b: 1516, ang: -Math.PI },         // 180° 左急 U 弯
-          { a: 1524, b: 1674, ang:  2.0 * Math.PI },   // 360° 右螺旋下潜塔
-          { a: 1682, b: 1736, ang: -Math.PI },         // 180° 左 U 弯
-          { a: 1742, b: 1790, ang:  Math.PI },         // 180° 右 U 弯
+          { a: 152,  b: 210,  ang:  1.0 * Math.PI },   // 180° 右 U 弯
+          { a: 216,  b: 352,  ang:  2.0 * Math.PI },   // 360° 右螺旋下潜塔
+          { a: 434,  b: 492,  ang:  1.0 * Math.PI },   // 180° 右 U 弯（折回塔心）
+          { a: 624,  b: 682,  ang: -1.0 * Math.PI },   // 180° 左 U 弯
+          { a: 688,  b: 886,  ang: -3.0 * Math.PI },   // 540°（1.5 圈）左螺旋下潜塔
+          { a: 892,  b: 950,  ang:  1.0 * Math.PI },   // 180° 右 U 弯
+          { a: 1072, b: 1130, ang:  1.0 * Math.PI },   // 180° 右 U 弯（折回塔心）
+          { a: 1222, b: 1280, ang: -1.0 * Math.PI },   // 180° 左 U 弯
+          { a: 1286, b: 1546, ang: -4.0 * Math.PI },   // 720°（2 整圈！）左螺旋下潜巨塔
+          { a: 1552, b: 1610, ang: -1.0 * Math.PI },   // 180° 左 U 弯
+          { a: 1616, b: 1674, ang:  1.0 * Math.PI },   // 180° 右 U 弯
+          { a: 1680, b: 1738, ang:  1.0 * Math.PI },   // 180° 右 U 弯
+          { a: 1778, b: 1836, ang: -1.0 * Math.PI },   // 180° 左 U 弯（对准终极回环 #4）
         ];
         for (const t of turns) {
           if (s >= t.a && s <= t.b) {
             const len = t.b - t.a;
             const u = (s - t.a) / len;
-            curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+            // 多圈垂直螺旋采用平顶正弦缓和曲率（前 15% 缓入、中段 70% 等半径紧盘、后 15% 缓出），更紧凑且无拐点急刹！
+            if (Math.abs(t.ang) >= 1.9 * Math.PI) {
+              const ramp = 0.15;
+              const env = u < ramp
+                ? 0.5 * (1 - Math.cos((Math.PI * u) / ramp))
+                : u > 1.0 - ramp
+                  ? 0.5 * (1 - Math.cos((Math.PI * (1.0 - u)) / ramp))
+                  : 1.0;
+              curvature = (t.ang / (len * (1.0 - ramp))) * env;
+            } else {
+              curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+            }
             break;
           }
         }
