@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=46';
-import { buildRapierCar } from './car.js?v=46';
-import { GhostSystem } from './ghost.js?v=46';
-import { drawAttitudeHUD } from './hud.js?v=46';
-import { LATEST_BUILD } from './changelog.js?v=46';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=47';
+import { buildRapierCar } from './car.js?v=47';
+import { GhostSystem } from './ghost.js?v=47';
+import { drawAttitudeHUD } from './hud.js?v=47';
+import { LATEST_BUILD } from './changelog.js?v=47';
 
 // --- App State ---
 const state = {
@@ -12,6 +12,7 @@ const state = {
   trackId: 'hotwheels',
   camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
   car2Enabled: false,
+  prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
@@ -254,13 +255,21 @@ function rebuildCar() {
     secondCar = null;
   }
   const startFrame = currentTrack.spline.sample(currentTrack.spline.startS);
-  currentCar = buildRapierCar(state.config, startFrame, scene, world, RAPIER, currentTrack.trackCollider.handle);
+  const sideLaneOff = state.car2Enabled ? Math.max(0.84, Math.min(currentTrack.hw - 0.88, 0.98)) : 0;
+
+  currentCar = buildRapierCar(
+    state.config,
+    startFrame,
+    scene,
+    world,
+    RAPIER,
+    currentTrack.trackCollider.handle,
+    { lateralOffset: -sideLaneOff }
+  );
   state.currentS = currentTrack.spline.startS;
 
   if (state.car2Enabled) {
-    const isWide = state.config.trackWidthMult >= 2.15;
-    secondCarS = currentTrack.spline.startS + (isWide ? 0.6 : 4.4);
-    const startFrame2 = currentTrack.spline.sample(secondCarS);
+    secondCarS = currentTrack.spline.startS;
     secondSpringRef.fired = false;
     const car2Config = {
       ...state.config,
@@ -273,12 +282,12 @@ function rebuildCar() {
     };
     secondCar = buildRapierCar(
       car2Config,
-      startFrame2,
+      startFrame,
       scene,
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { paintColor: MATCHA_GREEN, lateralOffset: isWide ? 0.85 : 0 }
+      { paintColor: MATCHA_GREEN, lateralOffset: sideLaneOff }
     );
   }
 
@@ -620,11 +629,16 @@ document.querySelectorAll('#track-selector button').forEach((btn) => {
   });
 });
 
+function updateWidthLabel(v) {
+  const tag = v <= 1.35 ? '贴身风火轮' : v <= 1.85 ? '标准窄道' : v <= 2.45 ? '宽体赛道' : '双车并排宽道';
+  valWidth.textContent = `${v.toFixed(2)}× ${tag}`;
+}
+
 slWidth.addEventListener('input', () => {
   const v = parseFloat(slWidth.value);
   state.config.trackWidthMult = v;
-  const tag = v <= 1.35 ? '贴身风火轮' : v <= 1.75 ? '标准窄道' : '宽体赛道';
-  valWidth.textContent = `${v.toFixed(2)}× ${tag}`;
+  if (!state.car2Enabled) state.prevTrackWidthMult = v;
+  updateWidthLabel(v);
   loadTrack(state.trackId);
 });
 
@@ -724,7 +738,19 @@ if (btnCar2) {
     state.car2Enabled = !state.car2Enabled;
     btnCar2.textContent = state.car2Enabled ? '第二辆车: 开' : '+ 第二辆车';
     btnCar2.classList.toggle('active', state.car2Enabled);
-    resetToGarage();
+    if (state.car2Enabled) {
+      state.prevTrackWidthMult = state.config.trackWidthMult;
+      const doubled = Math.min(3.6, +(state.prevTrackWidthMult * 2).toFixed(2));
+      state.config.trackWidthMult = doubled;
+      slWidth.value = String(doubled);
+      updateWidthLabel(doubled);
+    } else {
+      const restored = state.prevTrackWidthMult || 1.32;
+      state.config.trackWidthMult = restored;
+      slWidth.value = String(restored);
+      updateWidthLabel(restored);
+    }
+    loadTrack(state.trackId);
   });
 }
 
