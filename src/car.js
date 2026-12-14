@@ -801,10 +801,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const body = world.createRigidBody(bodyDesc);
 
   // Smooth Capsule-Like Full-Hull Chassis Collider (16cm big rounded corners, exact 1.52m × 3.12m outer hull,
-  // restitution=0 + low friction so side-by-side car rubbing glides cleanly without snagging or shaking!)
+  // bottom at -0.01m so concave 360° loop bottoming is handled 100% by the smooth analytical skid-plate below!)
   const mainCol = world.createCollider(
     RAPIER.ColliderDesc.roundCuboid(1.40, 0.04, 0.60, 0.16)
-      .setTranslation(0.02, 0.16, 0)
+      .setTranslation(0.02, 0.19, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
@@ -1379,6 +1379,78 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           if (maxPen > 0.002 && maxPenNormal) {
             const push = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
             pThree.addScaledVector(maxPenNormal, push);
+            body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+          }
+        }
+
+        // --- 解析平滑车头/车底护板接触（与侧墙相同的非弹性 Split-Impulse 摩擦滑行！）---
+        // 在车头/车尾高速冲入 360° 凹面大圆环压底时，提前在光滑样条路面上产生零反弹托举 + 抬头力矩 + 平滑摩擦，
+        // 彻底避免车头硬铲多边形 Trimesh 三角接缝而崩飞！
+        if (trackSpline) {
+          const skidPts = [
+            { x:  1.56, y: -0.07, z: -0.46 }, // 车头底左
+            { x:  1.56, y: -0.07, z:  0.46 }, // 车头底右
+            { x: -1.50, y: -0.07, z: -0.50 }, // 车尾底左
+            { x: -1.50, y: -0.07, z:  0.50 }, // 车尾底右
+          ];
+          const skidInvMass = 1.0 / Math.max(0.5, mass);
+          const skidInvPitchI = 1.0 / Math.max(1.2, 1.85 + config.weightMass * config.comX * config.comX);
+          const skidMu = isSoap ? 0.002 : 0.015;
+          let maxSkidPen = 0;
+          let maxSkidUp = null;
+
+          for (let iter = 0; iter < 2; iter++) {
+            const curLv = body.linvel();
+            const curAv = body.angvel();
+            vLin.set(curLv.x, curLv.y, curLv.z);
+            vAng.set(curAv.x, curAv.y, curAv.z);
+
+            for (const sp of skidPts) {
+              const sWorld = new THREE.Vector3(sp.x, sp.y, sp.z).applyQuaternion(qThree).add(pThree);
+              const sFr = trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
+              if (sFr.isGap || upW.dot(sFr.U) < 0.35) continue;
+              const relS = sWorld.clone().sub(sFr.pos);
+              if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
+
+              const hS = relS.dot(sFr.U);
+              if (hS < 0.03) {
+                const pen = Math.max(0, 0.02 - hS);
+                if (pen > maxSkidPen) {
+                  maxSkidPen = pen;
+                  maxSkidUp = sFr.U;
+                }
+                const rSkid = sWorld.clone().sub(comVec);
+                ptVel.copy(vAng).cross(rSkid).add(vLin);
+                const vInto = -ptVel.dot(sFr.U);
+                if (vInto > 0.001) {
+                  const rCrossN = new THREE.Vector3().crossVectors(rSkid, sFr.U).dot(sFr.R);
+                  const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
+                  const jn = mEff * vInto;
+                  const vTan = ptVel.dot(sFr.T);
+                  const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
+
+                  body.applyImpulseAtPoint(
+                    {
+                      x: sFr.U.x * jn + sFr.T.x * jt,
+                      y: sFr.U.y * jn + sFr.T.y * jt,
+                      z: sFr.U.z * jn + sFr.T.z * jt,
+                    },
+                    { x: sWorld.x, y: sWorld.y, z: sWorld.z },
+                    true
+                  );
+
+                  const nLv = body.linvel();
+                  const nAv = body.angvel();
+                  vLin.set(nLv.x, nLv.y, nLv.z);
+                  vAng.set(nAv.x, nAv.y, nAv.z);
+                }
+              }
+            }
+          }
+
+          if (maxSkidPen > 0.005 && maxSkidUp) {
+            const lift = Math.min(0.06, maxSkidPen * 0.45);
+            pThree.addScaledVector(maxSkidUp, lift);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
         }
