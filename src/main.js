@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=52';
-import { buildRapierCar } from './car.js?v=52';
-import { GhostSystem } from './ghost.js?v=52';
-import { drawAttitudeHUD } from './hud.js?v=52';
-import { LATEST_BUILD } from './changelog.js?v=52';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=53';
+import { buildRapierCar } from './car.js?v=53';
+import { GhostSystem } from './ghost.js?v=53';
+import { drawAttitudeHUD } from './hud.js?v=53';
+import { LATEST_BUILD } from './changelog.js?v=53';
 
 // --- App State ---
 const state = {
@@ -528,6 +528,7 @@ function animate(now) {
       accumulator -= FIXED_DT;
       steps++;
     }
+    if (steps >= 6) accumulator = 0; // 防止偶发掉帧导致累加器滞留引起连续多帧一顿一顿
 
     // 亚帧平滑插值 + 视觉车身防抖解耦（本车与所有对手车统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));

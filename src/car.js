@@ -790,11 +790,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const rotMat = new THREE.Matrix4().makeBasis(startFrame.T, startFrame.U, startFrame.R);
   const startQuat = new THREE.Quaternion().setFromRotationMatrix(rotMat);
 
-  // 6-DOF Dynamic RigidBody with CCD enabled (prevents high-speed tunneling through Hot Wheels rails!)
+  // 6-DOF Dynamic RigidBody (120Hz 固定步长下关闭双车 CCD，彻底消除 Rapier3D 双车高速并排擦碰时的 CCD TOI 顿挫卡顿！)
   const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
     .setTranslation(startPos.x, startPos.y, startPos.z)
     .setRotation({ x: startQuat.x, y: startQuat.y, z: startQuat.z, w: startQuat.w })
-    .setCcdEnabled(true)
+    .setCcdEnabled(false)
     .setLinearDamping(0.0)
     .setAngularDamping(0.35);
 
@@ -1036,10 +1036,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const visErr = new THREE.Vector3();
 
   function capturePrevPose() {
-    const t = body.translation();
-    const r = body.rotation();
-    prevPos.set(t.x, t.y, t.z);
-    prevQuat.set(r.x, r.y, r.z, r.w);
+    // 严格串联上一物理步的 currPos -> prevPos，保证跨步亚帧插值 100% 连续无断层！
+    prevPos.copy(currPos);
+    prevQuat.copy(currQuat);
   }
 
   function captureCurrPose() {
