@@ -164,22 +164,25 @@ html, body {
     padding: 7px 8px;
     font-size: 11.5px;
   }
-  .status-badges {
+  .f1-board {
     top: 118px;
+    left: 10px;
+    width: 176px;
+  }
+  .status-badges {
+    top: 245px;
     left: 10px;
   }
   .progress-wrap {
-    right: 10px;
-    left: 10px;
-    bottom: max(10px, env(safe-area-inset-bottom));
-    padding: 8px 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100vw - 28px);
+    bottom: max(12px, env(safe-area-inset-bottom));
   }
   .double-tap-hint {
-    bottom: calc(64px + env(safe-area-inset-bottom));
+    bottom: calc(56px + env(safe-area-inset-bottom));
   }
-  .finish-modal { right: 0; padding: 16px; }
   .mobile-only { display: inline-flex; }
-  .panel-mobile-header { display: flex; }
   .panel {
     top: auto;
     bottom: 0;
@@ -192,53 +195,29 @@ html, body {
     z-index: 40;
   }
   .panel.collapsed {
-    display: none;
+    transform: translateY(105%);
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
 /* Top HUD */
 .hud-top {
   position: fixed;
-  top: 16px;
-  left: 20px;
+  top: 14px;
+  left: 16px;
   right: 340px;
-  z-index: 10;
+  z-index: 14;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   pointer-events: none;
+  transition: right 0.22s ease;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--panel-bg);
-  backdrop-filter: blur(12px);
-  padding: 10px 16px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  pointer-events: auto;
-}
-
-.brand-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(232, 93, 74, 0.18);
-}
-
-.brand h1 {
-  font-size: 14px;
-  letter-spacing: 0.1em;
-  font-weight: 800;
-}
-
-.brand p {
-  font-size: 11px;
-  color: var(--muted);
+body.panel-collapsed .hud-top {
+  right: 16px;
 }
 
 .telemetry {
@@ -246,7 +225,7 @@ html, body {
   gap: 10px;
   background: var(--panel-bg);
   backdrop-filter: blur(12px);
-  padding: 8px 18px;
+  padding: 7px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   pointer-events: auto;
@@ -290,10 +269,24 @@ html, body {
   color: var(--accent);
 }
 
+.cam-controls-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
 .cam-controls {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   pointer-events: auto;
+}
+
+.cam-controls.collapsed {
+  display: none;
 }
 
 .chip-btn {
@@ -301,12 +294,13 @@ html, body {
   backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   color: var(--text);
-  padding: 8px 12px;
+  padding: 7px 11px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
+  white-space: nowrap;
 }
 
 .chip-btn:hover {
@@ -319,11 +313,171 @@ html, body {
   border-color: var(--text);
 }
 
-/* Status badges */
+/* Top Race Status Banner (Non-blocking F1 Ribbon) */
+.race-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(16, 18, 24, 0.86);
+  color: #f6f7f9;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.race-banner.hidden {
+  display: none;
+}
+
+/* F1 Broadcast Live Leaderboard (Left) */
+.f1-board {
+  position: fixed;
+  top: 78px;
+  left: 16px;
+  z-index: 12;
+  width: 204px;
+  background: rgba(16, 18, 24, 0.80);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  overflow: hidden;
+  color: #f4f6fa;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.f1-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.f1-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e8442a;
+  box-shadow: 0 0 8px rgba(232, 68, 42, 0.85);
+}
+
+.f1-live-dot.done {
+  background: #38c172;
+  box-shadow: 0 0 8px rgba(56, 193, 114, 0.85);
+}
+
+.f1-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.f1-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.f1-row:last-child {
+  border-bottom: none;
+}
+
+.f1-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.f1-row.focused {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.f1-row.dnf {
+  opacity: 0.62;
+}
+
+.f1-pos {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.f1-row:first-child .f1-pos {
+  background: #e8442a;
+  color: #fff;
+}
+
+.f1-bar {
+  width: 3.5px;
+  height: 16px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.f1-name {
+  font-weight: 700;
+  font-size: 12px;
+  flex: 1;
+  white-space: nowrap;
+}
+
+.f1-gap {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.86);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.f1-gap.leader {
+  color: #ffd166;
+}
+
+.f1-gap.finished {
+  color: #6ee7b7;
+}
+
+.f1-gap.out {
+  color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.16);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+/* Status badges (moved neatly below F1 leaderboard) */
 .status-badges {
   position: fixed;
-  top: 86px;
-  left: 20px;
+  top: 215px;
+  left: 16px;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -349,59 +503,92 @@ html, body {
 .status-pill.warn { background: rgba(217, 130, 43, 0.92); }
 .status-pill.info { background: rgba(45, 125, 210, 0.92); }
 
-/* Progress Bar */
+/* Translucent Aircraft-HUD Style Progress Bar (matches center attitude indicator!) */
 .progress-wrap {
   position: fixed;
-  bottom: 20px;
-  left: 20px;
-  right: 340px;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(calc(-50% - 154px));
+  width: min(460px, calc(100vw - 380px));
   z-index: 10;
-  background: var(--panel-bg);
-  backdrop-filter: blur(12px);
-  padding: 10px 16px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
+  background: transparent;
+  padding: 4px 2px;
+  pointer-events: none;
+  transition: transform 0.22s ease, width 0.22s ease;
+}
+
+body.panel-collapsed .progress-wrap {
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 48px));
+}
+
+.progress-hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(26, 30, 38, 0.68);
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-track {
   position: relative;
-  height: 8px;
-  background: rgba(30, 30, 28, 0.1);
+  height: 2.5px;
+  background: rgba(26, 30, 38, 0.22);
   border-radius: 999px;
   overflow: visible;
 }
 
+.progress-track::before,
+.progress-track::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  width: 1.5px;
+  height: 10px;
+  background: rgba(26, 30, 38, 0.45);
+}
+
+.progress-track::before { left: 0; }
+.progress-track::after { right: 0; }
+
 .progress-fill {
+  position: relative;
   height: 100%;
   width: 0%;
-  background: var(--accent);
+  background: rgba(232, 68, 42, 0.88);
   border-radius: 999px;
   transition: width 0.05s linear;
 }
 
+.progress-fill::after {
+  content: '';
+  position: absolute;
+  right: -3.5px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  background: rgba(232, 68, 42, 0.95);
+  transform: rotate(45deg);
+}
+
 .progress-ghost {
   position: absolute;
-  top: -3px;
+  top: -4px;
   left: 0%;
-  width: 4px;
-  height: 14px;
-  background: #2f7ae5;
-  border-radius: 2px;
+  width: 2px;
+  height: 10px;
+  background: rgba(47, 122, 229, 0.85);
+  border-radius: 1px;
   opacity: 0;
   transition: left 0.05s linear;
 }
 
-.progress-labels {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Right Panel */
+/* Right Panel (Collapsible on Desktop & Mobile!) */
 .panel {
   position: fixed;
   top: 16px;
@@ -418,6 +605,23 @@ html, body {
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
+  transition: transform 0.22s ease, opacity 0.2s ease;
+}
+
+.panel.collapsed {
+  transform: translateX(340px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.07);
 }
 

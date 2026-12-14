@@ -26,7 +26,9 @@ export const TRACK_META = {
 };
 
 export function buildTrackSpline(id) {
-  const length = id === 'mega2k' ? 2020 : id === 'coaster' ? 440 : 290;
+  const finishS = id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const parkLen = 34; // 终点线后 34m 平直缓冲停车区（带终点方格线与末端阻尼缓冲挡墙）
+  const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds) + 1;
   const pts = [];
@@ -43,7 +45,12 @@ export function buildTrackSpline(id) {
     let bank = 0;
     let isGap = false;
 
-    if (id === 'mega2k') {
+    if (s >= finishS) {
+      // 终点线后平直缓冲停车区：水平直道、零倾角，稳稳接住所有完赛车辆
+      slope = 0;
+      curvature = 0;
+      bank = 0;
+    } else if (id === 'mega2k') {
       // 8 大不重复立体过山车（100% 连续无断桥，217m×120m×308m 紧凑交织，2.5 倍宽零重叠最小净空 8.74m）：
       // 1) 所有下坡坡顶均采用 46m 余弦缓和曲线（全段最高坡顶离心 G ≤ 0.80G < 1.0G，高速绝不飞起！）
       // 2) 所有弯道最小半径 ≥ 13.0m + C∞ tanh 平滑倾角（|d(bank)/ds| ≤ 0.022 rad/m，彻底杜绝 U 弯倾度突变颠飞！）
@@ -348,7 +355,7 @@ export function buildTrackSpline(id) {
     return bestS;
   }
 
-  return { id, length, startS: 5, finishS: id === 'mega2k' ? 2000 : length - 16, pts, ds, sample, findNearestS, minY };
+  return { id, length, startS: 5, finishS, pts, ds, sample, findNearestS, minY };
 }
 
 /**
@@ -599,6 +606,81 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
   addGateArch(spline.finishS, true);
+
+  // --- Finish Line Checkered Strip + Rubberized Arrestor Parking Zone + End Foam Barrier Wall ---
+  {
+    const finFr = spline.sample(spline.finishS);
+    const basis = new THREE.Matrix4().makeBasis(finFr.T, finFr.U, finFr.R);
+    const finQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
+
+    // 1) Checkered finish line strip on road deck
+    const chkC = document.createElement('canvas');
+    chkC.width = 128; chkC.height = 256;
+    const chkCtx = chkC.getContext('2d');
+    const sq = 32;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 4; c++) {
+        chkCtx.fillStyle = (r + c) % 2 === 0 ? '#181a20' : '#f6f7f9';
+        chkCtx.fillRect(c * sq, r * sq, sq, sq);
+      }
+    }
+    const chkTex = new THREE.CanvasTexture(chkC);
+    chkTex.wrapS = THREE.RepeatWrapping;
+    chkTex.wrapT = THREE.RepeatWrapping;
+    chkTex.repeat.set(1, Math.max(2, Math.round((hw * 2) / 1.2)));
+    const chkMat = new THREE.MeshStandardMaterial({ map: chkTex, roughness: 0.72, metalness: 0.05 });
+    const chkMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.025, hw * 1.96), chkMat);
+    chkMesh.position.copy(finFr.pos).addScaledVector(finFr.U, 0.015);
+    chkMesh.quaternion.copy(finQuat);
+    chkMesh.receiveShadow = true;
+    group.add(chkMesh);
+
+    // 2) Dark rubberized arrestor parking bay floor (finishS + 1.0m -> finishS + 32.5m)
+    const bayLen = 31.5;
+    const bayMid = spline.sample(spline.finishS + 1.0 + bayLen * 0.5);
+    const bayMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.92, metalness: 0.05 });
+    const bayMesh = new THREE.Mesh(new THREE.BoxGeometry(bayLen, 0.02, hw * 1.94), bayMat);
+    bayMesh.position.copy(bayMid.pos).addScaledVector(bayMid.U, 0.012);
+    bayMesh.quaternion.copy(finQuat);
+    bayMesh.receiveShadow = true;
+    group.add(bayMesh);
+
+    // 3) Padded hazard arrestor end-wall (visual + Rapier3D solid zero-bounce collider!)
+    const endFr = spline.sample(spline.length - 1.2);
+    const wallH = Math.max(1.5, railH + 0.95);
+    const wallThick = 1.4;
+    const hazC = document.createElement('canvas');
+    hazC.width = 256; hazC.height = 128;
+    const hazCtx = hazC.getContext('2d');
+    hazCtx.fillStyle = '#f5b82e';
+    hazCtx.fillRect(0, 0, 256, 128);
+    hazCtx.fillStyle = '#1b1d24';
+    for (let x = -128; x < 384; x += 48) {
+      hazCtx.beginPath();
+      hazCtx.moveTo(x, 128); hazCtx.lineTo(x + 24, 128);
+      hazCtx.lineTo(x + 72, 0); hazCtx.lineTo(x + 48, 0);
+      hazCtx.closePath(); hazCtx.fill();
+    }
+    const hazTex = new THREE.CanvasTexture(hazC);
+    hazTex.wrapS = THREE.RepeatWrapping;
+    const endWallMat = new THREE.MeshStandardMaterial({ map: hazTex, roughness: 0.78, metalness: 0.08 });
+    const endWallMesh = new THREE.Mesh(new THREE.BoxGeometry(wallThick, wallH, outHW * 2), endWallMat);
+    const endWallPos = endFr.pos.clone().addScaledVector(endFr.U, wallH * 0.5 - 0.05);
+    endWallMesh.position.copy(endWallPos);
+    endWallMesh.quaternion.copy(finQuat);
+    endWallMesh.castShadow = true;
+    endWallMesh.receiveShadow = true;
+    group.add(endWallMesh);
+
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(wallThick * 0.5, wallH * 0.5, outHW)
+        .setTranslation(endWallPos.x, endWallPos.y, endWallPos.z)
+        .setRotation({ x: finQuat.x, y: finQuat.y, z: finQuat.z, w: finQuat.w })
+        .setFriction(0.85)
+        .setRestitution(0.0),
+      fixedBody
+    );
+  }
 
   scene.add(group);
 

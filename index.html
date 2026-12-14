@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css?v=100" />
   <script type="importmap">
     {
       "imports": {
@@ -28,14 +28,6 @@
 
   <!-- Top Telemetry HUD -->
   <header class="hud-top">
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <div>
-        <h1>GRAVITY LAB 3D</h1>
-        <p>Three.js 清漆 PBR × Rapier3D 6-DOF 真物理</p>
-      </div>
-    </div>
-
     <div class="telemetry">
       <div class="metric">
         <span class="label">用时 TIME</span>
@@ -51,16 +43,31 @@
       </div>
     </div>
 
-    <div class="cam-controls">
-      <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
-      <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
-      <button id="btn-car2" class="chip-btn" title="加入/移除低饱和抹茶绿第二辆车">+ 第二辆车</button>
-      <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白第三辆车（三车同发时领跑最前方）">+ 第三辆车(白)</button>
-      <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
-      <button id="btn-lights" class="chip-btn active" title="显示/隐藏天顶与太阳光源模型">光源: 显示</button>
-      <button id="btn-toggle-panel" class="chip-btn mobile-only">调校面板</button>
+    <div class="cam-controls-wrap">
+      <div id="toolbar-buttons" class="cam-controls">
+        <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
+        <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
+        <button id="btn-car2" class="chip-btn" title="加入/移除低饱和抹茶绿第二辆车">+ 第二辆车</button>
+        <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白第三辆车（三车同发时领跑最前方）">+ 第三辆车(白)</button>
+        <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
+        <button id="btn-lights" class="chip-btn active" title="显示/隐藏天顶与太阳光源模型">光源: 显示</button>
+      </div>
+      <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
+      <button id="btn-toggle-panel" class="chip-btn" title="展开/折叠右侧调校面板">收起调校 ▸</button>
     </div>
   </header>
+
+  <!-- Top Race Status Banner (replaces blocking finish modal!) -->
+  <div id="race-banner" class="race-banner hidden"></div>
+
+  <!-- F1 Broadcast Live Leaderboard (Left) -->
+  <div id="f1-board" class="f1-board">
+    <div class="f1-header">
+      <span class="f1-live-dot" id="f1-live-dot"></span>
+      <span id="f1-title">LIVE TIMING</span>
+    </div>
+    <div id="f1-rows" class="f1-rows"></div>
+  </div>
 
   <div id="status-badges" class="status-badges"></div>
   <div id="double-tap-hint" class="double-tap-hint">双击屏幕释放 / 重置赛车</div>
@@ -68,24 +75,24 @@
     自由视角：拖拽旋转 · 滚轮前进/后退 · WASD 水平移动 · Q 上升 / E 下降
   </div>
 
-  <!-- Progress Bar -->
+  <!-- Translucent Aircraft-HUD Style Progress Bar (tracks currently focused car!) -->
   <div class="progress-wrap">
+    <div class="progress-hud-top">
+      <span id="hud-progress-car">红车</span>
+      <span id="hud-dist">0m / 274m</span>
+      <span id="hud-progress-pct">0%</span>
+    </div>
     <div class="progress-track">
       <div class="progress-fill" id="progress-fill"></div>
       <div class="progress-ghost" id="progress-ghost"></div>
     </div>
-    <div class="progress-labels">
-      <span>START</span>
-      <span id="hud-dist">0m / 280m</span>
-      <span>FINISH</span>
-    </div>
   </div>
 
-  <!-- Right Tuning Panel -->
+  <!-- Right Tuning Panel (Collapsible on Desktop & Mobile) -->
   <aside id="side-panel" class="panel">
-    <div class="panel-mobile-header mobile-only">
+    <div class="panel-header-bar">
       <strong>改装调校 GARAGE</strong>
-      <button id="btn-close-panel" class="chip-btn">完成</button>
+      <button id="btn-close-panel" class="chip-btn">折叠 ▸</button>
     </div>
     <div class="panel-section">
       <h2>1. 风火轮 3D 赛道 TRACK</h2>
@@ -238,28 +245,6 @@
     </div>
   </div>
 
-  <!-- Finish Banner -->
-  <div id="finish-modal" class="finish-modal hidden">
-    <div class="finish-card">
-      <div class="finish-badge" id="finish-badge">冲线完成</div>
-      <div class="finish-time" id="finish-time">6.42s</div>
-      <div class="finish-delta" id="finish-delta">新纪录!</div>
-      <div class="finish-stats">
-        <div>
-          <span>最高时速</span>
-          <strong id="finish-top-speed">0 km/h</strong>
-        </div>
-        <div>
-          <span>状态</span>
-          <strong id="finish-status">完美完赛</strong>
-        </div>
-      </div>
-      <div class="finish-actions">
-        <button id="btn-retry" class="btn-primary">再跑一次 / 调校 (Space)</button>
-      </div>
-    </div>
-  </div>
-
-  <script type="module" src="./src/main.js?v=99"></script>
+  <script type="module" src="./src/main.js?v=100"></script>
 </body>
 </html>

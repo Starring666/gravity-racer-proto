@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=98';
+import { WHEELS, MODS } from './parts.js?v=100';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1989,6 +1989,25 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         for (const dp of modVisuals.doorPivots) {
           dp.pivot.rotation.y = dp.side * doorOpenAngle;
         }
+      }
+    }
+
+    // 8. Finish Parking / Arrestor Bay Braking (冲过终点线进入停车缓冲带后平滑强力减速停稳)
+    if (trackFrame && trackSpline && trackFrame.s > trackSpline.finishS && speed > 0.05) {
+      const bayDepth = Math.min(1.0, (trackFrame.s - trackSpline.finishS) / 6.0);
+      const brakeAcc = (18.0 + speed * 2.2) * (0.45 + 0.55 * bayDepth);
+      const fBrake = Math.min(mass * 140, mass * brakeAcc);
+      body.addForce(
+        {
+          x: (-vLin.x / speed) * fBrake,
+          y: 0,
+          z: (-vLin.z / speed) * fBrake,
+        },
+        true
+      );
+      if (speed < 1.2 && groundedCount >= 2) {
+        body.setLinvel({ x: vLin.x * 0.85, y: vLin.y, z: vLin.z * 0.85 }, true);
+        body.setAngvel({ x: av.x * 0.8, y: av.y * 0.8, z: av.z * 0.8 }, true);
       }
     }
 

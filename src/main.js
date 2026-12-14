@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=99';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=99';
-import { GhostSystem } from './ghost.js?v=99';
-import { drawAttitudeHUD } from './hud.js?v=99';
-import { LATEST_BUILD } from './changelog.js?v=99';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=100';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=100';
+import { GhostSystem } from './ghost.js?v=100';
+import { drawAttitudeHUD } from './hud.js?v=100';
+import { LATEST_BUILD } from './changelog.js?v=100';
 
 function makeDefaultCarConfig() {
   return {
@@ -211,6 +211,17 @@ let thirdCarSpeedKmh = 0;
 const thirdSpringRef = { fired: false };
 const MATCHA_GREEN = 0x7c9473; // 低饱和度抹茶绿
 const PEARL_WHITE = 0xf0f2f5;  // 极简珍珠白
+const CAR_META = [
+  { idx: 0, name: '红车', colorCss: '#d92b24' },
+  { idx: 1, name: '抹茶绿', colorCss: '#7c9473' },
+  { idx: 2, name: '珍珠白', colorCss: '#eef1f6' },
+];
+const carRaceStates = [
+  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
+  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
+  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
+];
+let raceComplete = false;
 const ghost = new GhostSystem(scene);
 
 // --- DOM Elements ---
@@ -219,9 +230,15 @@ const hudTime = document.getElementById('hud-time');
 const hudSpeed = document.getElementById('hud-speed');
 const hudBest = document.getElementById('hud-best');
 const hudDist = document.getElementById('hud-dist');
+const hudProgressCar = document.getElementById('hud-progress-car');
+const hudProgressPct = document.getElementById('hud-progress-pct');
 const progressFill = document.getElementById('progress-fill');
 const progressGhost = document.getElementById('progress-ghost');
 const statusBadges = document.getElementById('status-badges');
+const raceBanner = document.getElementById('race-banner');
+const f1RowsEl = document.getElementById('f1-rows');
+const f1TitleEl = document.getElementById('f1-title');
+const f1LiveDotEl = document.getElementById('f1-live-dot');
 const freeHintEl = document.getElementById('free-cam-hint');
 const trackDesc = document.getElementById('track-desc');
 const btnLaunch = document.getElementById('btn-launch');
@@ -232,13 +249,8 @@ const btnCar2 = document.getElementById('btn-car2');
 const btnCar3 = document.getElementById('btn-car3');
 const btnFocusCar = document.getElementById('btn-focus-car');
 const btnLights = document.getElementById('btn-lights');
-const finishModal = document.getElementById('finish-modal');
-const finishBadge = document.getElementById('finish-badge');
-const finishTimeEl = document.getElementById('finish-time');
-const finishDeltaEl = document.getElementById('finish-delta');
-const finishTopSpeedEl = document.getElementById('finish-top-speed');
-const finishStatusEl = document.getElementById('finish-status');
-const btnRetry = document.getElementById('btn-retry');
+const btnToggleToolbar = document.getElementById('btn-toggle-toolbar');
+const toolbarButtons = document.getElementById('toolbar-buttons');
 
 const slWidth = document.getElementById('slider-width');
 const valWidth = document.getElementById('val-width');
@@ -338,27 +350,130 @@ function rebuildCar() {
   camUpSmooth.copy(startFrame.U);
 }
 
+function getCarSByIdx(idx) {
+  return idx === 2 ? thirdCarS : idx === 1 ? secondCarS : state.currentS;
+}
+function getCarSpeedByIdx(idx) {
+  return idx === 2 ? thirdCarSpeedKmh : idx === 1 ? secondCarSpeedKmh : state.lastSpeedKmh;
+}
+function getCarEntityByIdx(idx) {
+  return idx === 2 ? thirdCar : idx === 1 ? secondCar : currentCar;
+}
+
+function updateF1Leaderboard() {
+  if (!f1RowsEl) return;
+  const active = getActiveCarIndices();
+  const entries = active.map((idx) => ({
+    idx,
+    name: CAR_META[idx].name,
+    colorCss: CAR_META[idx].colorCss,
+    status: carRaceStates[idx].status,
+    finishTime: carRaceStates[idx].finishTime,
+    s: getCarSByIdx(idx),
+    speedKmh: getCarSpeedByIdx(idx),
+  }));
+
+  // F1 排序规则：已完赛（按完赛用时升序） > 比赛中（按赛道进度 s 降序） > 退赛 OUT
+  const rankOrder = { finished: 0, racing: 1, ready: 1, dnf: 2 };
+  entries.sort((a, b) => {
+    const oa = rankOrder[a.status] ?? 1;
+    const ob = rankOrder[b.status] ?? 1;
+    if (oa !== ob) return oa - ob;
+    if (a.status === 'finished' && b.status === 'finished') return a.finishTime - b.finishTime;
+    return b.s - a.s;
+  });
+
+  const leader = entries[0];
+  const viewIdx = (state.focusCar === 2 && thirdCar) ? 2 : (state.focusCar === 1 && secondCar) ? 1 : 0;
+
+  if (f1TitleEl) {
+    f1TitleEl.textContent = raceComplete ? 'FINAL CLASSIFICATION' : state.mode === 'racing' ? 'LIVE TIMING' : 'STARTING GRID';
+  }
+  if (f1LiveDotEl) {
+    f1LiveDotEl.classList.toggle('done', raceComplete);
+  }
+
+  f1RowsEl.innerHTML = entries.map((e, rank) => {
+    let gapHtml = '';
+    if (e.status === 'dnf') {
+      gapHtml = `<span class="f1-gap out">OUT</span>`;
+    } else if (e.status === 'finished') {
+      if (rank === 0) {
+        gapHtml = `<span class="f1-gap finished">${e.finishTime.toFixed(2)}s 🏁</span>`;
+      } else {
+        const diff = Math.max(0, e.finishTime - leader.finishTime);
+        gapHtml = `<span class="f1-gap finished">+${diff.toFixed(2)}s 🏁</span>`;
+      }
+    } else if (state.mode !== 'racing') {
+      gapHtml = `<span class="f1-gap">P${rank + 1}</span>`;
+    } else if (rank === 0) {
+      gapHtml = `<span class="f1-gap leader">LEADER</span>`;
+    } else {
+      const avgSpdMs = Math.max(12, ((leader.speedKmh + e.speedKmh) * 0.5) / 3.6);
+      const distGap = Math.max(0, (leader.status === 'finished' ? currentTrack.spline.finishS : leader.s) - e.s);
+      const estSec = leader.status === 'finished'
+        ? Math.max(0.01, state.raceTime - leader.finishTime + distGap / avgSpdMs)
+        : distGap / avgSpdMs;
+      gapHtml = `<span class="f1-gap">+${estSec.toFixed(2)}s</span>`;
+    }
+    const cls = `f1-row${e.idx === viewIdx ? ' focused' : ''}${e.status === 'dnf' ? ' dnf' : ''}`;
+    return `<div class="${cls}" data-focus-car="${e.idx}">
+      <span class="f1-pos">${rank + 1}</span>
+      <span class="f1-bar" style="background:${e.colorCss}"></span>
+      <span class="f1-name">${e.name}</span>
+      ${gapHtml}
+    </div>`;
+  }).join('');
+}
+
+if (f1RowsEl) {
+  f1RowsEl.addEventListener('click', (e) => {
+    const row = e.target.closest('.f1-row');
+    if (!row) return;
+    const idx = Number(row.dataset.focusCar);
+    if (getActiveCarIndices().includes(idx)) {
+      state.focusCar = idx;
+      updateFocusCarBtn();
+      updateF1Leaderboard();
+    }
+  });
+}
+
 function resetToGarage() {
   state.mode = 'garage';
   state.raceTime = 0;
   state.topSpeedKmh = 0;
   state.lastSpeedKmh = 0;
+  secondCarSpeedKmh = 0;
+  thirdCarSpeedKmh = 0;
   accumulator = 0;
   state.springRef.fired = false;
+  secondSpringRef.fired = false;
+  thirdSpringRef.fired = false;
   state.wasFlipped = false;
   state.stallTimer = 0;
+  raceComplete = false;
+  for (const rs of carRaceStates) {
+    rs.status = 'ready';
+    rs.finishTime = null;
+    rs.stallTimer = 0;
+    rs.telemetry = null;
+  }
 
-  finishModal.classList.add('hidden');
+  if (raceBanner) raceBanner.classList.add('hidden');
   statusBadges.innerHTML = '';
   hudTime.innerHTML = `0.00<small>s</small>`;
   hudSpeed.innerHTML = `0<small>km/h</small>`;
   progressFill.style.width = '0%';
   progressGhost.style.opacity = '0';
+  if (hudProgressCar) hudProgressCar.textContent = CAR_META[state.focusCar]?.name || '红车';
+  if (hudProgressPct) hudProgressPct.textContent = '0%';
   hudDist.textContent = `0m / ${currentTrack.spline.finishS}m`;
   btnLaunch.textContent = '释放赛车 (Space)';
 
   ghost.hide();
   rebuildCar();
+  updateF1Leaderboard();
 }
 
 function launchRace() {
@@ -368,44 +483,64 @@ function launchRace() {
   }
   resetToGarage();
   state.mode = 'racing';
+  for (const idx of getActiveCarIndices()) {
+    carRaceStates[idx].status = 'racing';
+  }
   btnLaunch.textContent = '中止并重置 (Space)';
   ghost.startRecording();
+  updateF1Leaderboard();
 }
 
-function finishRace(dnfReason = null) {
-  state.mode = 'finished';
-  finishModal.classList.remove('hidden');
-  btnLaunch.textContent = '释放赛车 (Space)';
+function onCarFinished(idx) {
+  const rs = carRaceStates[idx];
+  if (rs.status !== 'racing') return;
+  rs.status = 'finished';
+  rs.finishTime = state.raceTime;
 
-  if (dnfReason) {
-    finishBadge.textContent = '未完赛 DNF';
-    finishBadge.classList.add('dnf');
-    finishTimeEl.textContent = '--.--s';
-    finishDeltaEl.textContent = dnfReason;
-    finishDeltaEl.classList.add('slower');
-    finishTopSpeedEl.textContent = `${Math.round(state.topSpeedKmh)} km/h`;
-    finishStatusEl.textContent = '试试调整 3D 重心或零件';
-    return;
-  }
-
-  finishBadge.textContent = '冲线完成';
-  finishBadge.classList.remove('dnf');
-  finishTimeEl.textContent = `${state.raceTime.toFixed(2)}s`;
-  finishTopSpeedEl.textContent = `${Math.round(state.topSpeedKmh)} km/h`;
-  finishStatusEl.textContent = state.wasFlipped ? '翻车滑行冲线!' : '完美完赛';
-
-  const { isNewBest, prevBest } = ghost.saveIfBest(state.trackId, state.raceTime);
+  const { isNewBest } = ghost.saveIfBest(state.trackId, state.raceTime);
   if (isNewBest) {
     hudBest.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-    finishDeltaEl.textContent =
-      prevBest !== null
-        ? `新纪录! 比上次快 -${(prevBest - state.raceTime).toFixed(2)}s`
-        : '首个纪录已保存 (3D 影子车已激活)';
-    finishDeltaEl.classList.remove('slower');
-  } else {
-    finishDeltaEl.textContent = `比最佳慢 +${(state.raceTime - prevBest).toFixed(2)}s`;
-    finishDeltaEl.classList.add('slower');
   }
+
+  if (raceBanner) {
+    raceBanner.textContent = `🏁 ${CAR_META[idx].name} 冲线! ${state.raceTime.toFixed(2)}s${isNewBest ? ' · 新纪录!' : ''}`;
+    raceBanner.classList.remove('hidden');
+  }
+  checkAllCarsResolved();
+}
+
+function onCarDNF(idx) {
+  const rs = carRaceStates[idx];
+  if (rs.status !== 'racing') return;
+  rs.status = 'dnf';
+  if (raceBanner && !raceComplete) {
+    raceBanner.textContent = `⚠️ ${CAR_META[idx].name} 冲出赛道 / 未完赛 (OUT)`;
+    raceBanner.classList.remove('hidden');
+  }
+  checkAllCarsResolved();
+}
+
+function checkAllCarsResolved() {
+  const active = getActiveCarIndices();
+  const allDone = active.every((idx) => carRaceStates[idx].status === 'finished' || carRaceStates[idx].status === 'dnf');
+  if (!allDone || raceComplete) return;
+
+  raceComplete = true;
+  btnLaunch.textContent = '再跑一次 (Space)';
+  const finishers = active
+    .filter((idx) => carRaceStates[idx].status === 'finished')
+    .sort((a, b) => carRaceStates[a].finishTime - carRaceStates[b].finishTime);
+
+  if (raceBanner) {
+    if (finishers.length > 0) {
+      const winIdx = finishers[0];
+      raceBanner.textContent = `🏁 全部完赛 · 冠军 ${CAR_META[winIdx].name} ${carRaceStates[winIdx].finishTime.toFixed(2)}s · Space / 双击重开`;
+    } else {
+      raceBanner.textContent = `⚠️ 全部车辆未完赛 (OUT) · Space / 双击重开`;
+    }
+    raceBanner.classList.remove('hidden');
+  }
+  updateF1Leaderboard();
 }
 
 // --- Camera System (5 Modes: 3D追尾 / 贴地追尾 / 高空俯瞰 / 车头前上 / 自由视角) ---
@@ -567,6 +702,10 @@ function animate(now) {
       state.currentS = currentTrack.spline.findNearestS(car1Vec, state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
       telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline, others1);
+      if (telemetry) {
+        state.lastSpeedKmh = telemetry.speedKmh;
+        carRaceStates[0].telemetry = telemetry;
+      }
 
       if (secondCar && car2Vec) {
         const others2 = [car1Vec];
@@ -574,7 +713,10 @@ function animate(now) {
         secondCarS = currentTrack.spline.findNearestS(car2Vec, secondCarS);
         const trackFr2 = currentTrack.spline.sample(secondCarS);
         const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline, others2);
-        if (tel2) secondCarSpeedKmh = tel2.speedKmh;
+        if (tel2) {
+          secondCarSpeedKmh = tel2.speedKmh;
+          carRaceStates[1].telemetry = tel2;
+        }
       }
 
       if (thirdCar && car3Vec) {
@@ -583,7 +725,10 @@ function animate(now) {
         thirdCarS = currentTrack.spline.findNearestS(car3Vec, thirdCarS);
         const trackFr3 = currentTrack.spline.sample(thirdCarS);
         const tel3 = thirdCar.applyForces(FIXED_DT, state.raceTime, thirdSpringRef, trackFr3, currentTrack.hw, currentTrack.railH, currentTrack.spline, others3);
-        if (tel3) thirdCarSpeedKmh = tel3.speedKmh;
+        if (tel3) {
+          thirdCarSpeedKmh = tel3.speedKmh;
+          carRaceStates[2].telemetry = tel3;
+        }
       }
 
       world.timestep = FIXED_DT;
@@ -600,91 +745,95 @@ function animate(now) {
       currentCar.captureCurrPose();
       if (secondCar) secondCar.captureCurrPose();
       if (thirdCar) thirdCar.captureCurrPose();
-      state.raceTime += FIXED_DT;
+      if (!raceComplete) state.raceTime += FIXED_DT;
       accumulator -= FIXED_DT;
       steps++;
     }
     if (steps >= 6) accumulator = 0; // 防止偶发掉帧导致累加器滞留引起连续多帧一顿一顿
 
-    // 亚帧平滑插值 + 视觉车身防抖解耦（本车与所有对手车统一丝滑！）
+    // 亚帧平滑插值 + 视觉车身防抖解耦（所有车辆统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     currentCar.syncPose(interpAlpha, dt);
     if (secondCar) secondCar.syncPose(interpAlpha, dt);
     if (thirdCar) thirdCar.syncPose(interpAlpha, dt);
 
-    // 相机与 HUD 统一使用插值后的平滑视觉坐标
-    const renderPos = currentCar.rootGroup.position;
-    const renderQuat = currentCar.rootGroup.quaternion;
-
-    if (telemetry) {
-      const { pos, quat, speedKmh, isFlipped, iceRemain, magnetActive, groundedCount } = telemetry;
-      state.lastSpeedKmh = speedKmh;
-      if (isFlipped) state.wasFlipped = true;
-      if (speedKmh > state.topSpeedKmh) state.topSpeedKmh = speedKmh;
-
-      state.currentS = currentTrack.spline.findNearestS(pos, state.currentS);
-      ghost.recordFrame(state.raceTime, state.currentS, pos, quat);
-      const ghostS = ghost.updatePlayback(state.raceTime);
-
-      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-      hudSpeed.innerHTML = `${Math.round(speedKmh)}<small>km/h</small>`;
-
-      const finS = currentTrack.spline.finishS;
-      const totalD = finS - currentTrack.spline.startS;
-      const pct = Math.min(100, Math.max(0, ((state.currentS - currentTrack.spline.startS) / totalD) * 100));
-      progressFill.style.width = `${pct}%`;
-      hudDist.textContent = `${Math.min(finS, Math.round(state.currentS))}m / ${finS}m`;
-
-      if (ghostS !== null) {
-        const gPct = Math.min(100, Math.max(0, ((ghostS - currentTrack.spline.startS) / totalD) * 100));
-        progressGhost.style.left = `${gPct}%`;
-        progressGhost.style.opacity = '1';
-      } else {
-        progressGhost.style.opacity = '0';
+    // 所有活跃车辆平等判定冲线与出界/卡停（无主车次车之分！）
+    const finS = currentTrack.spline.finishS;
+    const activeIndices = getActiveCarIndices();
+    for (const idx of activeIndices) {
+      const rs = carRaceStates[idx];
+      const tel = rs.telemetry;
+      if (!tel) continue;
+      if (idx === 0) {
+        ghost.recordFrame(state.raceTime, state.currentS, tel.pos, tel.quat);
       }
-
-      // Status Pills (follow currently focused car's independent multi-mod config!)
-      const activeFocusIdx = (state.focusCar === 2 && thirdCar) ? 2 : (state.focusCar === 1 && secondCar) ? 1 : 0;
-      const focusCfg = state.carConfigs[activeFocusIdx];
-      const focusMods = focusCfg.mods || [];
-      const focusSpring = activeFocusIdx === 2 ? thirdSpringRef : activeFocusIdx === 1 ? secondSpringRef : state.springRef;
-      const pills = [];
-      if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
-      if (focusMods.includes('spring')) {
-        pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
-      }
-      if (magnetActive) pills.push('磁力吸轨激活');
-      if (telemetry.doorActive) pills.push('弹射超车门展开 · 变道超车!');
-      if (telemetry.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(telemetry.draftFactor * 100)}%`);
-      if (telemetry.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
-      if (focusMods.includes('spoiler') && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
-      if (focusMods.includes('soap') && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
-      else if (isFlipped) pills.push('车辆翻覆!');
-      statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
-
-      // Finish / Void DNF Checks
-      const trackYHere = currentTrack.spline.sample(state.currentS).pos.y;
-      const fellIntoVoid = pos.y < currentTrack.floorY + 0.8 || pos.y < trackYHere - 14;
-      if (!fellIntoVoid && state.currentS >= finS) {
-        finishRace(null);
+      if (rs.status !== 'racing') continue;
+      const carS = getCarSByIdx(idx);
+      const trackYHere = currentTrack.spline.sample(carS).pos.y;
+      const fellIntoVoid = tel.pos.y < currentTrack.floorY + 0.8 || tel.pos.y < trackYHere - 14;
+      if (!fellIntoVoid && carS >= finS) {
+        onCarFinished(idx);
       } else if (fellIntoVoid) {
-        finishRace('飞出赛道坠落! 尝试调整 3D 重心或赛道宽度');
-      } else if (state.raceTime > 2.8 && speedKmh < 2.2) {
-        state.stallTimer += dt;
-        if (state.stallTimer > 1.8) finishRace('卡停在赛道上! 试试增加配重或洗洁精涂层');
+        onCarDNF(idx);
+      } else if (state.raceTime > 3.2 && tel.speedKmh < 1.8) {
+        rs.stallTimer += dt;
+        if (rs.stallTimer > 2.2) onCarDNF(idx);
       } else {
-        state.stallTimer = 0;
+        rs.stallTimer = 0;
       }
     }
 
-    // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一使用当前跟拍车型的亚帧插值坐标更新相机与水平仪
+    const ghostS = ghost.updatePlayback(state.raceTime);
+
+    // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一跟随当前跟拍车辆更新 HUD、进度条、状态徽章与相机！
     const viewIdx = (state.focusCar === 2 && thirdCar) ? 2 : (state.focusCar === 1 && secondCar) ? 1 : 0;
-    const viewCar = viewIdx === 2 ? thirdCar : viewIdx === 1 ? secondCar : currentCar;
+    const viewCar = getCarEntityByIdx(viewIdx);
     const viewPos = viewCar.rootGroup.position;
     const viewQuat = viewCar.rootGroup.quaternion;
-    const viewHintS = viewIdx === 2 ? thirdCarS : viewIdx === 1 ? secondCarS : state.currentS;
+    const viewHintS = getCarSByIdx(viewIdx);
     const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
-    const viewSpeed = viewIdx === 2 ? thirdCarSpeedKmh : viewIdx === 1 ? secondCarSpeedKmh : state.lastSpeedKmh;
+    const viewSpeed = getCarSpeedByIdx(viewIdx);
+    const viewTel = carRaceStates[viewIdx].telemetry;
+
+    hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
+    hudSpeed.innerHTML = `${Math.round(viewSpeed)}<small>km/h</small>`;
+
+    const totalD = finS - currentTrack.spline.startS;
+    const pct = Math.min(100, Math.max(0, ((viewS - currentTrack.spline.startS) / totalD) * 100));
+    progressFill.style.width = `${pct}%`;
+    if (hudProgressCar) hudProgressCar.textContent = CAR_META[viewIdx].name;
+    if (hudProgressPct) hudProgressPct.textContent = `${Math.round(pct)}%`;
+    hudDist.textContent = `${Math.min(finS, Math.max(0, Math.round(viewS)))}m / ${finS}m`;
+
+    if (ghostS !== null) {
+      const gPct = Math.min(100, Math.max(0, ((ghostS - currentTrack.spline.startS) / totalD) * 100));
+      progressGhost.style.left = `${gPct}%`;
+      progressGhost.style.opacity = '1';
+    } else {
+      progressGhost.style.opacity = '0';
+    }
+
+    // Status Pills (严格跟随当前跟拍车辆的遥测与配件状态)
+    if (viewTel) {
+      const focusCfg = state.carConfigs[viewIdx];
+      const focusMods = focusCfg.mods || [];
+      const focusSpring = viewIdx === 2 ? thirdSpringRef : viewIdx === 1 ? secondSpringRef : state.springRef;
+      const pills = [];
+      if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(viewTel.iceRemain * 100)}%`);
+      if (focusMods.includes('spring')) {
+        pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
+      }
+      if (viewTel.magnetActive) pills.push('磁力吸轨激活');
+      if (viewTel.doorActive) pills.push('弹射超车门展开 · 变道超车!');
+      if (viewTel.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(viewTel.draftFactor * 100)}%`);
+      if (viewTel.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
+      if (focusMods.includes('spoiler') && viewTel.groundedCount === 0) pills.push('晶体尾翼空中稳姿');
+      if (focusMods.includes('soap') && viewTel.isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
+      else if (viewTel.isFlipped) pills.push('车辆翻覆!');
+      statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+    }
+
+    updateF1Leaderboard();
     updateCamera(dt, viewPos, viewSpeed, viewS);
     const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(viewQuat);
     const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(viewQuat);
@@ -866,7 +1015,6 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
 
 btnLaunch.addEventListener('click', launchRace);
 btnReset.addEventListener('click', resetToGarage);
-btnRetry.addEventListener('click', resetToGarage);
 
 const camNames = ['3D追尾', '贴地追尾', '高空俯瞰', '车头前上', '自由视角'];
 btnCam.addEventListener('click', () => {
@@ -1014,7 +1162,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Space') {
     e.preventDefault();
-    if (state.mode === 'finished') resetToGarage();
+    if (raceComplete || state.mode === 'finished') resetToGarage();
     else launchRace();
   } else if (e.code === 'KeyR') resetToGarage();
   else if (e.code === 'KeyC') btnCam.click();
@@ -1032,21 +1180,39 @@ window.addEventListener('resize', () => {
   resizeHud();
 });
 
-// Mobile portrait: default tuning drawer collapsed for full-screen 3D view + close button
+// Collapsible Top Toolbar Buttons (视角 / 影子车 / 加车 / 跟拍 / 光源 一键收起)
+if (btnToggleToolbar && toolbarButtons) {
+  btnToggleToolbar.addEventListener('click', () => {
+    const collapsed = toolbarButtons.classList.toggle('collapsed');
+    btnToggleToolbar.textContent = collapsed ? '展开工具 ▾' : '收起工具 ▴';
+  });
+}
+
+// Collapsible Right Tuning Panel (works on BOTH desktop and mobile!)
 const btnTogglePanel = document.getElementById('btn-toggle-panel');
 const btnClosePanel = document.getElementById('btn-close-panel');
 const sidePanel = document.getElementById('side-panel');
+
+function setPanelCollapsed(collapsed) {
+  if (!sidePanel) return;
+  sidePanel.classList.toggle('collapsed', collapsed);
+  document.body.classList.toggle('panel-collapsed', collapsed);
+  if (btnTogglePanel) {
+    btnTogglePanel.textContent = collapsed ? '◂ 展开调校' : '收起调校 ▸';
+  }
+}
+
 if (sidePanel && window.innerWidth <= 900) {
-  sidePanel.classList.add('collapsed');
+  setPanelCollapsed(true);
 }
 if (btnTogglePanel && sidePanel) {
   btnTogglePanel.addEventListener('click', () => {
-    sidePanel.classList.toggle('collapsed');
+    setPanelCollapsed(!sidePanel.classList.contains('collapsed'));
   });
 }
 if (btnClosePanel && sidePanel) {
   btnClosePanel.addEventListener('click', () => {
-    sidePanel.classList.add('collapsed');
+    setPanelCollapsed(true);
   });
 }
 
@@ -1054,9 +1220,9 @@ if (btnClosePanel && sidePanel) {
 function handleDoubleTapLaunch() {
   if (noticeModal && !noticeModal.classList.contains('hidden')) return;
   if (sidePanel && window.innerWidth <= 900 && !sidePanel.classList.contains('collapsed')) {
-    sidePanel.classList.add('collapsed');
+    setPanelCollapsed(true);
   }
-  if (state.mode === 'finished') resetToGarage();
+  if (raceComplete || state.mode === 'finished') resetToGarage();
   else launchRace();
 }
 
