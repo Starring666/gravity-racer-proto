@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=35';
-import { buildRapierCar } from './car.js?v=35';
-import { GhostSystem } from './ghost.js?v=35';
-import { drawAttitudeHUD } from './hud.js?v=35';
-import { LATEST_BUILD } from './changelog.js?v=35';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=36';
+import { buildRapierCar } from './car.js?v=36';
+import { GhostSystem } from './ghost.js?v=36';
+import { drawAttitudeHUD } from './hud.js?v=36';
+import { LATEST_BUILD } from './changelog.js?v=36';
 
 // --- App State ---
 const state = {
@@ -212,6 +212,7 @@ const btnLaunch = document.getElementById('btn-launch');
 const btnReset = document.getElementById('btn-reset');
 const btnCam = document.getElementById('btn-cam');
 const btnGhost = document.getElementById('btn-ghost');
+const btnLights = document.getElementById('btn-lights');
 const finishModal = document.getElementById('finish-modal');
 const finishBadge = document.getElementById('finish-badge');
 const finishTimeEl = document.getElementById('finish-time');
@@ -631,6 +632,14 @@ btnGhost.addEventListener('click', () => {
   btnGhost.classList.toggle('active', ghost.enabled);
   if (!ghost.enabled) ghost.hide();
 });
+
+if (btnLights) {
+  btnLights.addEventListener('click', () => {
+    studioLightsGroup.visible = !studioLightsGroup.visible;
+    btnLights.textContent = `光源: ${studioLightsGroup.visible ? '显示' : '隐藏'}`;
+    btnLights.classList.toggle('active', studioLightsGroup.visible);
+  });
+}
 
 // Free Camera Mouse & Touch Controls
 renderer.domElement.addEventListener('mousedown', (e) => {
