@@ -262,8 +262,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const deckThick = 0.30;  // Solid track deck thickness
   const outHW = hw + railThick;
 
-  // Build welded visual & physics track geometry (1:1 identical watertight 3D solid U-channel!)
-  // Unified Native Physics: the exact welded 0.5m C-beveled visual mesh IS the Rapier3D trimesh collider!
+  // Build welded visual track geometry with Face-Area² Weighted Normals so guardrail C-bevels are 100% smooth!
   const weldedPos = [];
   const weldedMap = new Map();
   const getWIdx = (p) => {
@@ -275,13 +274,28 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     return id;
   };
   const visTris = [];
+  const physPositions = [];
+  const physIndices = [];
+  const physVertMap = new Map();
+  const getPhysIdx = (p) => {
+    const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
+    if (physVertMap.has(k)) return physVertMap.get(k);
+    const id = physPositions.length / 3;
+    physPositions.push(p.x, p.y, p.z);
+    physVertMap.set(k, id);
+    return id;
+  };
 
   function pushQuad(p0, p1, p2, p3) {
     const i0 = getWIdx(p0), i1 = getWIdx(p1), i2 = getWIdx(p2), i3 = getWIdx(p3);
     visTris.push(i0, i1, i2, i0, i2, i3);
   }
+  function pushPhysQuad(p0, p1, p2, p3) {
+    const i0 = getPhysIdx(p0), i1 = getPhysIdx(p1), i2 = getPhysIdx(p2), i3 = getPhysIdx(p3);
+    physIndices.push(i0, i1, i2, i0, i2, i3);
+  }
 
-  const segStep = 0.5; // 全赛道统一 0.5m 高密焊接网格，保证原生刚体贴墙滑行与 360° 大环极度顺滑
+  const segStep = trackId === 'coaster' ? 0.5 : 1.0; // 360° 过山车环采用 0.5m 高密细分，圆环弧度丝滑无折角
   for (let s = 0; s < spline.length - segStep; s += segStep) {
     const a = spline.sample(s);
     const b = spline.sample(s + segStep);
@@ -300,7 +314,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const aBotL = pt(a, -outHW, -deckThick), bBotL = pt(b, -outHW, -deckThick);
     const aBotR = pt(a,  outHW, -deckThick), bBotR = pt(b,  outHW, -deckThick);
 
-    // Visual & Physics Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls)
+    // Visual Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls, NO blurry half-pipe shading!)
     const fB = Math.min(0.025, railH * 0.16); // 极细 2.5cm 内角小圆角过渡
     const aInLF = pt(a, -hw + fB, 0), bInLF = pt(b, -hw + fB, 0);
     const aInRF = pt(a,  hw - fB, 0), bInRF = pt(b,  hw - fB, 0);
@@ -310,7 +324,16 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aInLF, aInRF, bInRF, bInLF); // Crisp flat road deck
     pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
 
-    // Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
+    // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
+    // Solid thickness prevents cars that fall short on jumps from clipping through a paper-thin sheet and getting skewered!
+    const aDeckL = pt(a, -outHW, 0), bDeckL = pt(b, -outHW, 0);
+    const aDeckR = pt(a,  outHW, 0), bDeckR = pt(b,  outHW, 0);
+    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface
+    pushPhysQuad(aBotR, aBotL, bBotL, bBotR);     // Bottom surface
+    pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
+    pushPhysQuad(aDeckR, aBotR, bBotR, bDeckR);   // Right deck edge
+
+    // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
     const cB = Math.min(0.028, railH * 0.22);
     const aInLT0 = pt(a, -hw, railH - cB),            bInLT0 = pt(b, -hw, railH - cB);
     const aInLT1 = pt(a, -hw - cB, railH),            bInLT1 = pt(b, -hw - cB, railH);
@@ -323,7 +346,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aOutLT0, aOutLT1, bOutLT1, bOutLT0);
     pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
-    // Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
+    // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
     const aInRT0 = pt(a, hw, railH - cB),             bInRT0 = pt(b, hw, railH - cB);
     const aInRT1 = pt(a, hw + cB, railH),             bInRT1 = pt(b, hw + cB, railH);
     const aOutRT1 = pt(a, outHW - cB, railH),         bOutRT1 = pt(b, outHW - cB, railH);
@@ -342,11 +365,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       pushQuad(aBotL, aBotR, aInR, aInL);
       pushQuad(aBotL, aInL, aInLT, aOutLT);
       pushQuad(aInR, aBotR, aOutRT, aInRT);
+      pushPhysQuad(aBotL, aBotR, aDeckR, aDeckL); // Solid front physics end-cap at landing lip!
     }
     if (nextGap) {
       pushQuad(bInL, bInR, bBotR, bBotL);
       pushQuad(bOutLT, bInLT, bInL, bBotL);
       pushQuad(bInRT, bOutRT, bBotR, bInR);
+      pushPhysQuad(bDeckL, bDeckR, bBotR, bBotL); // Solid back physics end-cap at takeoff lip!
     }
   }
 
@@ -380,6 +405,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     normArr[i * 3 + 2] = wNormals[i].z;
   }
   const idxArr = new Uint32Array(visTris);
+  const physPosArr = new Float32Array(physPositions);
+  const physIdxArr = new Uint32Array(physIndices);
 
   // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal with smooth welded C-bevels!)
   const trackGeo = new THREE.BufferGeometry();
@@ -400,14 +427,11 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   trackMesh.receiveShadow = true;
   group.add(trackMesh);
 
-  // 100% 统一原生刚体物理：直接用与视觉 1:1 完全一致的水密厚壳 U 形槽（含双侧实体围栏+倒角顶沿+底板）作为 Rapier Trimesh！
-  // 极低摩擦(0.004) + 零弹性(0.0) + Min 混合规则 -> 彻底告别所有手写护栏/护板补丁，车正着/横着/翻着/双车夹击全由同一求解器解算！
+  // Rapier3D Fixed Trimesh Collider (zero restitution so car hugs guardrails smoothly instead of bouncing out!)
   const fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  const trimeshDesc = RAPIER.ColliderDesc.trimesh(posArr, idxArr)
-    .setFriction(0.004)
-    .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
-    .setRestitution(0.0)
-    .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min);
+  const trimeshDesc = RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr)
+    .setFriction(0.05)
+    .setRestitution(0.0);
   const trackCollider = world.createCollider(trimeshDesc, fixedBody);
 
   // Support Pillars down to Studio Floor

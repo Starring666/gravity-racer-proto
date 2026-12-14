@@ -1423,16 +1423,178 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
     }
 
-    // --- 统一原生刚体物理架构：侧墙、顶沿、路面、车对车全部由 Rapier3D 单一求解器 1:1 真实解算！ ---
-    // 彻底删除所有手写 8 点护栏、4 点护板与 setTranslation 位置瞬移补丁，杜绝车横着穿墙或飞出吸回！
-    // 此处仅做纯只读 HUD 状态检测（是否贴近护栏，不施加任何外力）
+    // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     let rubbingWall = 0;
     if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
       const relCenter = pThree.clone().sub(trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
-      const latCenter = relCenter.dot(trackFrame.R);
-      if (heightAboveDeck > -0.1 && heightAboveDeck < trackRailH + 0.35 && Math.abs(latCenter) > Math.max(0.05, trackHalfWidth - profile.width * 0.54) && Math.abs(latCenter) < trackHalfWidth + 0.25) {
-        rubbingWall = Math.sign(latCenter);
+
+      const latCenterAbs = Math.abs(relCenter.dot(trackFrame.R));
+      // 仅当车身质心真正处于赛道通道内部（未飞出赛道外）且在护栏高度范围内，才执行护栏与护板接触！
+      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenterAbs < trackHalfWidth + 0.35) {
+        // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0）：
+        // 直接使用 extractCarPhysicsProfile 自动从任意 3D 模型提取的 8 个最宽外轮廓点 cornerOffsets 与真实惯量 baseIy！
+        const invMass = 1.0 / Math.max(0.5, mass);
+        const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
+        const invInertiaY = 1.0 / Math.max(1.2, trueIy);
+        const contacts = [];
+        let maxPen = 0;
+        let maxPenNormal = null;
+
+        // 1.5cm 连续接触预测层（同 PhysX contactOffset / Rapier predictionDistance）：
+        // 在真正穿透视觉护栏前提前持续消除向外速度，避免高速过弯时接触点“断-连-断-连”高频抽搐！
+        const contactStart = Math.max(0.10, trackHalfWidth - 0.015);
+        const contactMaxLat = trackHalfWidth + 0.55; // 已经飞到护栏外侧半米以上的角点不再被吸回轨道！
+
+        for (const c of cornerOffsets) {
+          const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
+          // 对每个角点单独采样其真实所在的弯道护栏截面，精准贴合 180° 弧形外墙！
+          const cFr = trackSpline
+            ? trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s))
+            : trackFrame;
+          if (cFr.isGap) continue;
+
+          const latC = cWorld.clone().sub(cFr.pos).dot(cFr.R);
+          const absLat = Math.abs(latC);
+          if (absLat > contactStart && absLat < contactMaxLat) {
+            const wallSign = Math.sign(latC);
+            rubbingWall = wallSign;
+            const pen = Math.max(0, absLat - trackHalfWidth);
+            const normal = cFr.R.clone().multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
+
+            // 施力点垂直对齐质心，保留完整水平力臂 r 用于真实偏航冲量 τ = r × J
+            const cRelCom = cWorld.clone().sub(comVec);
+            const cForcePt = cWorld.clone().addScaledVector(upW, -cRelCom.dot(upW));
+            const rHoriz = cForcePt.clone().sub(comVec);
+            const rCrossN = new THREE.Vector3().crossVectors(rHoriz, normal).dot(cFr.U);
+            // 0.72 欠松弛系数确保单轮冲量严格耗散动能（ΔE ≤ 0），数学上绝不可能过冲反弹或把车炸飞！
+            const mEff = 0.72 / (invMass + rCrossN * rCrossN * invInertiaY);
+
+            contacts.push({
+              cForcePt,
+              rHoriz,
+              normal,
+              tangent: cFr.T,
+              pen,
+              mEff,
+            });
+
+            if (pen > maxPen) {
+              maxPen = pen;
+              maxPenNormal = normal;
+            }
+          }
+        }
+
+        // Split-Impulse（速度冲量与位置修正彻底分离）：
+        // 1) 速度冲量只抵消真实撞墙速度 vInto（不掺入 Baumgarte 虚拟速度），3 轮迭代将撞墙速度从正侧单调归零（零反弹！）
+        if (contacts.length > 0) {
+          const muWall = isSoap ? 0.0005 : wheelSpec.rollDrag;
+          for (let iter = 0; iter < 3; iter++) {
+            const curLv = body.linvel();
+            const curAv = body.angvel();
+            vLin.set(curLv.x, curLv.y, curLv.z);
+            vAng.set(curAv.x, curAv.y, curAv.z);
+
+            for (const ct of contacts) {
+              ptVel.copy(vAng).cross(ct.rHoriz).add(vLin);
+              const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
+              if (vInto > 0.001) {
+                const jn = Math.min(mass * 32, ct.mEff * vInto);
+                const vTan = ptVel.dot(ct.tangent);
+                const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
+
+                body.applyImpulseAtPoint(
+                  {
+                    x: ct.normal.x * jn + ct.tangent.x * jt,
+                    y: ct.normal.y * jn + ct.tangent.y * jt,
+                    z: ct.normal.z * jn + ct.tangent.z * jt,
+                  },
+                  { x: ct.cForcePt.x, y: ct.cForcePt.y, z: ct.cForcePt.z },
+                  true
+                );
+
+                // 立即刷新速度供同轮后续接触点使用（Gauss-Seidel 相互收敛）
+                const nLv = body.linvel();
+                const nAv = body.angvel();
+                vLin.set(nLv.x, nLv.y, nLv.z);
+                vAng.set(nAv.x, nAv.y, nAv.z);
+              }
+            }
+          }
+
+          // 2) 纯位置防穿模修正（单步硬上限 6cm，绝不会把已飞出赛道外的车瞬移吸回轨道！）
+          if (maxPen > 0.002 && maxPenNormal) {
+            const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
+            const push = Math.min(0.06, rawPush);
+            pThree.addScaledVector(maxPenNormal, push);
+            body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+          }
+        }
+
+        // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy）---
+        if (trackSpline) {
+          const skidInvMass = 1.0 / Math.max(0.5, mass);
+          const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + config.weightMass * config.comX * config.comX);
+          const skidMu = isSoap ? 0.002 : 0.015;
+          let maxSkidPen = 0;
+          let maxSkidUp = null;
+
+          for (let iter = 0; iter < 2; iter++) {
+            const curLv = body.linvel();
+            const curAv = body.angvel();
+            vLin.set(curLv.x, curLv.y, curLv.z);
+            vAng.set(curAv.x, curAv.y, curAv.z);
+
+            for (const sp of skidPts) {
+              const sWorld = new THREE.Vector3(sp.x, sp.y, sp.z).applyQuaternion(qThree).add(pThree);
+              const sFr = trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
+              if (sFr.isGap || upW.dot(sFr.U) < 0.35) continue;
+              const relS = sWorld.clone().sub(sFr.pos);
+              if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
+
+              const hS = relS.dot(sFr.U);
+              if (hS > -0.15 && hS < 0.03) {
+                const pen = Math.max(0, 0.02 - hS);
+                if (pen > maxSkidPen) {
+                  maxSkidPen = pen;
+                  maxSkidUp = sFr.U;
+                }
+                const rSkid = sWorld.clone().sub(comVec);
+                ptVel.copy(vAng).cross(rSkid).add(vLin);
+                const vInto = -ptVel.dot(sFr.U);
+                if (vInto > 0.001) {
+                  const rCrossN = new THREE.Vector3().crossVectors(rSkid, sFr.U).dot(sFr.R);
+                  const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
+                  const jn = Math.min(mass * 32, mEff * vInto);
+                  const vTan = ptVel.dot(sFr.T);
+                  const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
+
+                  body.applyImpulseAtPoint(
+                    {
+                      x: sFr.U.x * jn + sFr.T.x * jt,
+                      y: sFr.U.y * jn + sFr.T.y * jt,
+                      z: sFr.U.z * jn + sFr.T.z * jt,
+                    },
+                    { x: sWorld.x, y: sWorld.y, z: sWorld.z },
+                    true
+                  );
+
+                  const nLv = body.linvel();
+                  const nAv = body.angvel();
+                  vLin.set(nLv.x, nLv.y, nLv.z);
+                  vAng.set(nAv.x, nAv.y, nAv.z);
+                }
+              }
+            }
+          }
+
+          if (maxSkidPen > 0.005 && maxSkidUp) {
+            const lift = Math.min(0.06, maxSkidPen * 0.45);
+            pThree.addScaledVector(maxSkidUp, lift);
+            body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+          }
+        }
       }
     }
 
