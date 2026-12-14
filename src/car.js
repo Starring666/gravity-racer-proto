@@ -1443,11 +1443,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
 
-      // 赛车防倾杆（Anti-Roll Bar）：当车辆至少有轮子着地且未翻覆时，抵抗左右侧倾，防止被旁边车一挤就翘起侧立！
+      // 赛车防倾杆（Anti-Roll Bar）：
+      // 右手定则验证：d(rightW·U)/dt = -omega_fwd，因此回复力矩必须是 +rollSin（正号）减阻尼 -rollRate！
       if (trackFrame && !trackFrame.isGap && upW.dot(trackFrame.U) > 0.45) {
-        const rollSin = rightW.dot(trackFrame.U); // 相对路面的侧倾角正弦
+        const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
-        const arbTorque = THREE.MathUtils.clamp(-rollSin * 58.0 - rollRate * 7.5, -55, 55);
+        const arbTorque = THREE.MathUtils.clamp(rollSin * 24.0 - rollRate * 3.5, -25, 25);
         body.addTorque(
           { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
           true
