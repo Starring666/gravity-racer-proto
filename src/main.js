@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=57';
-import { buildRapierCar } from './car.js?v=57';
-import { GhostSystem } from './ghost.js?v=57';
-import { drawAttitudeHUD } from './hud.js?v=57';
-import { LATEST_BUILD } from './changelog.js?v=57';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=58';
+import { buildRapierCar } from './car.js?v=58';
+import { GhostSystem } from './ghost.js?v=58';
+import { drawAttitudeHUD } from './hud.js?v=58';
+import { LATEST_BUILD } from './changelog.js?v=58';
 
 // --- App State ---
 const state = {
@@ -12,6 +12,7 @@ const state = {
   trackId: 'hotwheels',
   camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
   car2Enabled: false,
+  focusCar: 0, // 0: 红车 (主车), 1: 抹茶绿 (第二辆车)
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -194,6 +195,7 @@ let currentTrack = null;
 let currentCar = null;
 let secondCar = null;
 let secondCarS = 9.5;
+let secondCarSpeedKmh = 0;
 const secondSpringRef = { fired: false };
 const MATCHA_GREEN = 0x7c9473; // 低饱和度抹茶绿
 const ghost = new GhostSystem(scene);
@@ -214,6 +216,7 @@ const btnReset = document.getElementById('btn-reset');
 const btnCam = document.getElementById('btn-cam');
 const btnGhost = document.getElementById('btn-ghost');
 const btnCar2 = document.getElementById('btn-car2');
+const btnFocusCar = document.getElementById('btn-focus-car');
 const btnLights = document.getElementById('btn-lights');
 const finishModal = document.getElementById('finish-modal');
 const finishBadge = document.getElementById('finish-badge');
@@ -517,7 +520,8 @@ function animate(now) {
         const tPos2 = secondCar.body.translation();
         secondCarS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos2.x, tPos2.y, tPos2.z), secondCarS);
         const trackFr2 = currentTrack.spline.sample(secondCarS);
-        secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+        const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+        if (tel2) secondCarSpeedKmh = tel2.speedKmh;
       }
 
       world.timestep = FIXED_DT;
@@ -594,20 +598,28 @@ function animate(now) {
       }
     }
 
-    // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一使用亚帧插值坐标更新相机与水平仪，彻底消除 FOV/镜头交替闪跳！
-    const renderS = currentTrack.spline.findNearestS(renderPos, state.currentS);
-    updateCamera(dt, renderPos, state.lastSpeedKmh, renderS);
-    const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(renderQuat);
-    const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(renderQuat);
-    const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(renderQuat);
+    // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一使用当前跟拍车型的亚帧插值坐标更新相机与水平仪
+    const watchingCar2 = state.focusCar === 1 && secondCar;
+    const viewCar = watchingCar2 ? secondCar : currentCar;
+    const viewPos = viewCar.rootGroup.position;
+    const viewQuat = viewCar.rootGroup.quaternion;
+    const viewS = currentTrack.spline.findNearestS(viewPos, watchingCar2 ? secondCarS : state.currentS);
+    const viewSpeed = watchingCar2 ? secondCarSpeedKmh : state.lastSpeedKmh;
+    updateCamera(dt, viewPos, viewSpeed, viewS);
+    const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(viewQuat);
+    const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(viewQuat);
+    const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(viewQuat);
     drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
   } else {
-    const pos = currentCar.rootGroup.position;
-    const q = currentCar.rootGroup.quaternion;
+    const watchingCar2 = state.focusCar === 1 && secondCar;
+    const viewCar = watchingCar2 ? secondCar : currentCar;
+    const pos = viewCar.rootGroup.position;
+    const q = viewCar.rootGroup.quaternion;
     const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
     const right = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    updateCamera(dt, pos, 0);
+    const viewS = currentTrack.spline.findNearestS(pos, watchingCar2 ? secondCarS : state.currentS);
+    updateCamera(dt, pos, 0, viewS);
     drawAttitudeHUD(hudCanvas, fwd, right, up, state.camMode !== 4);
   }
 
@@ -727,6 +739,26 @@ btnGhost.addEventListener('click', () => {
   if (!ghost.enabled) ghost.hide();
 });
 
+function updateFocusCarBtn() {
+  if (!btnFocusCar) return;
+  if (!state.car2Enabled) {
+    state.focusCar = 0;
+    btnFocusCar.classList.add('hidden');
+  } else {
+    btnFocusCar.classList.remove('hidden');
+    btnFocusCar.textContent = state.focusCar === 0 ? '跟拍: 红车' : '跟拍: 抹茶绿';
+    btnFocusCar.classList.toggle('active', state.focusCar === 1);
+  }
+}
+
+if (btnFocusCar) {
+  btnFocusCar.addEventListener('click', () => {
+    if (!state.car2Enabled) return;
+    state.focusCar = state.focusCar === 0 ? 1 : 0;
+    updateFocusCarBtn();
+  });
+}
+
 if (btnCar2) {
   btnCar2.addEventListener('click', () => {
     state.car2Enabled = !state.car2Enabled;
@@ -744,6 +776,7 @@ if (btnCar2) {
       slWidth.value = String(restored);
       updateWidthLabel(restored);
     }
+    updateFocusCarBtn();
     loadTrack(state.trackId);
   });
 }
@@ -806,6 +839,10 @@ window.addEventListener('keydown', (e) => {
     else launchRace();
   } else if (e.code === 'KeyR') resetToGarage();
   else if (e.code === 'KeyC') btnCam.click();
+  else if ((e.code === 'Tab' || e.code === 'KeyV') && state.car2Enabled) {
+    e.preventDefault();
+    btnFocusCar.click();
+  }
 });
 window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
 
