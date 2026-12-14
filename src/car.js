@@ -723,18 +723,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const modSpec = MODS[config.mod] || MODS.none;
 
   const isSoap = !!modSpec.soapSlide;
-  // 低摩擦光滑碰撞体：风火轮真刚性车轴（无软悬挂！），四轮直接刚性贴地滚动
+  // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
   const chassisFriction = isSoap ? 0.002 : 0.045;
-  // 刚性贴地高度：轮胎底面位于车体局部 y = -0.19（侧裙 -0.16 离地严格保持 3cm 极致低趴！）
-  const wheelY = -0.19 + wheelSpec.radius;
-  const wheelZ = 0.64 - wheelSpec.width * 0.5; // 外胎壁深度内收在 0.64m 内，绝不超出车身！
-  const wheelAnchors = [
-    new THREE.Vector3( 0.96, wheelY, -wheelZ), // FL
-    new THREE.Vector3( 0.96, wheelY,  wheelZ), // FR
-    new THREE.Vector3(-0.96, wheelY, -wheelZ), // RL
-    new THREE.Vector3(-0.96, wheelY,  wheelZ), // RR
-  ];
-  const rideH = 0.195;
+  // 极致低趴超跑离地间隙（侧裙距离路面仅约 2~3cm！）
+  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.65;
 
   // Initial world pose aligned to starting ramp frame (T, U, R)
   const startPos = startFrame.pos.clone().addScaledVector(startFrame.U, rideH);
@@ -750,18 +742,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     .setAngularDamping(0.35);
 
   const body = world.createRigidBody(bodyDesc);
-
-  // 4 Rigid Metal-Axle Wheel Colliders (ZERO soft suspension, ZERO spring bounce — authentic Hot Wheels!)
-  for (const anc of wheelAnchors) {
-    world.createCollider(
-      RAPIER.ColliderDesc.ball(wheelSpec.radius)
-        .setTranslation(anc.x, anc.y, anc.z)
-        .setMass(0.15)
-        .setFriction(0.0)
-        .setRestitution(0.0),
-      body
-    );
-  }
 
   // Smooth Rounded-Corner Chassis Collider (raised bottom to -0.05 so pitch/roll never scrapes the road trimesh, while overlapping cabinCol +0.10..+0.21!)
   const mainCol = world.createCollider(
@@ -909,8 +889,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   scene.add(rootGroup);
 
-  // --- 4 Perfectly Round 48-Segment Rigid-Axle Wheels (60% size, ZERO suspension travel!) ---
+  // --- 4 Perfectly Round 48-Segment Slammed Wheels (60% size, tucked deep INSIDE body!) ---
   const wheelMeshes = [];
+  const wheelZ = 0.64 - wheelSpec.width * 0.5; // 外胎壁深度内收在 0.64m 内，绝不超出车身！
+  const wheelAnchors = [
+    new THREE.Vector3( 0.96, 0.02, -wheelZ), // FL
+    new THREE.Vector3( 0.96, 0.02,  wheelZ), // FR
+    new THREE.Vector3(-0.96, 0.02, -wheelZ), // RL
+    new THREE.Vector3(-0.96, 0.02,  wheelZ), // RR
+  ];
 
   // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）
   const tireMat = new THREE.MeshStandardMaterial({
@@ -969,10 +956,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   const wheelState = [
-    { grounded: false },
-    { grounded: false },
-    { grounded: false },
-    { grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
+    { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
   ];
   let wheelSpin = 0;
 
@@ -1025,9 +1012,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(interpQuat);
 
     for (let i = 0; i < 4; i++) {
-      // 刚性直轴车轮：完全锁定在车身轮拱位置，无软悬挂上下弹跳，只随车速纯滚动！
+      wheelState[i].smoothDist += (wheelState[i].dist - wheelState[i].smoothDist) * 0.45;
       anchorW.copy(wheelAnchors[i]).applyQuaternion(interpQuat).add(interpPos);
-      wheelMeshes[i].position.copy(anchorW);
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist);
       wheelMeshes[i].quaternion.copy(interpQuat);
       wheelMeshes[i].rotateZ(-wheelSpin);
     }
@@ -1058,6 +1045,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const mass = body.mass();
     const speed = vLin.length();
     const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
+    const maxRay = wheelSpec.restLen + wheelSpec.radius;
 
     // 1. Melting Ice Mass Update
     let iceRemain = 1;
@@ -1086,18 +1074,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (modVisuals.piston) modVisuals.piston.position.x = -2.18;
     }
 
-    // 3. Four-Wheel Rigid-Axle Tire Contact (NO soft suspension! Rapier rigid ball colliders handle 100% of ground support!)
+    // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     let groundedCount = 0;
     const comW = body.worldCom();
     const comVec = new THREE.Vector3(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
     const relW = new THREE.Vector3();
-    const wheelFn = (mass * 22.0) * 0.25; // 平稳均摊的轮荷（无弹簧高频震荡）
 
     for (let i = 0; i < 4; i++) {
       anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
 
       let hasHit = false;
+      let toi = Infinity;
+
       if (trackSpline && trackFrame && trackHalfWidth) {
         const sW = trackSpline.findNearestS(anchorW, trackFrame.s);
         const wFr = trackSpline.sample(sW);
@@ -1106,9 +1095,25 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const latW = relW.dot(wFr.R);
           const hW = relW.dot(wFr.U);
           const cosTilt = upW.dot(wFr.U);
-          if (Math.abs(latW) <= trackHalfWidth + 0.18 && cosTilt >= 0.35 && hW > -0.05 && hW <= wheelSpec.radius + 0.06) {
+          if (Math.abs(latW) <= trackHalfWidth + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
+            const dRay = hW / cosTilt;
+            if (dRay > 0.005 && dRay <= maxRay) {
+              hasHit = true;
+              toi = dRay;
+              hitN.copy(wFr.U);
+            }
+          }
+        }
+      } else {
+        const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
+        const hit = world.castRayAndGetNormal(ray, maxRay, false, excludeDynFlag);
+        const rawToi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
+        const isTrack = hit && (!trackColliderHandle || !hit.collider || hit.collider.handle === trackColliderHandle);
+        if (isTrack && rawToi > 0.02 && rawToi <= maxRay) {
+          hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
+          if (hitN.dot(upW) >= 0.35) {
             hasHit = true;
-            hitN.copy(wFr.U);
+            toi = rawToi;
           }
         }
       }
@@ -1116,10 +1121,24 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (hasHit) {
         groundedCount++;
         wheelState[i].grounded = true;
+        wheelState[i].dist = Math.max(0.01, toi - wheelSpec.radius);
 
-        contactW.copy(anchorW).addScaledVector(hitN, -wheelSpec.radius);
+        const compression = maxRay - toi;
+
+        // Exact 3D contact point & point velocity (v_lin + omega × r)
+        contactW.copy(anchorW).addScaledVector(upW, -toi);
         rVec.copy(contactW).sub(comVec);
         ptVel.copy(vAng).cross(rVec).add(vLin);
+
+        const vn = ptVel.dot(hitN);
+        const Fn = Math.min(280, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+
+        // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
+        body.addForceAtPoint(
+          { x: hitN.x * Fn, y: hitN.y * Fn, z: hitN.z * Fn },
+          { x: anchorW.x, y: anchorW.y, z: anchorW.z },
+          true
+        );
 
         // Project car forward & right onto road tangent plane
         fwdProj.copy(fwdW).addScaledVector(hitN, -fwdW.dot(hitN));
@@ -1130,12 +1149,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
 
-        // 玩具硬胎真实滑动物理：低阻前向滚动 + 低滑动阻力侧滑，绝无软悬挂弹跳！
+        // 玩具硬胎真实滑动物理：车轮既能沿前向低阻滚动，也能相对地面以极低滑动阻力侧滑/甩尾，不再死抓地刹停！
         const gripMult = config.mod === 'magnet' ? 1.8 : 1.0;
         const slideMu = isSoap ? 0.015 : wheelSpec.latGrip * gripMult;
-        const maxLatF = wheelFn * slideMu;
+        const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 3.2 * slideMu, -maxLatF, maxLatF);
-        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * wheelFn : 0;
+        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
           .addScaledVector(rightProj, fLat)
@@ -1152,6 +1171,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         );
       } else {
         wheelState[i].grounded = false;
+        wheelState[i].dist = wheelSpec.restLen;
       }
     }
 
@@ -1167,29 +1187,47 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
       if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35) {
-        // 检测车身四个外角（左前轮、右前轮、左后轮、右后轮）相对风火轮左右护栏的真实穿透
+        // 按真实车身最宽外轮廓（车头/前翼子板/最宽后轮眉 ±0.80m/车尾）进行护栏接触检测，彻底杜绝侧面穿模！
         const cornerOffsets = [
-          { x:  1.15, z: -0.74 }, // 前左
-          { x:  1.15, z:  0.74 }, // 前右
-          { x: -1.15, z: -0.74 }, // 后左
-          { x: -1.15, z:  0.74 }, // 后右
+          { x:  1.50, z: -0.60 }, // 车头左
+          { x:  1.50, z:  0.60 }, // 车头右
+          { x:  0.80, z: -0.78 }, // 前翼子板左
+          { x:  0.80, z:  0.78 }, // 前翼子板右
+          { x: -0.82, z: -0.80 }, // 最宽后轮眉左
+          { x: -0.82, z:  0.80 }, // 最宽后轮眉右
+          { x: -1.56, z: -0.68 }, // 车尾左
+          { x: -1.56, z:  0.68 }, // 车尾右
         ];
+
+        // 提前 4cm 启用柔性气垫缓冲，让高速过弯离心力刚好压在护栏内壁表面，不再陷进橙色护栏里面！
+        const wallTouch = Math.max(0.10, trackHalfWidth - 0.04);
+        let maxVisPen = 0;
+        let maxVisSign = 0;
 
         for (const c of cornerOffsets) {
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
           const latC = cWorld.clone().sub(trackFrame.pos).dot(trackFrame.R);
-          if (Math.abs(latC) > trackHalfWidth) {
+          const absLat = Math.abs(latC);
+          if (absLat > wallTouch) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
-            const pen = Math.abs(latC) - trackHalfWidth;
+            const pen = absLat - wallTouch;
+
+            // 记录是否真正触及/超出视觉护栏内壁 (trackHalfWidth)
+            if (absLat > trackHalfWidth) {
+              const visPen = absLat - trackHalfWidth;
+              if (visPen > maxVisPen) {
+                maxVisPen = visPen;
+                maxVisSign = wallSign;
+              }
+            }
 
             // 计算该角点的真实速度 (v_lin + omega × r)
             rVec.copy(cWorld).sub(comVec);
             ptVel.copy(vAng).cross(rVec).add(vLin);
             const vOut = ptVel.dot(trackFrame.R) * wallSign;
 
-            // 撤回 v0.32 滤波滞后，恢复 v0.31 原版清脆护栏力，并把施力点高度对齐质心高度避免侧倾压底磕地
-            const wallF = Math.min(520, Math.max(0, pen * 340 + pen * pen * 1800 + vOut * 30));
+            const wallF = Math.min(560, Math.max(0, pen * 420 + pen * pen * 2400 + vOut * 34));
             const vTan = ptVel.dot(trackFrame.T);
             const wallDragF = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * (isSoap ? 0.0005 : wheelSpec.rollDrag) * wallF : 0;
 
@@ -1209,15 +1247,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
 
-        // 仅在极端高速穿墙危机时触发的柔和安全兜底
-        const latCenter = relCenter.dot(trackFrame.R);
-        const emergencyLat = Math.max(0.18, trackHalfWidth - 0.42);
-        if (Math.abs(latCenter) > emergencyLat) {
-          const wallSign = Math.sign(latCenter);
-          rubbingWall = wallSign;
-          const excess = Math.abs(latCenter) - emergencyLat;
-          pThree.addScaledVector(trackFrame.R, -wallSign * excess * 0.5);
+        // 零穿模硬防线：任何外轮廓点都不允许穿入橙色视觉护栏内壁！
+        if (maxVisPen > 0) {
+          pThree.addScaledVector(trackFrame.R, -maxVisSign * maxVisPen);
           body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+          const vOutC = vLin.dot(trackFrame.R) * maxVisSign;
+          if (vOutC > 0) {
+            vLin.addScaledVector(trackFrame.R, -maxVisSign * vOutC);
+            body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
+          }
         }
       }
     }

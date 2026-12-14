@@ -2,8 +2,11 @@ export const WHEELS = {
   standard: {
     id: 'standard',
     name: '超跑低趴胎',
-    radius: 0.16,      // 刚性直轴无悬挂，缩小至 60% 极致低趴
+    radius: 0.16,      // 缩小至原尺寸 60%，极致低趴贴地
     width: 0.12,
+    restLen: 0.08,     // 超短行程硬核低趴悬架
+    stiffness: 1050,
+    damping: 52,
     latGrip: 0.24,
     rollDrag: 0.0045,
     airMult: 1.0,
@@ -14,6 +17,9 @@ export const WHEELS = {
     name: '陶瓷刀锋轮',
     radius: 0.15,
     width: 0.09,
+    restLen: 0.07,
+    stiffness: 1200,
+    damping: 46,
     latGrip: 0.10,
     rollDrag: 0.0010,
     airMult: 0.85,
@@ -24,6 +30,9 @@ export const WHEELS = {
     name: '稳控宽胎',
     radius: 0.20,
     width: 0.15,
+    restLen: 0.10,
+    stiffness: 820,
+    damping: 50,
     latGrip: 0.48,
     rollDrag: 0.0085,
     airMult: 1.18,
