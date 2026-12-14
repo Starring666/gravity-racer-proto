@@ -20,13 +20,217 @@ function buildFacetedGeometry(faces) {
 }
 
 /**
- * Builds a sleek Lamborghini-style supercar with TRUE FLUSH CURVED C-BEVELS (ExtrudeGeometry bevelSegments=5)
- * — real shaved rounded chamfers along every body edge, zero protruding pipes!
+ * True Polyhedral Edge-Beveler (真倒角算法):
+ * Keeps the EXACT original faceted supercar geometry, and shaves ONLY the face-to-face edges
+ * into a fine, flush, 2-segment curved C-bevel with smoothly interpolated normals!
+ */
+function buildBeveledPolyhedron(faces, bevelWidth = 0.024) {
+  const pos = [];
+  const norm = [];
+
+  const pushTri = (p0, p1, p2, n0, n1, n2) => {
+    pos.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+    norm.push(n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z);
+  };
+
+  const pushOrientedQuad = (p0, p1, p2, p3, n0, n1, n2, n3, refN) => {
+    const e1 = new THREE.Vector3().subVectors(p1, p0);
+    const e2 = new THREE.Vector3().subVectors(p2, p0);
+    const faceN = new THREE.Vector3().crossVectors(e1, e2);
+    if (faceN.dot(refN) >= 0) {
+      pushTri(p0, p1, p2, n0, n1, n2);
+      pushTri(p0, p2, p3, n0, n2, n3);
+    } else {
+      pushTri(p0, p2, p1, n0, n2, n1);
+      pushTri(p0, p3, p2, n0, n3, n2);
+    }
+  };
+
+  const vKey = (arr) => `${Math.round(arr[0] * 1000)},${Math.round(arr[1] * 1000)},${Math.round(arr[2] * 1000)}`;
+
+  // 1. Inset every face slightly inward along its own plane
+  const faceData = [];
+  const edgeMap = new Map(); // "keyA|keyB" -> { fIdx, aIn, bIn, n }
+  const vertexCorners = new Map(); // vKey -> [{ pt, n }]
+
+  for (let fi = 0; fi < faces.length; fi++) {
+    const f = faces[fi];
+    const pts = f.map((a) => new THREE.Vector3(a[0], a[1], a[2]));
+    const e1 = new THREE.Vector3().subVectors(pts[1], pts[0]);
+    const e2 = new THREE.Vector3().subVectors(pts[2], pts[0]);
+    const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
+
+    const center = new THREE.Vector3();
+    for (const p of pts) center.add(p);
+    center.divideScalar(pts.length);
+
+    const insetPts = pts.map((p) => {
+      const toC = new THREE.Vector3().subVectors(center, p);
+      const d = toC.length();
+      const shift = Math.min(bevelWidth, d * 0.22);
+      return p.clone().addScaledVector(toC.normalize(), shift);
+    });
+
+    // Emit inset flat face (keeps 100% original crisp supercar planes!)
+    for (let i = 1; i < insetPts.length - 1; i++) {
+      pushTri(insetPts[0], insetPts[i], insetPts[i + 1], n, n, n);
+    }
+
+    // Record corners & edges for bevel bridging
+    for (let i = 0; i < f.length; i++) {
+      const k = vKey(f[i]);
+      if (!vertexCorners.has(k)) vertexCorners.set(k, []);
+      vertexCorners.get(k).push({ pt: insetPts[i], n });
+
+      const next = (i + 1) % f.length;
+      const kA = k;
+      const kB = vKey(f[next]);
+      const pairKey = kA < kB ? `${kA}|${kB}` : `${kB}|${kA}`;
+      if (!edgeMap.has(pairKey)) edgeMap.set(pairKey, []);
+      edgeMap.get(pairKey).push({
+        kA,
+        kB,
+        pA: insetPts[i],
+        pB: insetPts[next],
+        n,
+      });
+    }
+
+    faceData.push({ n, insetPts });
+  }
+
+  // 2. Build fine curved C-bevel strips between every pair of adjacent faces
+  for (const list of edgeMap.values()) {
+    if (list.length !== 2) continue;
+    const e0 = list[0];
+    const e1 = list[1];
+    // Align endpoints so A0 matches A1 and B0 matches B1
+    const a0 = e0.pA, b0 = e0.pB;
+    const sameDir = e0.kA === e1.kA;
+    const a1 = sameDir ? e1.pA : e1.pB;
+    const b1 = sameDir ? e1.pB : e1.pA;
+
+    const n0 = e0.n;
+    const n1 = e1.n;
+    const nMid = new THREE.Vector3().addVectors(n0, n1);
+    if (nMid.lengthSq() < 1e-4) continue;
+    nMid.normalize();
+
+    // Subtle outward arc bow so the C-bevel is a true curved fillet (not flat chamfer)
+    const gapA = a0.distanceTo(a1);
+    const gapB = b0.distanceTo(b1);
+    const aMid = new THREE.Vector3().addVectors(a0, a1).multiplyScalar(0.5).addScaledVector(nMid, gapA * 0.18);
+    const bMid = new THREE.Vector3().addVectors(b0, b1).multiplyScalar(0.5).addScaledVector(nMid, gapB * 0.18);
+
+    pushOrientedQuad(a0, b0, bMid, aMid, n0, n0, nMid, nMid, nMid);
+    pushOrientedQuad(aMid, bMid, b1, a1, nMid, nMid, n1, n1, nMid);
+  }
+
+  // 3. Seal 3+ face vertices cleanly with smooth-normal corner caps
+  for (const corners of vertexCorners.values()) {
+    if (corners.length < 3) continue;
+    const avgN = new THREE.Vector3();
+    const avgP = new THREE.Vector3();
+    for (const c of corners) {
+      avgN.add(c.n);
+      avgP.add(c.pt);
+    }
+    if (avgN.lengthSq() < 1e-4) continue;
+    avgN.normalize();
+    avgP.divideScalar(corners.length);
+
+    // Sort corners cyclically around avgN
+    const ref = Math.abs(avgN.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const tanX = new THREE.Vector3().crossVectors(ref, avgN).normalize();
+    const tanY = new THREE.Vector3().crossVectors(avgN, tanX).normalize();
+
+    const sorted = corners
+      .map((c) => {
+        const d = new THREE.Vector3().subVectors(c.pt, avgP);
+        return { ...c, ang: Math.atan2(d.dot(tanY), d.dot(tanX)) };
+      })
+      .sort((a, b) => a.ang - b.ang);
+
+    for (let i = 1; i < sorted.length - 1; i++) {
+      pushTri(sorted[0].pt, sorted[i].pt, sorted[i + 1].pt, sorted[0].n, sorted[i].n, sorted[i + 1].n);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  return geo;
+}
+
+/**
+ * Builds the EXACT original faceted Lamborghini-style supercar,
+ * with delicate flush curved C-bevels shaved cleanly along every face-to-face edge!
  */
 export function createSupercarVisual(isGhost = false) {
   const group = new THREE.Group();
 
-  // True Automotive Mirror-Gloss Clearcoat Paint (high-contrast liquid mirror reflection!)
+  const V = {
+    noseTip:  [ 1.78, -0.08,  0.00],
+    noseL:    [ 1.48, -0.06, -0.58],
+    noseR:    [ 1.48, -0.06,  0.58],
+    hoodMid:  [ 0.85,  0.22,  0.00],
+    fendFL:   [ 0.78,  0.24, -0.74],
+    fendFR:   [ 0.78,  0.24,  0.74],
+    skirtFL:  [ 0.82, -0.16, -0.72],
+    skirtFR:  [ 0.82, -0.16,  0.72],
+    windTopL: [ 0.08,  0.64, -0.44],
+    windTopR: [ 0.08,  0.64,  0.44],
+    roofMid:  [-0.22,  0.68,  0.00],
+    roofRL:   [-0.62,  0.58, -0.42],
+    roofRR:   [-0.62,  0.58,  0.42],
+    hipL:     [-0.78,  0.34, -0.78],
+    hipR:     [-0.78,  0.34,  0.78],
+    skirtRL:  [-0.92, -0.16, -0.74],
+    skirtRR:  [-0.92, -0.16,  0.74],
+    tailTopL: [-1.58,  0.36, -0.66],
+    tailTopR: [-1.58,  0.36,  0.66],
+    tailMid:  [-1.66,  0.32,  0.00],
+    tailBotL: [-1.54, -0.12, -0.62],
+    tailBotR: [-1.54, -0.12,  0.62],
+    diffMid:  [-1.60, -0.15,  0.00],
+  };
+
+  const paintFaces = [
+    [V.noseTip, V.noseL, V.hoodMid],
+    [V.noseTip, V.hoodMid, V.noseR],
+    [V.noseL, V.fendFL, V.hoodMid],
+    [V.noseR, V.hoodMid, V.fendFR],
+    [V.noseL, V.skirtFL, V.fendFL],
+    [V.noseR, V.fendFR, V.skirtFR],
+    [V.windTopL, V.roofRL, V.roofMid],
+    [V.windTopR, V.roofMid, V.roofRR],
+    [V.windTopL, V.roofMid, V.windTopR],
+    [V.fendFL, V.skirtFL, V.skirtRL, V.hipL],
+    [V.fendFR, V.hipR, V.skirtRR, V.skirtFR],
+    [V.hipL, V.tailTopL, V.roofRL],
+    [V.hipR, V.roofRR, V.tailTopR],
+    [V.hipL, V.skirtRL, V.tailBotL, V.tailTopL],
+    [V.hipR, V.tailTopR, V.tailBotR, V.skirtRR],
+  ];
+
+  const glassFaces = [
+    [V.hoodMid, V.fendFL, V.windTopL],
+    [V.hoodMid, V.windTopR, V.fendFR],
+    [V.hoodMid, V.windTopL, V.windTopR],
+    [V.fendFL, V.hipL, V.windTopL],
+    [V.windTopL, V.hipL, V.roofRL],
+    [V.fendFR, V.windTopR, V.hipR],
+    [V.windTopR, V.roofRR, V.hipR],
+  ];
+
+  const carbonFaces = [
+    [V.roofRL, V.tailTopL, V.tailMid, V.roofMid],
+    [V.roofRR, V.roofMid, V.tailMid, V.tailTopR],
+    [V.tailTopL, V.tailBotL, V.diffMid, V.tailMid],
+    [V.tailTopR, V.tailMid, V.diffMid, V.tailBotR],
+    [V.skirtFL, V.skirtFR, V.skirtRR, V.skirtRL],
+  ];
+
   const paintMat = isGhost
     ? new THREE.MeshStandardMaterial({
         color: 0x3b82f6,
@@ -36,7 +240,7 @@ export function createSupercarVisual(isGhost = false) {
         depthWrite: false,
       })
     : new THREE.MeshPhysicalMaterial({
-        color: 0xc80e0c,           // 深邃高饱和超跑红底漆
+        color: 0xc80e0c,
         roughness: 0.07,
         metalness: 0.32,
         clearcoat: 1.0,
@@ -44,6 +248,7 @@ export function createSupercarVisual(isGhost = false) {
         ior: 1.8,
         reflectivity: 1.0,
         envMapIntensity: 2.6,
+        side: THREE.DoubleSide,
       });
 
   const glassMat = isGhost
@@ -55,6 +260,7 @@ export function createSupercarVisual(isGhost = false) {
         clearcoat: 1.0,
         clearcoatRoughness: 0.005,
         envMapIntensity: 3.0,
+        side: THREE.DoubleSide,
       });
 
   const carbonMat = isGhost
@@ -66,98 +272,26 @@ export function createSupercarVisual(isGhost = false) {
         clearcoat: 0.9,
         clearcoatRoughness: 0.03,
         envMapIntensity: 1.8,
+        side: THREE.DoubleSide,
       });
 
-  // 1. Main Wedge Supercar Lower Shell — ExtrudeGeometry with 5-segment flush curved C-bevel!
-  const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(1.72, -0.06);  // Sharp pointed supercar nose splitter
-  bodyShape.lineTo(1.42,  0.08);  // Front nose bevel
-  bodyShape.lineTo(0.76,  0.25);  // Rising wedge hood
-  bodyShape.lineTo(-0.76, 0.35);  // Shoulder beltline
-  bodyShape.lineTo(-1.58, 0.36);  // Aggressive rear deck
-  bodyShape.lineTo(-1.54, -0.08); // Rear diffuser lip
-  bodyShape.lineTo(1.48,  -0.14); // Flat underbody
-  bodyShape.closePath();
+  // 精细小 C 面倒角（0.022m 细倒角，完全保留原版棱角超跑造型！）
+  const paintGeo = isGhost ? buildFacetedGeometry(paintFaces) : buildBeveledPolyhedron(paintFaces, 0.022);
+  const glassGeo = isGhost ? buildFacetedGeometry(glassFaces) : buildBeveledPolyhedron(glassFaces, 0.016);
+  const carbonGeo = isGhost ? buildFacetedGeometry(carbonFaces) : buildBeveledPolyhedron(carbonFaces, 0.018);
 
-  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 1.18,
-    bevelEnabled: true,
-    bevelThickness: 0.13, // 真正的削角弧面 C 面厚度
-    bevelSize: 0.075,     // 真正把尖锐转折削成圆弧倒角
-    bevelSegments: 5,     // 5 段顺滑圆弧 C 面，自然捕获精致车模高光带
-    curveSegments: 12,
-  });
-  bodyGeo.translate(0, 0, -0.59);
-  bodyGeo.computeVertexNormals();
-  const bodyMesh = new THREE.Mesh(bodyGeo, paintMat);
-
-  // 2. Sculpted Cockpit Canopy (Glasshouse) — flush 5-segment curved C-bevel!
-  const cabinShape = new THREE.Shape();
-  cabinShape.moveTo(0.82,  0.22); // Windshield base
-  cabinShape.lineTo(0.08,  0.65); // Sleek raked windshield peak
-  cabinShape.lineTo(-0.56, 0.62); // Roofline
-  cabinShape.lineTo(-1.26, 0.34); // Fastback rear glass
-  cabinShape.lineTo(-0.80, 0.24);
-  cabinShape.closePath();
-
-  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, {
-    depth: 0.72,
-    bevelEnabled: true,
-    bevelThickness: 0.16,
-    bevelSize: 0.06,
-    bevelSegments: 5,
-    curveSegments: 12,
-  });
-  cabinGeo.translate(0, 0, -0.36);
-  cabinGeo.computeVertexNormals();
-  const cabinMesh = new THREE.Mesh(cabinGeo, glassMat);
-
-  // 3. Sleek Roof Paint Cap (integrates roof panel into glasshouse)
-  const roofShape = new THREE.Shape();
-  roofShape.moveTo(0.14,  0.60);
-  roofShape.lineTo(0.04,  0.67);
-  roofShape.lineTo(-0.56, 0.64);
-  roofShape.lineTo(-0.68, 0.54);
-  roofShape.closePath();
-
-  const roofGeo = new THREE.ExtrudeGeometry(roofShape, {
-    depth: 0.64,
-    bevelEnabled: true,
-    bevelThickness: 0.08,
-    bevelSize: 0.035,
-    bevelSegments: 4,
-  });
-  roofGeo.translate(0, 0, -0.32);
-  roofGeo.computeVertexNormals();
-  const roofMesh = new THREE.Mesh(roofGeo, paintMat);
-
-  // 4. Carbon Rear Diffuser & Lower Side Skirts (also with subtle flush C-bevel)
-  const diffShape = new THREE.Shape();
-  diffShape.moveTo(-1.10, -0.15);
-  diffShape.lineTo(-1.60, -0.10);
-  diffShape.lineTo(-1.62,  0.28);
-  diffShape.lineTo(-1.28,  0.28);
-  diffShape.closePath();
-
-  const diffGeo = new THREE.ExtrudeGeometry(diffShape, {
-    depth: 1.12,
-    bevelEnabled: true,
-    bevelThickness: 0.05,
-    bevelSize: 0.03,
-    bevelSegments: 3,
-  });
-  diffGeo.translate(0, 0, -0.56);
-  diffGeo.computeVertexNormals();
-  const diffMesh = new THREE.Mesh(diffGeo, carbonMat);
+  const paintMesh = new THREE.Mesh(paintGeo, paintMat);
+  const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+  const carbonMesh = new THREE.Mesh(carbonGeo, carbonMat);
 
   if (!isGhost) {
-    bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
-    cabinMesh.castShadow = true;
-    roofMesh.castShadow = true;
-    diffMesh.castShadow = true;
+    paintMesh.castShadow = true;
+    paintMesh.receiveShadow = true;
+    glassMesh.castShadow = true;
+    carbonMesh.castShadow = true;
   }
 
-  group.add(bodyMesh, cabinMesh, roofMesh, diffMesh);
+  group.add(paintMesh, glassMesh, carbonMesh);
 
   // Glowing Y-Blade LED Taillights
   if (!isGhost) {
@@ -167,11 +301,11 @@ export function createSupercarVisual(isGhost = false) {
       emissiveIntensity: 2.4,
       roughness: 0.2,
     });
-    const ledGeo = new THREE.BoxGeometry(0.05, 0.07, 0.42);
+    const ledGeo = new THREE.BoxGeometry(0.06, 0.08, 0.42);
     const ledL = new THREE.Mesh(ledGeo, ledMat);
-    ledL.position.set(-1.65, 0.21, -0.38);
+    ledL.position.set(-1.60, 0.21, -0.39);
     const ledR = new THREE.Mesh(ledGeo, ledMat);
-    ledR.position.set(-1.65, 0.21, 0.38);
+    ledR.position.set(-1.60, 0.21, 0.39);
     group.add(ledL, ledR);
   }
 
