@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=49';
-import { buildRapierCar } from './car.js?v=49';
-import { GhostSystem } from './ghost.js?v=49';
-import { drawAttitudeHUD } from './hud.js?v=49';
-import { LATEST_BUILD } from './changelog.js?v=49';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=50';
+import { buildRapierCar } from './car.js?v=50';
+import { GhostSystem } from './ghost.js?v=50';
+import { drawAttitudeHUD } from './hud.js?v=50';
+import { LATEST_BUILD } from './changelog.js?v=50';
 
 // --- App State ---
 const state = {
@@ -917,6 +917,11 @@ if (noticeModal) {
 async function boot() {
   await RAPIER.init();
   world = new RAPIER.World({ x: 0, y: -42.0, z: 0 }); // 匹配风火轮微缩比例的高重力加速度，放手即弹射起飞！
+  // 提高 Rapier 约束求解器迭代次数（默认仅 4 次），让双车贴身挤兑与弯道约束平滑收敛、彻底消除多体抽搐！
+  if (world.integrationParameters) {
+    world.integrationParameters.numSolverIterations = 12;
+    world.integrationParameters.numAdditionalFrictionIterations = 4;
+  }
   loadingOverlay.classList.add('hidden');
   loadTrack('hotwheels');
   requestAnimationFrame(animate);

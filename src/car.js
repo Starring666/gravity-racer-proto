@@ -777,8 +777,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const lateralOffset = options.lateralOffset || 0;
 
   const isSoap = !!modSpec.soapSlide;
-  // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
-  const chassisFriction = isSoap ? 0.002 : 0.045;
+  // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
+  // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
+  const chassisFriction = isSoap ? 0.001 : 0.008;
   // 极致低趴超跑离地间隙（侧裙距离路面仅约 2~3cm！）
   const rideH = wheelSpec.radius + wheelSpec.restLen * 0.65;
 
@@ -799,14 +800,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Full-Hull Rounded-Corner Chassis Collider (exact 1.52m width × 3.12m length for crisp car-to-car collisions,
-  // raised bottom to -0.03 so pitch/roll never scrapes the road deck while deeply overlapping cabinCol +0.10..+0.29!)
+  // Smooth Capsule-Like Full-Hull Chassis Collider (16cm big rounded corners, exact 1.52m × 3.12m outer hull,
+  // restitution=0 + low friction so side-by-side car rubbing glides cleanly without snagging or shaking!)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.48, 0.08, 0.68, 0.08)
-      .setTranslation(0.02, 0.13, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.40, 0.04, 0.60, 0.16)
+      .setTranslation(0.02, 0.16, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
-      .setRestitution(0.18),
+      .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+      .setRestitution(0.0)
+      .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
     body
   );
 
@@ -816,31 +819,32 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       .setTranslation(-0.18, 0.34, 0)
       .setMass(0.8)
       .setFriction(chassisFriction)
-      .setRestitution(0.0),
+      .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+      .setRestitution(0.0)
+      .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
     body
   );
 
-  // Movable 3D Weight Block Collider (shifts TRUE 3D Center-of-Mass & Inertia Tensor in X, Y, Z!)
+  // Movable 3D Weight Block Collider (pure mass/CoM contributor, collision groups = 0 so it never conflicts with car-to-car contacts!)
   let weightCol = null;
   if (config.weightMass > 0.05) {
     weightCol = world.createCollider(
       RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
         .setTranslation(config.comX, config.comY, config.comZ)
         .setMass(config.weightMass)
-        .setFriction(chassisFriction)
-        .setRestitution(0.05),
+        .setCollisionGroups(0),
       body
     );
   }
 
-  // Extra Mod Mass Collider (especially Melting Ice!)
+  // Extra Mod Mass Collider (pure mass contributor for Melting Ice, collision groups = 0!)
   let iceCol = null;
   if (modSpec.extraMass > 0.05) {
     iceCol = world.createCollider(
       RAPIER.ColliderDesc.cuboid(0.22, 0.18, 0.22)
         .setTranslation(-0.35, 0.52, 0)
         .setMass(modSpec.extraMass)
-        .setFriction(chassisFriction),
+        .setCollisionGroups(0),
       body
     );
   }
