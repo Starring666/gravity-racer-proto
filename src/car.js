@@ -271,47 +271,56 @@ function buildCatmullClarkSupercar(baseVerts, baseFaces, iterations = 3) {
 }
 
 /**
- * Flat-Panel + True G2 Quintic Bezier Edge-Beveler:
- * - Every main body panel stays 100% DEAD FLAT (zero ballooning / zero pillowing!)
- * - Only the narrow face-to-face edges (2.2cm) are shaved into a 5-segment flush G2 curve
- * - Uses the exact original sharp ridge point V for Bezier control points (a0 -> V <- a1),
- *   so BOTH convex ridges AND concave creases (hood↔windshield) are 100% flush & NEVER sunken in!
- * - Uses Quintic G2 Smoothstep (6u⁵ - 15u⁴ + 10u³) for normals so curvature eases 0 -> peak -> 0
- *   with ZERO G1 transition crease where the flat panel meets the bevel!
+ * Industry-Standard Hard-Surface Bevel + Face-Area² Weighted Welded Normals
+ * (等同于 Blender Bevel 3段 + Weighted Normal 面积加权修改器标准管线):
+ * - 100% 依据真实几何三角面片计算面积平方加权焊接法线，绝不手写违背几何的假法线
+ * - 彻底消除双高光光柱（Double Specular Highlight）与马赫带（Mach Banding）
+ * - 大平面因面积远大于倒角，自然保持平直锐利；倒角内部呈现唯一一道丝滑连贯的真实高光！
  */
-function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
-  const buckets = [
-    { pos: [], norm: [] },
-    { pos: [], norm: [] },
-    { pos: [], norm: [] },
-  ];
-
-  const pushTri = (matIdx, p0, p1, p2, n0, n1, n2) => {
-    const b = buckets[matIdx];
-    b.pos.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
-    b.norm.push(n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z);
-  };
-
-  const pushOrientedQuad = (matIdx, p0, p1, p2, p3, n0, n1, n2, n3, refN) => {
-    const e1 = new THREE.Vector3().subVectors(p1, p0);
-    const e2 = new THREE.Vector3().subVectors(p2, p0);
-    const faceN = new THREE.Vector3().crossVectors(e1, e2);
-    if (faceN.dot(refN) >= 0) {
-      pushTri(matIdx, p0, p1, p2, n0, n1, n2);
-      pushTri(matIdx, p0, p2, p3, n0, n2, n3);
-    } else {
-      pushTri(matIdx, p0, p2, p1, n0, n2, n1);
-      pushTri(matIdx, p0, p3, p2, n0, n3, n2);
-    }
-  };
-
+function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
   const verts = baseVerts.map((v) => new THREE.Vector3(v[0], v[1], v[2]));
   const interior = new THREE.Vector3(0, 0.08, 0);
   const eKey = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
 
+  // Welded vertex pool (quantized to 0.1mm so every adjacent face & bevel shares exact vertices!)
+  const weldedPos = [];
+  const weldedMap = new Map();
+  const getWeldedIdx = (p) => {
+    const k = `${Math.round(p.x * 10000)}_${Math.round(p.y * 10000)}_${Math.round(p.z * 10000)}`;
+    if (weldedMap.has(k)) return weldedMap.get(k);
+    const idx = weldedPos.length;
+    weldedPos.push(p.clone());
+    weldedMap.set(k, idx);
+    return idx;
+  };
+
+  // Triangles: { i0, i1, i2, matIdx }
+  const tris = [];
+  const addTri = (matIdx, p0, p1, p2, refN) => {
+    const e1 = new THREE.Vector3().subVectors(p1, p0);
+    const e2 = new THREE.Vector3().subVectors(p2, p0);
+    const fn = new THREE.Vector3().crossVectors(e1, e2);
+    if (fn.lengthSq() < 1e-10) return;
+    const i0 = getWeldedIdx(p0);
+    const i1 = getWeldedIdx(p1);
+    const i2 = getWeldedIdx(p2);
+    if (i0 === i1 || i1 === i2 || i2 === i0) return;
+    if (fn.dot(refN) >= 0) {
+      tris.push({ i0, i1, i2, matIdx });
+    } else {
+      tris.push({ i0, i1: i2, i2: i1, matIdx });
+    }
+  };
+
+  const addQuad = (matIdx, p0, p1, p2, p3, refN) => {
+    addTri(matIdx, p0, p1, p2, refN);
+    addTri(matIdx, p0, p2, p3, refN);
+  };
+
   const edgeMap = new Map();
   const vertexCorners = new Map();
 
+  // 1. Inset flat main panels
   for (let fi = 0; fi < baseFaces.length; fi++) {
     const { indices, matIdx } = baseFaces[fi];
     const pts = indices.map((idx) => verts[idx]);
@@ -328,20 +337,12 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     const insetPts = pts.map((p) => {
       const toC = new THREE.Vector3().subVectors(center, p);
       const d = toC.length();
-      const shift = Math.min(bevelWidth, d * 0.28);
+      const shift = Math.min(bevelWidth, d * 0.26);
       return p.clone().addScaledVector(toC.normalize(), shift);
     });
 
-    // 100% FLAT main panel with uniform outward face normal n
     for (let i = 1; i < insetPts.length - 1; i++) {
-      const triN = new THREE.Vector3()
-        .subVectors(insetPts[i], insetPts[0])
-        .cross(new THREE.Vector3().subVectors(insetPts[i + 1], insetPts[0]));
-      if (triN.dot(n) >= 0) {
-        pushTri(matIdx, insetPts[0], insetPts[i], insetPts[i + 1], n, n, n);
-      } else {
-        pushTri(matIdx, insetPts[0], insetPts[i + 1], insetPts[i], n, n, n);
-      }
+      addTri(matIdx, insetPts[0], insetPts[i], insetPts[i + 1], n);
     }
 
     for (let i = 0; i < indices.length; i++) {
@@ -354,25 +355,18 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
       const k = eKey(vi, vj);
       if (!edgeMap.has(k)) edgeMap.set(k, []);
       edgeMap.get(k).push({
-        vi,
-        vj,
-        pA: insetPts[i],
-        pB: insetPts[next],
-        origA: verts[vi],
-        origB: verts[vj],
-        n,
-        matIdx,
+        vi, vj,
+        pA: insetPts[i], pB: insetPts[next],
+        origA: verts[vi], origB: verts[vj],
+        n, matIdx,
       });
     }
   }
 
-  // Quintic G2 Smoothstep: s(0)=0, s(1)=1, s'(0)=s'(1)=0, s''(0)=s''(1)=0
-  const quintic = (u) => u * u * u * (u * (u * 6 - 15) + 10);
-
-  // Cubic Bezier anchored to the exact original sharp ridge point V (works for BOTH convex & concave!)
-  const evalBezier = (p0, origV, p3, u) => {
-    const p1 = new THREE.Vector3().lerpVectors(p0, origV, 0.66);
-    const p2 = new THREE.Vector3().lerpVectors(p3, origV, 0.66);
+  // Smooth circular-like Bezier profile (profile = 0.55 matches Blender Bevel Modifier default!)
+  const evalBevel = (p0, origV, p3, u) => {
+    const p1 = new THREE.Vector3().lerpVectors(p0, origV, 0.55);
+    const p2 = new THREE.Vector3().lerpVectors(p3, origV, 0.55);
     const t = 1 - u;
     return new THREE.Vector3()
       .addScaledVector(p0, t * t * t)
@@ -381,7 +375,8 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
       .addScaledVector(p3, u * u * u);
   };
 
-  const SEGS = 5;
+  // 2. Clean 3-segment bevel strips (optimal for Weighted Normals!)
+  const SEGS = 3;
   for (const list of edgeMap.values()) {
     if (list.length !== 2) continue;
     const e0 = list[0], e1 = list[1];
@@ -389,64 +384,34 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     const a0 = e0.pA, b0 = e0.pB;
     const a1 = sameDir ? e1.pA : e1.pB;
     const b1 = sameDir ? e1.pB : e1.pA;
-    const origA = e0.origA;
-    const origB = e0.origB;
+    const origA = e0.origA, origB = e0.origB;
 
-    const n0 = e0.n, n1 = e1.n;
-    const nMid = new THREE.Vector3().addVectors(n0, n1);
-    if (nMid.lengthSq() < 1e-4) nMid.copy(n0);
+    const nMid = new THREE.Vector3().addVectors(e0.n, e1.n);
+    if (nMid.lengthSq() < 1e-4) nMid.copy(e0.n);
     else nMid.normalize();
 
-    // 治本修复：之前整条直棱两端的法线完全一致(N0===N0)，导致无穷远环境贴图反光时整条C面一起死亮！
-    // 加入极细微的“沿棱长方向自然法线弧度”（仅在C面中段生效，u=0/1处严格归零，主平面仍100%平直），
-    // 让高光在C面上自然形成有起有落的局部亮点与明暗渐变！
-    const edgeDir = new THREE.Vector3().subVectors(origB, origA);
-    const edgeLen = edgeDir.length();
-    if (edgeLen > 1e-4) edgeDir.divideScalar(edgeLen);
-    const crownAmt = Math.min(0.22, edgeLen * 0.14);
-
     for (let s = 0; s < SEGS; s++) {
-      const u0 = s / SEGS;
-      const u1 = (s + 1) / SEGS;
-      const w0 = quintic(u0);
-      const w1 = quintic(u1);
-
-      const A0 = evalBezier(a0, origA, a1, u0);
-      const A1 = evalBezier(a0, origA, a1, u1);
-      const B0 = evalBezier(b0, origB, b1, u0);
-      const B1 = evalBezier(b0, origB, b1, u1);
-
-      const baseN0 = new THREE.Vector3().lerpVectors(n0, n1, w0).normalize();
-      const baseN1 = new THREE.Vector3().lerpVectors(n0, n1, w1).normalize();
-
-      // Bell curve peaking at bevel center (u=0.5), strictly 0 at flat-panel seams (u=0 & u=1)
-      const bell0 = Math.sin(Math.PI * u0);
-      const bell1 = Math.sin(Math.PI * u1);
-      const NA0 = baseN0.clone().addScaledVector(edgeDir, -crownAmt * bell0).normalize();
-      const NB0 = baseN0.clone().addScaledVector(edgeDir,  crownAmt * bell0).normalize();
-      const NA1 = baseN1.clone().addScaledVector(edgeDir, -crownAmt * bell1).normalize();
-      const NB1 = baseN1.clone().addScaledVector(edgeDir,  crownAmt * bell1).normalize();
-
+      const u0 = s / SEGS, u1 = (s + 1) / SEGS;
+      const A0 = evalBevel(a0, origA, a1, u0);
+      const A1 = evalBevel(a0, origA, a1, u1);
+      const B0 = evalBevel(b0, origB, b1, u0);
+      const B1 = evalBevel(b0, origB, b1, u1);
       const matIdx = s < SEGS / 2 ? e0.matIdx : e1.matIdx;
-      pushOrientedQuad(matIdx, A0, B0, B1, A1, NA0, NB0, NB1, NA1, nMid);
+      addQuad(matIdx, A0, B0, B1, A1, nMid);
     }
   }
 
-  // 3. Smooth G2 Domed Corner Patches (shares exact 5-segment Bezier boundary & normals with adjacent C-bevels!)
+  // 3. Matching 3-segment domed corner caps (welded seamlessly to bevel strips!)
   for (const [vi, corners] of vertexCorners.entries()) {
     if (corners.length < 3) continue;
     const origV = verts[vi];
     const avgN = new THREE.Vector3();
     const avgP = new THREE.Vector3();
-    for (const c of corners) {
-      avgN.add(c.n);
-      avgP.add(c.pt);
-    }
+    for (const c of corners) { avgN.add(c.n); avgP.add(c.pt); }
     if (avgN.lengthSq() < 1e-4) continue;
     avgN.normalize();
     avgP.divideScalar(corners.length);
-    // Smooth domed corner apex bowed cleanly toward origV (matches Bezier height!)
-    const apex = new THREE.Vector3().lerpVectors(avgP, origV, 0.50);
+    const apex = new THREE.Vector3().lerpVectors(avgP, origV, 0.45);
 
     const ref = Math.abs(avgN.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     const tanX = new THREE.Vector3().crossVectors(ref, avgN).normalize();
@@ -462,39 +427,47 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     for (let i = 0; i < sorted.length; i++) {
       const c0 = sorted[i];
       const c1 = sorted[(i + 1) % sorted.length];
-
-      // Subdivide corner boundary with the EXACT same 5-segment Bezier & Quintic G2 normals as the C-bevel strip!
       for (let s = 0; s < SEGS; s++) {
-        const u0 = s / SEGS;
-        const u1 = (s + 1) / SEGS;
-        const w0 = quintic(u0);
-        const w1 = quintic(u1);
-
-        const B0 = evalBezier(c0.pt, origV, c1.pt, u0);
-        const B1 = evalBezier(c0.pt, origV, c1.pt, u1);
-        const NB0 = new THREE.Vector3().lerpVectors(c0.n, c1.n, w0).normalize();
-        const NB1 = new THREE.Vector3().lerpVectors(c0.n, c1.n, w1).normalize();
-
-        // Intermediate dome ring at 50% between apex and Bezier boundary for silky curved corner shading
-        const M0 = new THREE.Vector3().lerpVectors(apex, B0, 0.5).lerp(origV, 0.12);
-        const M1 = new THREE.Vector3().lerpVectors(apex, B1, 0.5).lerp(origV, 0.12);
-        const NM0 = new THREE.Vector3().lerpVectors(avgN, NB0, 0.5).normalize();
-        const NM1 = new THREE.Vector3().lerpVectors(avgN, NB1, 0.5).normalize();
-
-        // Material boundary aligns 100% cleanly with the adjacent C-bevel strip!
+        const u0 = s / SEGS, u1 = (s + 1) / SEGS;
+        const B0 = evalBevel(c0.pt, origV, c1.pt, u0);
+        const B1 = evalBevel(c0.pt, origV, c1.pt, u1);
         const matIdx = s < SEGS / 2 ? c0.matIdx : c1.matIdx;
-
-        // Inner triangle (apex -> M0 -> M1)
-        const tN = new THREE.Vector3().subVectors(M0, apex).cross(new THREE.Vector3().subVectors(M1, apex));
-        if (tN.dot(avgN) >= 0) {
-          pushTri(matIdx, apex, M0, M1, avgN, NM0, NM1);
-        } else {
-          pushTri(matIdx, apex, M1, M0, avgN, NM1, NM0);
-        }
-        // Outer curved quad (M0 -> B0 -> B1 -> M1)
-        pushOrientedQuad(matIdx, M0, B0, B1, M1, NM0, NB0, NB1, NM1, avgN);
+        addTri(matIdx, apex, B0, B1, avgN);
       }
     }
+  }
+
+  // 4. TRUE FACE-AREA² WEIGHTED NORMALS (Blender Weighted Normal Modifier!)
+  // Every vertex normal is the exact geometric sum of (faceNormal * faceArea^2) over all incident triangles!
+  const weightedN = Array.from({ length: weldedPos.length }, () => new THREE.Vector3());
+  for (const t of tris) {
+    const p0 = weldedPos[t.i0], p1 = weldedPos[t.i1], p2 = weldedPos[t.i2];
+    const cross = new THREE.Vector3().subVectors(p1, p0).cross(new THREE.Vector3().subVectors(p2, p0));
+    const area2 = cross.length(); // 2 * triangle area
+    if (area2 < 1e-9) continue;
+    // Area^2 weighting: large flat panels dominate seam vertices cleanly, bevel interior vertices stay purely geometric!
+    const weight = area2 * area2;
+    cross.multiplyScalar(weight / area2); // = unitNormal * area2^2
+    weightedN[t.i0].add(cross);
+    weightedN[t.i1].add(cross);
+    weightedN[t.i2].add(cross);
+  }
+  for (const n of weightedN) {
+    if (n.lengthSq() > 1e-10) n.normalize();
+  }
+
+  // 5. Emit 3 material BufferGeometries using the exact welded geometric Face-Area² Weighted Normals
+  const buckets = [
+    { pos: [], norm: [] },
+    { pos: [], norm: [] },
+    { pos: [], norm: [] },
+  ];
+  for (const t of tris) {
+    const b = buckets[t.matIdx];
+    const p0 = weldedPos[t.i0], p1 = weldedPos[t.i1], p2 = weldedPos[t.i2];
+    const n0 = weightedN[t.i0], n1 = weightedN[t.i1], n2 = weightedN[t.i2];
+    b.pos.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+    b.norm.push(n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z);
   }
 
   return buckets.map((b) => {
