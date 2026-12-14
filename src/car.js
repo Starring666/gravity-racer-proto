@@ -1476,9 +1476,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         let maxPenNormal = null;
 
         // 1.5cm 连续接触预测层（同 PhysX contactOffset / Rapier predictionDistance）：
-        // 在真正穿透视觉护栏前提前持续消除向外速度，避免高速过弯时接触点“断-连-断-连”高频抽搐！
+        // 在真正穿透视觉护栏前提前持续消除向外速度；由于上方已判定质心在赛道通道内（latCenterAbs < hw + 0.35），
+        // 即使车身横过来 90° 导致车尾伸出墙外 1.6m，也必须继续施加向内冲量把车尾推回并自然回正，绝不让车尾插墙卡住！
         const contactStart = Math.max(0.10, trackHalfWidth - 0.015);
-        const contactMaxLat = trackHalfWidth + 0.55; // 已经飞到护栏外侧半米以上的角点不再被吸回轨道！
+        const contactMaxLat = trackHalfWidth + 2.2;
 
         for (const c of cornerOffsets) {
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
@@ -1557,10 +1558,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          // 2) 纯位置防穿模修正（单步硬上限 6cm，绝不会把已飞出赛道外的车瞬移吸回轨道！）
+          // 2) 纯位置防穿模修正（车身在轨道内时允许最高 15cm 归位，迅速把横插的尾端推回护栏内壁）
           if (maxPen > 0.002 && maxPenNormal) {
             const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
-            const push = Math.min(0.06, rawPush);
+            const push = Math.min(0.15, rawPush);
             pThree.addScaledVector(maxPenNormal, push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
