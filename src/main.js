@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=37';
-import { buildRapierCar } from './car.js?v=37';
-import { GhostSystem } from './ghost.js?v=37';
-import { drawAttitudeHUD } from './hud.js?v=37';
-import { LATEST_BUILD } from './changelog.js?v=37';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=38';
+import { buildRapierCar } from './car.js?v=38';
+import { GhostSystem } from './ghost.js?v=38';
+import { drawAttitudeHUD } from './hud.js?v=38';
+import { LATEST_BUILD } from './changelog.js?v=38';
 
 // --- App State ---
 const state = {
@@ -254,6 +254,13 @@ function rebuildCar() {
 
   // Snap camera behind car on rebuild
   const pos = currentCar.rootGroup.position;
+  camDirT.copy(startFrame.T);
+  camDirU.copy(startFrame.U);
+  camDirR.copy(startFrame.R);
+  camSmoothLat = 0;
+  camSmoothUp = 0;
+  camOffTrackBlend = 0;
+  camSmoothFov = (window.innerHeight > window.innerWidth ? 69 : 54);
   camera.position.copy(pos).addScaledVector(startFrame.T, -5.8).addScaledVector(startFrame.U, 2.5).addScaledVector(startFrame.R, 1.2);
   camLookSmooth.copy(pos).addScaledVector(startFrame.T, 10.0);
   camUpSmooth.copy(startFrame.U);
@@ -330,10 +337,20 @@ function finishRace(dnfReason = null) {
 }
 
 // --- Camera System (5 Modes: 3D追尾 / 贴地追尾 / 高空俯瞰 / 车头前上 / 自由视角) ---
+// 零滞后轨道锚点相机：沿赛道纵向紧锁插值进度（消除高速帧时间抖动拉扯），横向/垂向隔离 80% 车身蹭墙与悬架微振！
 const camTargetPos = new THREE.Vector3();
 const camTargetLook = new THREE.Vector3();
 const camLookSmooth = new THREE.Vector3();
 const camUpSmooth = new THREE.Vector3(0, 1, 0);
+const camDirT = new THREE.Vector3(1, 0, 0);
+const camDirU = new THREE.Vector3(0, 1, 0);
+const camDirR = new THREE.Vector3(0, 0, 1);
+const camAnchor = new THREE.Vector3();
+const camRelCar = new THREE.Vector3();
+let camSmoothLat = 0;
+let camSmoothUp = 0;
+let camSmoothFov = 54;
+let camOffTrackBlend = 0;
 
 function initFreeCamFromCurrent() {
   const fc = state.freeCam;
@@ -379,16 +396,43 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
 
   const fr = currentTrack.spline.sample(trackS);
   const lookFr = currentTrack.spline.sample(trackS + 14);
-  const sm = 1 - Math.exp(-10.0 * dt);
+  const smRot = 1 - Math.exp(-7.5 * dt);
+  const smIso = 1 - Math.exp(-4.5 * dt);
+  const smFov = 1 - Math.exp(-6.0 * dt);
+
+  // 仅平滑相机姿态基向量与横向/垂向微小偏移，绝不对高速纵向位置做一阶滞后插值（彻底消除高速随速度放大的镜头抽搐！）
+  camDirT.lerp(fr.T, smRot).normalize();
+  camDirU.lerp(fr.U, smRot).normalize();
+  camDirR.lerp(fr.R, smRot).normalize();
+
+  camRelCar.subVectors(carPos, fr.pos);
+  const rawLat = camRelCar.dot(fr.R);
+  const rawUp = camRelCar.dot(fr.U);
+  const distToSpline = camRelCar.length();
+
+  camSmoothLat += (rawLat - camSmoothLat) * smIso;
+  camSmoothUp += (rawUp - camSmoothUp) * smIso;
+
+  const targetOffTrack = distToSpline > 3.5 ? 1.0 : 0.0;
+  camOffTrackBlend += (targetOffTrack - camOffTrackBlend) * smIso;
+
+  // 在赛道上时：纵向严格锁定光滑样条 fr.pos，仅保留 20% 滤波后的横向/垂向偏移（镜头完全不随蹭墙抽搐！）
+  camAnchor.copy(fr.pos)
+    .addScaledVector(camDirR, camSmoothLat * 0.20)
+    .addScaledVector(camDirU, camSmoothUp * 0.25);
+  if (camOffTrackBlend > 0.001) {
+    camAnchor.lerp(carPos, camOffTrackBlend);
+  }
 
   const isPortrait = window.innerHeight > window.innerWidth;
   const portraitFovBoost = isPortrait ? 15 : 0;
+  let targetFov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.075);
 
   if (state.camMode === 3) {
     // 车头前上方视角
-    camTargetPos.copy(carPos).addScaledVector(fr.T, 6.0).addScaledVector(fr.U, 2.45).addScaledVector(fr.R, 0.85);
-    camTargetLook.copy(carPos).addScaledVector(fr.U, 0.25);
-    camera.fov = 50 + portraitFovBoost + Math.min(14, speedKmh * 0.08);
+    camTargetPos.copy(camAnchor).addScaledVector(camDirT, 6.0).addScaledVector(camDirU, 2.45).addScaledVector(camDirR, 0.85);
+    camTargetLook.copy(camAnchor).addScaledVector(camDirU, 0.25);
+    targetFov = 50 + portraitFovBoost + Math.min(14, speedKmh * 0.065);
   } else {
     let distBack = isPortrait ? 7.4 : 6.4;
     let distUp = isPortrait ? 2.9 : 2.55;
@@ -397,15 +441,18 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
     else if (state.camMode === 1) { distBack = isPortrait ? 5.2 : 4.4; distUp = 1.70; sideOff = 0; }
     else if (state.camMode === 2) { distBack = isPortrait ? 10.5 : 9.0; distUp = 4.80; sideOff = 0; }
 
-    camTargetPos.copy(carPos).addScaledVector(fr.T, -distBack).addScaledVector(fr.U, distUp).addScaledVector(fr.R, sideOff);
-    camTargetLook.copy(lookFr.pos).addScaledVector(lookFr.U, 0.65);
-    camera.fov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.09);
+    camTargetPos.copy(camAnchor).addScaledVector(camDirT, -distBack).addScaledVector(camDirU, distUp).addScaledVector(camDirR, sideOff);
+    camTargetLook.copy(lookFr.pos).addScaledVector(camDirU, 0.65);
   }
 
-  const targetUp = fr.U.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 0.28, 0)).normalize();
-  camera.position.lerp(camTargetPos, sm);
-  camLookSmooth.lerp(camTargetLook, sm);
-  camUpSmooth.lerp(targetUp, sm).normalize();
+  // FOV 平滑过渡，消除速度波动引起的整屏呼吸抖动
+  camSmoothFov += (targetFov - camSmoothFov) * smFov;
+  camera.fov = camSmoothFov;
+
+  const targetUp = camDirU.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 0.28, 0)).normalize();
+  camera.position.copy(camTargetPos);
+  camLookSmooth.copy(camTargetLook);
+  camUpSmooth.lerp(targetUp, smRot).normalize();
 
   camera.up.copy(camUpSmooth);
   camera.updateProjectionMatrix();
