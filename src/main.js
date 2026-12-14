@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=93';
-import { buildRapierCar } from './car.js?v=93';
-import { GhostSystem } from './ghost.js?v=93';
-import { drawAttitudeHUD } from './hud.js?v=93';
-import { LATEST_BUILD } from './changelog.js?v=93';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=94';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=94';
+import { GhostSystem } from './ghost.js?v=94';
+import { drawAttitudeHUD } from './hud.js?v=94';
+import { LATEST_BUILD } from './changelog.js?v=94';
 
 function makeDefaultCarConfig() {
   return {
@@ -538,6 +538,9 @@ function animate(now) {
 
       world.timestep = FIXED_DT;
       world.step();
+      if (secondCar) {
+        resolveCarPairSeparation(currentCar, secondCar, currentTrack.spline, currentTrack.hw, state.currentS);
+      }
       currentCar.captureCurrPose();
       if (secondCar) secondCar.captureCurrPose();
       state.raceTime += FIXED_DT;

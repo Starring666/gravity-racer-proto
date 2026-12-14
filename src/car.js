@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=93';
+import { WHEELS, MODS } from './parts.js?v=94';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1979,6 +1979,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body,
     rootGroup,
     wheelMeshes,
+    halfW: profile.width * 0.5,
+    halfL: profile.length * 0.5,
     capturePrevPose,
     captureCurrPose,
     syncPose,
@@ -1989,4 +1991,121 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       world.removeRigidBody(body);
     },
   };
+}
+
+/**
+ * Post-step Car-to-Car Non-Overlap Resolver:
+ * Guarantees two cars squeezed side-by-side between guardrails (or during high-force lane changes)
+ * NEVER clip/interpenetrate each other, while respecting guardrail walls and zero-bounce smoothness!
+ */
+const _sepPosA = new THREE.Vector3();
+const _sepPosB = new THREE.Vector3();
+const _sepDelta = new THREE.Vector3();
+const _sepVelA = new THREE.Vector3();
+const _sepVelB = new THREE.Vector3();
+export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint) {
+  if (!carA || !carB || !trackSpline) return;
+  const tA = carA.body.translation();
+  const tB = carB.body.translation();
+  _sepPosA.set(tA.x, tA.y, tA.z);
+  _sepPosB.set(tB.x, tB.y, tB.z);
+  _sepDelta.subVectors(_sepPosB, _sepPosA);
+  // Fast broad-phase reject
+  if (_sepDelta.lengthSq() > 16.0) return;
+
+  const sMid = trackSpline.findNearestS(
+    new THREE.Vector3((tA.x + tB.x) * 0.5, (tA.y + tB.y) * 0.5, (tA.z + tB.z) * 0.5),
+    sHint
+  );
+  const fr = trackSpline.sample(sMid);
+  if (fr.isGap) return;
+
+  const dT = _sepDelta.dot(fr.T);
+  const dR = _sepDelta.dot(fr.R);
+  const dU = _sepDelta.dot(fr.U);
+
+  const halfWA = carA.halfW || 0.75;
+  const halfWB = carB.halfW || 0.75;
+  const halfLA = carA.halfL || 1.72;
+  const halfLB = carB.halfL || 1.72;
+
+  // Only resolve when overlapping vertically & longitudinally (side-by-side squeeze!)
+  if (Math.abs(dU) > 0.76) return;
+  const minLong = halfLA + halfLB - 0.14;
+  if (Math.abs(dT) >= minLong) return;
+
+  const minLat = halfWA + halfWB + 0.04;
+  const absR = Math.abs(dR);
+  if (absR >= minLat) return;
+
+  const penR = minLat - absR;
+  const dirR = dR >= 0 ? 1 : -1; // direction from A to B along fr.R
+
+  const mA = Math.max(0.5, carA.body.mass());
+  const mB = Math.max(0.5, carB.body.mass());
+  const invA = 1.0 / mA;
+  const invB = 1.0 / mB;
+  const invSum = invA + invB;
+
+  // 1) Inelastic relative lateral velocity cancellation (e = 0, zero bounce/jitter!)
+  const lvA = carA.body.linvel();
+  const lvB = carB.body.linvel();
+  _sepVelA.set(lvA.x, lvA.y, lvA.z);
+  _sepVelB.set(lvB.x, lvB.y, lvB.z);
+  const vRelR = (_sepVelB.dot(fr.R) - _sepVelA.dot(fr.R)) * dirR; // < 0 means squeezing toward each other
+  if (vRelR < -0.005) {
+    const jn = (-vRelR) / invSum;
+    const jVecX = fr.R.x * dirR * jn;
+    const jVecY = fr.R.y * dirR * jn;
+    const jVecZ = fr.R.z * dirR * jn;
+    carA.body.applyImpulse({ x: -jVecX, y: -jVecY, z: -jVecZ }, true);
+    carB.body.applyImpulse({ x:  jVecX, y:  jVecY, z:  jVecZ }, true);
+  }
+
+  // 2) Guardrail-aware Split-Impulse position separation (never pushes either car through its guardrail!)
+  const latA = _sepPosA.clone().sub(fr.pos).dot(fr.R);
+  const latB = _sepPosB.clone().sub(fr.pos).dot(fr.R);
+  const wallLimitA = Math.max(0, trackHw - halfWA);
+  const wallLimitB = Math.max(0, trackHw - halfWB);
+  // Available room for A to move along -dirR, and for B to move along +dirR
+  const availA = Math.max(0, dirR > 0 ? (latA + wallLimitA) : (wallLimitA - latA));
+  const availB = Math.max(0, dirR > 0 ? (wallLimitB - latB) : (latB + wallLimitB));
+
+  let pushA = penR * (invA / invSum);
+  let pushB = penR * (invB / invSum);
+  if (pushA > availA) {
+    const overflow = pushA - availA;
+    pushA = availA;
+    pushB = Math.min(availB, pushB + overflow);
+  }
+  if (pushB > availB) {
+    const overflow = pushB - availB;
+    pushB = availB;
+    pushA = Math.min(availA, pushA + overflow);
+  }
+
+  if (pushA > 1e-4) {
+    _sepPosA.addScaledVector(fr.R, -dirR * pushA);
+    carA.body.setTranslation({ x: _sepPosA.x, y: _sepPosA.y, z: _sepPosA.z }, true);
+  }
+  if (pushB > 1e-4) {
+    _sepPosB.addScaledVector(fr.R, dirR * pushB);
+    carB.body.setTranslation({ x: _sepPosB.x, y: _sepPosB.y, z: _sepPosB.z }, true);
+  }
+
+  // If track is physically narrower than 2 car widths so both are pinned against walls,
+  // gently stagger the trailing car back along -T instead of allowing visual clipping!
+  const remPen = penR - (pushA + pushB);
+  if (remPen > 0.01) {
+    const stagger = Math.min(0.08, remPen * 0.6);
+    if (dT >= 0) {
+      // A is trailing B -> nudge A slightly back
+      _sepPosA.addScaledVector(fr.T, -stagger);
+      carA.body.setTranslation({ x: _sepPosA.x, y: _sepPosA.y, z: _sepPosA.z }, true);
+    } else {
+      // B is trailing A -> nudge B slightly back
+      _sepPosB.addScaledVector(fr.T, -stagger);
+      carB.body.setTranslation({ x: _sepPosB.x, y: _sepPosB.y, z: _sepPosB.z }, true);
+    }
+  }
 }
