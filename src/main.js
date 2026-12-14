@@ -1,10 +1,21 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=84';
-import { buildRapierCar } from './car.js?v=84';
-import { GhostSystem } from './ghost.js?v=84';
-import { drawAttitudeHUD } from './hud.js?v=84';
-import { LATEST_BUILD } from './changelog.js?v=84';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=85';
+import { buildRapierCar } from './car.js?v=85';
+import { GhostSystem } from './ghost.js?v=85';
+import { drawAttitudeHUD } from './hud.js?v=85';
+import { LATEST_BUILD } from './changelog.js?v=85';
+
+function makeDefaultCarConfig() {
+  return {
+    weightMass: 3.0,
+    comX: 0.0,  // -1.0 (车尾) .. +1.0 (车头)
+    comY: 0.05, // -0.10 (超低重心) .. +0.55 (高重心)
+    comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
+    wheel: 'standard',
+    mod: 'none',
+  };
+}
 
 // --- App State ---
 const state = {
@@ -13,17 +24,13 @@ const state = {
   camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
   car2Enabled: false,
   focusCar: 0, // 0: 红车 (主车), 1: 抹茶绿 (第二辆车)
+  tuneCar: 0,  // 当前右侧面板正在调校的车辆索引 (0: 红车, 1: 抹茶绿)
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
-    weightMass: 3.0,
-    comX: 0.0,  // -1.0 (车尾) .. +1.0 (车头)
-    comY: 0.05, // -0.10 (超低重心) .. +0.55 (高重心)
-    comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
-    wheel: 'standard',
-    mod: 'none',
   },
+  carConfigs: [makeDefaultCarConfig(), makeDefaultCarConfig()],
   raceTime: 0,
   topSpeedKmh: 0,
   lastSpeedKmh: 0,
@@ -261,7 +268,7 @@ function rebuildCar() {
   const sideLaneOff = state.car2Enabled ? Math.max(0.92, Math.min(currentTrack.hw - 0.86, 1.05)) : 0;
 
   currentCar = buildRapierCar(
-    state.config,
+    { ...state.config, ...state.carConfigs[0] },
     startFrame,
     scene,
     world,
@@ -275,7 +282,7 @@ function rebuildCar() {
     secondCarS = currentTrack.spline.startS;
     secondSpringRef.fired = false;
     secondCar = buildRapierCar(
-      state.config,
+      { ...state.config, ...state.carConfigs[1] },
       startFrame,
       scene,
       world,
@@ -573,17 +580,19 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      // Status Pills
+      // Status Pills (follow currently focused car's independent config!)
+      const focusCfg = state.carConfigs[state.car2Enabled ? state.focusCar : 0];
+      const focusSpring = (state.car2Enabled && state.focusCar === 1) ? secondSpringRef : state.springRef;
       const pills = [];
-      if (state.config.mod === 'ice') pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
-      if (state.config.mod === 'spring') {
-        pills.push(state.springRef.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
+      if (focusCfg.mod === 'ice') pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
+      if (focusCfg.mod === 'spring') {
+        pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
       }
       if (magnetActive) pills.push('磁力吸轨激活');
       if (telemetry.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(telemetry.draftFactor * 100)}%`);
-      if (telemetry.rubbingWall !== 0) pills.push(state.config.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
-      if (state.config.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
-      if (state.config.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
+      if (telemetry.rubbingWall !== 0) pills.push(focusCfg.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
+      if (focusCfg.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
+      if (focusCfg.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
       else if (isFlipped) pills.push('车辆翻覆!');
       statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
 
@@ -663,29 +672,70 @@ if (slRailH && valRailH) {
   });
 }
 
+function getTuneCfg() {
+  return state.carConfigs[state.car2Enabled ? state.tuneCar : 0];
+}
+
+function syncTuningUIFromCar() {
+  const cfg = getTuneCfg();
+  slWeight.value = String(cfg.weightMass);
+  valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
+  slComX.value = String(cfg.comX);
+  valComX.textContent = cfg.comX < -0.05 ? `偏尾 (${cfg.comX.toFixed(2)})` : cfg.comX > 0.05 ? `偏头 (+${cfg.comX.toFixed(2)})` : '居中 (0.00)';
+  slComY.value = String(cfg.comY);
+  valComY.textContent = cfg.comY < 0 ? `超低 (${cfg.comY.toFixed(2)})` : cfg.comY > 0.25 ? `偏高 (+${cfg.comY.toFixed(2)})` : `标准 (+${cfg.comY.toFixed(2)})`;
+  slComZ.value = String(cfg.comZ);
+  valComZ.textContent = cfg.comZ < -0.05 ? `偏左 (${cfg.comZ.toFixed(2)})` : cfg.comZ > 0.05 ? `偏右 (+${cfg.comZ.toFixed(2)})` : '居中 (0.00)';
+  document.querySelectorAll('#wheel-selector button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.wheel === cfg.wheel);
+  });
+  document.querySelectorAll('#mod-selector button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mod === cfg.mod);
+  });
+  document.querySelectorAll('#car-tune-selector button').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.car) === state.tuneCar);
+  });
+}
+
+const carTuneBar = document.getElementById('car-tune-bar');
+document.querySelectorAll('#car-tune-selector button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.tuneCar = Number(btn.dataset.car);
+    syncTuningUIFromCar();
+    if (state.car2Enabled) {
+      state.focusCar = state.tuneCar;
+      updateFocusCarBtn();
+    }
+  });
+});
+
 slWeight.addEventListener('input', () => {
-  state.config.weightMass = parseFloat(slWeight.value);
-  valWeight.textContent = `${state.config.weightMass.toFixed(1)} kg`;
+  const cfg = getTuneCfg();
+  cfg.weightMass = parseFloat(slWeight.value);
+  valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
   resetToGarage();
 });
 
 slComX.addEventListener('input', () => {
+  const cfg = getTuneCfg();
   const v = parseFloat(slComX.value);
-  state.config.comX = v;
+  cfg.comX = v;
   valComX.textContent = v < -0.05 ? `偏尾 (${v.toFixed(2)})` : v > 0.05 ? `偏头 (+${v.toFixed(2)})` : '居中 (0.00)';
   resetToGarage();
 });
 
 slComY.addEventListener('input', () => {
+  const cfg = getTuneCfg();
   const v = parseFloat(slComY.value);
-  state.config.comY = v;
+  cfg.comY = v;
   valComY.textContent = v < 0 ? `超低 (${v.toFixed(2)})` : v > 0.25 ? `偏高 (+${v.toFixed(2)})` : `标准 (+${v.toFixed(2)})`;
   resetToGarage();
 });
 
 slComZ.addEventListener('input', () => {
+  const cfg = getTuneCfg();
   const v = parseFloat(slComZ.value);
-  state.config.comZ = v;
+  cfg.comZ = v;
   valComZ.textContent = v < -0.05 ? `偏左 (${v.toFixed(2)})` : v > 0.05 ? `偏右 (+${v.toFixed(2)})` : '居中 (0.00)';
   resetToGarage();
 });
@@ -704,7 +754,7 @@ document.querySelectorAll('#wheel-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#wheel-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    state.config.wheel = btn.dataset.wheel;
+    getTuneCfg().wheel = btn.dataset.wheel;
     resetToGarage();
   });
 });
@@ -713,7 +763,7 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#mod-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    state.config.mod = btn.dataset.mod;
+    getTuneCfg().mod = btn.dataset.mod;
     resetToGarage();
   });
 });
@@ -747,11 +797,16 @@ function updateFocusCarBtn() {
   if (!btnFocusCar) return;
   if (!state.car2Enabled) {
     state.focusCar = 0;
+    state.tuneCar = 0;
     btnFocusCar.classList.add('hidden');
+    if (carTuneBar) carTuneBar.classList.add('hidden');
+    syncTuningUIFromCar();
   } else {
     btnFocusCar.classList.remove('hidden');
+    if (carTuneBar) carTuneBar.classList.remove('hidden');
     btnFocusCar.textContent = state.focusCar === 0 ? '跟拍: 红车' : '跟拍: 抹茶绿';
     btnFocusCar.classList.toggle('active', state.focusCar === 1);
+    syncTuningUIFromCar();
   }
 }
 

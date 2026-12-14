@@ -1693,8 +1693,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0) * airGroundMult;
-      // 强力尾流减阻（最高降低 90% 空气阻力）+ 强劲低压弹弓吸力前推（明显追近反超！）
-      const dragMult = 1.0 - 0.90 * draftFactor;
+      // 尾流减阻（最高降低 63% 空气阻力，较前版削减 30%）+ 适度低压吸力前推
+      const dragMult = 1.0 - 0.63 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
@@ -1702,7 +1702,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (draftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 16, (mass * 6.0 + 0.009 * speed * speed) * draftFactor);
+        const draftBoostF = Math.min(mass * 11.2, (mass * 4.2 + 0.0063 * speed * speed) * draftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
@@ -1720,6 +1720,32 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         );
         body.addTorque(
           { x: upW.x * aeroYawTorque, y: upW.y * aeroYawTorque, z: upW.z * aeroYawTorque },
+          true
+        );
+      }
+
+      // 360° 垂直大回环倒立微稳纠偏：仅在爬环/倒立（U.y < 0.65）且着地时柔和抑制螺旋侧移带来的左右偏向，素车也能稳直过环！
+      if (trackFrame && !trackFrame.isGap && groundedCount >= 2 && trackFrame.U.y < 0.65 && speed > 10.0) {
+        const loopFactor = THREE.MathUtils.clamp((0.65 - trackFrame.U.y) / 0.85, 0, 1);
+        const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
+        const loopYawRate = vAng.dot(trackFrame.U);
+        const loopYawTorque = THREE.MathUtils.clamp((yawErr * 18.0 - loopYawRate * 4.5) * loopFactor, -18, 18);
+        body.addTorque(
+          {
+            x: trackFrame.U.x * loopYawTorque,
+            y: trackFrame.U.y * loopYawTorque,
+            z: trackFrame.U.z * loopYawTorque,
+          },
+          true
+        );
+        const vLatLoop = vLin.dot(trackFrame.R);
+        const fLatStab = THREE.MathUtils.clamp(-vLatLoop * mass * 2.2 * loopFactor, -mass * 14, mass * 14);
+        body.addForce(
+          {
+            x: trackFrame.R.x * fLatStab,
+            y: trackFrame.R.y * fLatStab,
+            z: trackFrame.R.z * fLatStab,
+          },
           true
         );
       }
