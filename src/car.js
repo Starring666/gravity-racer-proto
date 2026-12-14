@@ -799,13 +799,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Smooth Rounded-Corner Chassis Collider (raised bottom to -0.05 so pitch/roll never scrapes the road trimesh, while overlapping cabinCol +0.10..+0.21!)
+  // Full-Hull Rounded-Corner Chassis Collider (exact 1.52m width × 3.12m length for crisp car-to-car collisions,
+  // raised bottom to -0.03 so pitch/roll never scrapes the road deck while deeply overlapping cabinCol +0.10..+0.29!)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.10, 0.07, 0.44, 0.06)
-      .setTranslation(0.02, 0.08, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.48, 0.08, 0.68, 0.08)
+      .setTranslation(0.02, 0.13, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
-      .setRestitution(0.0),
+      .setRestitution(0.18),
     body
   );
 
