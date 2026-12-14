@@ -4,26 +4,26 @@ export const CAR_WIDTH = 1.50;
 
 export const TRACK_META = {
   hotwheels: {
-    name: 'S弯大回旋',
-    desc: '经典风火轮极速俯冲 + 左右大倾角弯道，真实 6 自由度离心侧倾与护栏碰撞！',
+    name: '立体U弯盘山',
+    desc: '经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！',
   },
   spiral: {
-    name: '螺旋断桥',
-    desc: '左倾螺旋俯冲起跳飞跃断谷！真刚体空中姿态 + 四轮独立落地缓冲。',
+    name: '螺旋双层断桥',
+    desc: '270° 左倾大螺旋俯冲起跳飞跃断谷，落地后紧接 180° 右倾 U 形弯冲刺！',
   },
   serpent: {
-    name: '蛇形波浪',
-    desc: '连续左右蛇形弯 + 波浪搓衣板，极度考验 3D 重心高度与悬架阻尼。',
+    name: '折叠搓衣板',
+    desc: '立体折叠 U 形弯 + 连续波浪搓衣板，考验低趴悬架与 3D 重心稳定！',
   },
 };
 
 export function buildTrackSpline(id) {
-  const length = 300;
+  const length = 290;
   const ds = 1.0;
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
-  let x = 0, y = 52, z = 0;
+  let x = 0, y = 58, z = 0;
   let yaw = 0;
 
   for (let i = 0; i <= n; i++) {
@@ -34,38 +34,57 @@ export function buildTrackSpline(id) {
     let isGap = false;
 
     if (id === 'hotwheels') {
-      if (s < 55) slope = -0.58 * (1 - 0.52 * (s / 55));
-      else if (s < 245) slope = -0.11 - 0.04 * Math.sin((s - 55) * 0.06);
-      else slope = -0.06;
-
-      if (s > 35 && s < 115) curvature = 0.020 * Math.sin((Math.PI * (s - 35)) / 80);
-      else if (s > 125 && s < 205) curvature = -0.022 * Math.sin((Math.PI * (s - 125)) / 80);
-      else if (s > 215 && s < 268) curvature = 0.016 * Math.sin((Math.PI * (s - 215)) / 53);
-      bank = curvature * 16.0;
-    } else if (id === 'spiral') {
-      if (s < 58) slope = -0.56 * (1 - 0.42 * (s / 58));
-      else if (s < 78) slope = 0.22 * Math.sin((Math.PI * (s - 58)) / 20);
-      else if (s >= 78 && s <= 100) {
-        isGap = true;
-        slope = -0.14;
-      } else if (s < 145) slope = -0.34;
+      // Compact 3D tabletop switchback: Drop -> 180° Right U-Turn -> Mid Drop -> 180° Left U-Turn -> Final Sprint!
+      if (s < 46) slope = -0.52 * (1 - 0.35 * (s / 46));
+      else if (s < 118) slope = -0.22; // Descending through 180° Right U-turn (drops ~16m cleanly underneath!)
+      else if (s < 162) slope = -0.20;
+      else if (s < 234) slope = -0.18; // Descending through 180° Left U-turn (drops another ~13m!)
       else slope = -0.10;
 
-      if (s > 15 && s < 65) curvature = -0.018 * Math.sin((Math.PI * (s - 15)) / 50);
-      else if (s > 125 && s < 225) curvature = 0.022 * Math.sin((Math.PI * (s - 125)) / 100);
-      else if (s > 235 && s < 285) curvature = -0.015 * Math.sin((Math.PI * (s - 235)) / 50);
-      bank = isGap ? 0 : curvature * 17.0;
-    } else {
-      if (s < 46) slope = -0.60 * (1 - 0.48 * (s / 46));
-      else {
+      // Exact 180° U-turn integral: integral_0^L (pi/L * (pi/2) * sin(pi*u)) du = pi!
+      if (s >= 46 && s <= 118) {
+        const u = (s - 46) / 72;
+        curvature = (Math.PI / 72) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Right U-Turn!
+      } else if (s >= 162 && s <= 234) {
+        const u = (s - 162) / 72;
+        curvature = -(Math.PI / 72) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Left U-Turn!
+      }
+      bank = curvature * 9.2; // Juicy ~35° Hot Wheels banked U-turns!
+    } else if (id === 'spiral') {
+      // Compact 270° Spiral Left Descent -> Launch Ramp -> Gap Jump -> 180° Right U-Turn -> Finish!
+      if (s < 88) slope = -0.36;
+      else if (s < 108) slope = 0.20 * Math.sin((Math.PI * (s - 88)) / 20);
+      else if (s >= 108 && s <= 128) {
+        isGap = true;
         slope = -0.14;
-        if (s > 55 && s < 235) {
-          const fade = Math.min(1, (s - 55) / 12, (235 - s) / 12);
-          slope += 0.22 * fade * Math.cos((s - 55) * 0.52);
+      } else if (s < 162) slope = -0.30;
+      else slope = -0.14;
+
+      if (s >= 12 && s <= 86) {
+        const u = (s - 12) / 74;
+        curvature = -(1.35 * Math.PI / 74) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // Tight 243° Left Spiral!
+      } else if (s >= 158 && s <= 230) {
+        const u = (s - 158) / 72;
+        curvature = (Math.PI / 72) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Right U-Turn!
+      }
+      bank = isGap ? 0 : curvature * 8.5;
+    } else {
+      // Compact Folded Washboards: Steep Start -> 180° Right U-Turn -> Washboard Straight -> 180° Left U-Turn -> Finish!
+      if (s < 42) slope = -0.54 * (1 - 0.35 * (s / 42));
+      else {
+        slope = -0.18;
+        if ((s >= 112 && s <= 168) || (s >= 232 && s <= 276)) {
+          slope += 0.19 * Math.cos(s * 0.55);
         }
       }
-      if (s > 30 && s < 265) curvature = 0.017 * Math.sin((s - 30) * 0.055);
-      bank = curvature * 14.0;
+      if (s >= 42 && s <= 110) {
+        const u = (s - 42) / 68;
+        curvature = (Math.PI / 68) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Right U-Turn
+      } else if (s >= 168 && s <= 232) {
+        const u = (s - 168) / 64;
+        curvature = -(Math.PI / 64) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Left U-Turn
+      }
+      bank = curvature * 9.0;
     }
 
     const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
@@ -136,7 +155,7 @@ export function buildTrackSpline(id) {
     return bestS;
   }
 
-  return { id, length, startS: 5, finishS: 280, pts, ds, sample, findNearestS, minY };
+  return { id, length, startS: 5, finishS: 274, pts, ds, sample, findNearestS, minY };
 }
 
 /**

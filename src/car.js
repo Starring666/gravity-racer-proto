@@ -725,7 +725,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const isSoap = !!modSpec.soapSlide;
   // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
   const chassisFriction = isSoap ? 0.002 : 0.045;
-  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.85 + 0.18;
+  // 低趴超跑离地间隙
+  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.72 + 0.04;
 
   // Initial world pose aligned to starting ramp frame (T, U, R)
   const startPos = startFrame.pos.clone().addScaledVector(startFrame.U, rideH);
@@ -742,10 +743,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Smooth Rounded-Corner Chassis Collider (zero restitution so it hugs guardrails instead of bouncing!)
+  // Smooth Rounded-Corner Chassis Collider (low-slung profile matching smaller tucked wheels)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.26, 0.12, 0.48, 0.18)
-      .setTranslation(0.02, 0.04, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.30, 0.11, 0.50, 0.12)
+      .setTranslation(0.02, 0.09, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
       .setRestitution(0.0),
@@ -888,13 +889,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   scene.add(rootGroup);
 
-  // --- 4 Perfectly Round 48-Segment 3D Wheels ---
+  // --- 4 Perfectly Round 48-Segment Low-Slung Wheels (tucked flush INSIDE body width 0.72m!) ---
   const wheelMeshes = [];
+  const wheelZ = 0.69 - wheelSpec.width * 0.5; // 外胎壁严格内收在 0.69m 内，绝不超出 0.74m 车身！
   const wheelAnchors = [
-    new THREE.Vector3( 0.98, -0.04, -0.68), // FL
-    new THREE.Vector3( 0.98, -0.04,  0.68), // FR
-    new THREE.Vector3(-0.98, -0.04, -0.68), // RL
-    new THREE.Vector3(-0.98, -0.04,  0.68), // RR
+    new THREE.Vector3( 0.96, -0.02, -wheelZ), // FL
+    new THREE.Vector3( 0.96, -0.02,  wheelZ), // FR
+    new THREE.Vector3(-0.96, -0.02, -wheelZ), // RL
+    new THREE.Vector3(-0.96, -0.02,  wheelZ), // RR
   ];
 
   // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）

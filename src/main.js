@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=26';
-import { buildRapierCar } from './car.js?v=26';
-import { GhostSystem } from './ghost.js?v=26';
-import { drawAttitudeHUD } from './hud.js?v=26';
-import { LATEST_BUILD } from './changelog.js?v=26';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=27';
+import { buildRapierCar } from './car.js?v=27';
+import { GhostSystem } from './ghost.js?v=27';
+import { drawAttitudeHUD } from './hud.js?v=27';
+import { LATEST_BUILD } from './changelog.js?v=27';
 
 // --- App State ---
 const state = {
@@ -562,6 +562,16 @@ slComZ.addEventListener('input', () => {
   valComZ.textContent = v < -0.05 ? `偏左 (${v.toFixed(2)})` : v > 0.05 ? `偏右 (+${v.toFixed(2)})` : '居中 (0.00)';
   resetToGarage();
 });
+
+const slBrightness = document.getElementById('slider-brightness');
+const valBrightness = document.getElementById('val-brightness');
+if (slBrightness && valBrightness) {
+  slBrightness.addEventListener('input', () => {
+    const v = parseFloat(slBrightness.value);
+    renderer.toneMappingExposure = v;
+    valBrightness.textContent = `${Math.round((v / 1.15) * 100)}%`;
+  });
+}
 
 document.querySelectorAll('#wheel-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
