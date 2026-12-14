@@ -19,15 +19,19 @@ export const TRACK_META = {
     name: '折叠搓衣板',
     desc: '立体折叠 U 形弯 + 连续波浪搓衣板，考验低趴悬架与 3D 重心稳定！',
   },
+  mega2k: {
+    name: '2km终极过山车',
+    desc: '2000m 史诗级立体巨塔：4 座 360° 垂直大回环 + 540° 螺旋下潜塔 + 9 连发夹 U 弯 + 2 处短距断崖飞跃！',
+  },
 };
 
 export function buildTrackSpline(id) {
-  const length = id === 'coaster' ? 440 : 290;
+  const length = id === 'mega2k' ? 2020 : id === 'coaster' ? 440 : 290;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
-  let x = 0, y = id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = id === 'mega2k' ? 450 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   for (let i = 0; i <= n; i++) {
@@ -39,7 +43,83 @@ export function buildTrackSpline(id) {
     let bank = 0;
     let isGap = false;
 
-    if (id === 'coaster') {
+    if (id === 'mega2k') {
+      // 2000m 史诗级立体风火轮巨塔：4×360°垂直水滴回环 + 3×螺旋下潜(含540°大螺旋) + 9×U型/发夹急弯 + 2×短距安全断崖！
+      const loopRanges = [
+        { start: 72,   len: 70, shift: 5.2 },  // 360° 大回环 #1
+        { start: 626,  len: 70, shift: 5.2 },  // 360° 大回环 #2
+        { start: 1260, len: 70, shift: 5.2 },  // 360° 大回环 #3
+        { start: 1860, len: 70, shift: 5.2 },  // 360° 终极回环 #4
+      ];
+      let inLoop = false;
+      for (const lp of loopRanges) {
+        if (s >= lp.start && s <= lp.start + lp.len) {
+          const u = (s - lp.start) / lp.len;
+          pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
+          loopLatStep = (lp.shift / lp.len) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+          bank = 0;
+          inLoop = true;
+          break;
+        }
+      }
+
+      if (!inLoop) {
+        // 默认持续下坡保持高动能，仅在回环前陡坡蓄速并平滑拉平入环
+        slope = -0.22;
+
+        // 4 个 360° 回环前的陡坡蓄速与平滑入环段
+        if (s < 58) slope = -0.68;
+        else if (s < 72) slope = -0.68 * Math.cos(((s - 58) / 14) * Math.PI * 0.5);
+        else if (s >= 142 && s < 156) slope = -0.22 * ((s - 142) / 14);
+        // 短距安全断崖 #1（14m 短缝，落地坡显著低于起跳台，轻松飞跃不卡边）
+        else if (s >= 472 && s < 498) slope = -0.45;
+        else if (s >= 498 && s < 512) slope = 0.16 * Math.sin(((s - 498) / 14) * Math.PI);
+        else if (s >= 512 && s <= 526) { isGap = true; slope = -0.36; }
+        // 回环 #2 蓄速段
+        else if (s >= 540 && s < 612) slope = -0.58;
+        else if (s >= 612 && s < 626) slope = -0.58 * Math.cos(((s - 612) / 14) * Math.PI * 0.5);
+        else if (s >= 696 && s < 710) slope = -0.22 * ((s - 696) / 14);
+        // 短距安全断崖 #2（14m 短缝）
+        else if (s >= 1090 && s < 1116) slope = -0.45;
+        else if (s >= 1116 && s < 1130) slope = 0.16 * Math.sin(((s - 1116) / 14) * Math.PI);
+        else if (s >= 1130 && s <= 1144) { isGap = true; slope = -0.36; }
+        // 回环 #3 蓄速段
+        else if (s >= 1170 && s < 1246) slope = -0.58;
+        else if (s >= 1246 && s < 1260) slope = -0.58 * Math.cos(((s - 1246) / 14) * Math.PI * 0.5);
+        else if (s >= 1330 && s < 1344) slope = -0.22 * ((s - 1330) / 14);
+        // 回环 #4 终极蓄速段
+        else if (s >= 1796 && s < 1846) slope = -0.62;
+        else if (s >= 1846 && s < 1860) slope = -0.62 * Math.cos(((s - 1846) / 14) * Math.PI * 0.5);
+        else if (s >= 1930 && s < 1944) slope = -0.18 * ((s - 1930) / 14);
+        else if (s >= 1944) slope = -0.16;
+
+        // 密集立体弯道组合（少量直道，大量 U 弯、发夹弯与多层向下螺旋弯！）
+        const turns = [
+          { a: 162,  b: 226,  ang:  Math.PI },         // 180° 右 U 弯
+          { a: 234,  b: 374,  ang: -2.0 * Math.PI },   // 360° 左螺旋下潜塔
+          { a: 384,  b: 446,  ang:  Math.PI },         // 180° 右 U 弯
+          { a: 706,  b: 764,  ang: -Math.PI },         // 180° 左 U 弯
+          { a: 770,  b: 828,  ang:  Math.PI },         // 180° 右 U 弯
+          { a: 834,  b: 878,  ang: -0.85 * Math.PI },  // 153° 左发夹急弯
+          { a: 886,  b: 1074, ang:  3.0 * Math.PI },   // 540°（1.5 圈！）超级右螺旋下潜巨塔
+          { a: 1342, b: 1396, ang: -Math.PI },         // 180° 左急 U 弯
+          { a: 1402, b: 1456, ang:  Math.PI },         // 180° 右急 U 弯
+          { a: 1462, b: 1516, ang: -Math.PI },         // 180° 左急 U 弯
+          { a: 1524, b: 1674, ang:  2.0 * Math.PI },   // 360° 右螺旋下潜塔
+          { a: 1682, b: 1736, ang: -Math.PI },         // 180° 左 U 弯
+          { a: 1742, b: 1790, ang:  Math.PI },         // 180° 右 U 弯
+        ];
+        for (const t of turns) {
+          if (s >= t.a && s <= t.b) {
+            const len = t.b - t.a;
+            const u = (s - t.a) / len;
+            curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+            break;
+          }
+        }
+        bank = isGap ? 0 : -curvature * 7.0;
+      }
+    } else if (id === 'coaster') {
       // 无断崖极限过山车：72m 大俯冲 -> 真实水滴形克洛索缓和 360° 垂直大回环(入环半径17.1m防铲底、顶环8.2m 2.6G稳吸) -> 180°右U弯 -> 270°左螺旋 -> 双U弯！
       const loopStart = 72;
       const loopLen = 70; // 真实过山车水滴形缓和回环（高 ~19.2m，侧移 8.5m 绝不相交）
@@ -245,7 +325,7 @@ export function buildTrackSpline(id) {
     return bestS;
   }
 
-  return { id, length, startS: 5, finishS: length - 16, pts, ds, sample, findNearestS, minY };
+  return { id, length, startS: 5, finishS: id === 'mega2k' ? 2000 : length - 16, pts, ds, sample, findNearestS, minY };
 }
 
 /**
@@ -295,10 +375,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     physIndices.push(i0, i1, i2, i0, i2, i3);
   }
 
-  const segStep = trackId === 'coaster' ? 0.5 : 1.0; // 360° 过山车环采用 0.5m 高密细分，圆环弧度丝滑无折角
-  for (let s = 0; s < spline.length - segStep; s += segStep) {
+  // 自适应细分：在 360° 垂直回环区段用 0.5m 高密细分保证圆环无折角，2km 长图常规段用 1.0m 兼顾高帧率！
+  let s = 0;
+  while (s < spline.length - 0.5) {
     const a = spline.sample(s);
-    const b = spline.sample(s + segStep);
+    const segStep = (trackId === 'coaster' || a.U.y < 0.72) ? 0.5 : 1.0;
+    const nextS = Math.min(spline.length - 0.001, s + segStep);
+    const b = spline.sample(nextS);
+    const prevS = Math.max(0, s - segStep);
+    s = nextS;
     if (a.isGap || b.isGap) continue;
 
     const pt = (fr, rOff, uOff) =>
@@ -359,8 +444,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
 
     // Solid end-caps at start, finish, and gap boundaries
-    const prevGap = s === 0 || spline.sample(Math.max(0, s - segStep)).isGap;
-    const nextGap = s + segStep >= spline.length - segStep || spline.sample(Math.min(spline.length - 0.1, s + segStep * 1.5)).isGap;
+    const prevGap = prevS === 0 || spline.sample(prevS).isGap;
+    const nextGap = nextS >= spline.length - 0.6 || spline.sample(Math.min(spline.length - 0.1, nextS + segStep * 0.6)).isGap;
     if (prevGap) {
       pushQuad(aBotL, aBotR, aInR, aInL);
       pushQuad(aBotL, aInL, aInLT, aOutLT);
@@ -441,7 +526,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     roughness: 0.65,
     metalness: 0.35,
   });
-  for (let s = 12; s < spline.length - 8; s += 20) {
+  const pillarStep = trackId === 'mega2k' ? 50 : 20;
+  for (let s = 12; s < spline.length - 8; s += pillarStep) {
     const fr = spline.sample(s);
     if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
     const h = fr.pos.y - deckThick - floorY;
@@ -484,7 +570,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group.add(gateGroup);
   }
 
-  for (let s = 50; s < spline.finishS - 15; s += 50) {
+  const archStep = trackId === 'mega2k' ? 100 : 50;
+  for (let s = archStep; s < spline.finishS - 15; s += archStep) {
     const fr = spline.sample(s);
     if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }

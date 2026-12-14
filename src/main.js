@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=77';
-import { buildRapierCar } from './car.js?v=77';
-import { GhostSystem } from './ghost.js?v=77';
-import { drawAttitudeHUD } from './hud.js?v=77';
-import { LATEST_BUILD } from './changelog.js?v=77';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=78';
+import { buildRapierCar } from './car.js?v=78';
+import { GhostSystem } from './ghost.js?v=78';
+import { drawAttitudeHUD } from './hud.js?v=78';
+import { LATEST_BUILD } from './changelog.js?v=78';
 
 // --- App State ---
 const state = {
@@ -41,9 +41,9 @@ const hudCanvas = document.getElementById('hud-canvas');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xedf0f5);
-scene.fog = new THREE.Fog(0xedf0f5, 110, 320);
+scene.fog = new THREE.Fog(0xedf0f5, 160, 560);
 
-const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 500);
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 850);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

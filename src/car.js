@@ -680,9 +680,9 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
   // 2) 盒投影视差修正环境贴图 (Box-Projected / Parallax-Corrected IBL)：赋予展厅天顶与侧墙真实有限空间尺寸，
   //    哪怕直道平推行驶，灯带反光也会按真实物理视差从车头丝滑掠过车尾，彻底消除“反光焊死在车上”！
   if (!isGhost) {
-    const envBoxMin = new THREE.Vector3(-55, -20, -75);
-    const envBoxMax = new THREE.Vector3(115, 92, 85);
-    const envRoomPos = new THREE.Vector3(30, 36, 5);
+    const envBoxMin = new THREE.Vector3(-120, -40, -140);
+    const envBoxMax = new THREE.Vector3(220, 480, 180);
+    const envRoomPos = new THREE.Vector3(50, 220, 20);
 
     const applyCarReflectionShader = (mat) => {
       mat.onBeforeCompile = (shader) => {
