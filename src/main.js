@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=98';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=98';
-import { GhostSystem } from './ghost.js?v=98';
-import { drawAttitudeHUD } from './hud.js?v=98';
-import { LATEST_BUILD } from './changelog.js?v=98';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=99';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=99';
+import { GhostSystem } from './ghost.js?v=99';
+import { drawAttitudeHUD } from './hud.js?v=99';
+import { LATEST_BUILD } from './changelog.js?v=99';
 
 function makeDefaultCarConfig() {
   return {
@@ -440,14 +440,16 @@ function updateFreeCam(dt) {
   const cy = Math.cos(fc.yaw), sy = Math.sin(fc.yaw);
   const cp = Math.cos(fc.pitch), sp = Math.sin(fc.pitch);
   const fwd = new THREE.Vector3(cy * cp, sp, sy * cp);
-  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+  // WASD 严格控制水平面（XZ）前后左右，不受镜头俯仰角影响；Q 上升，E 下降
+  const fwdH = new THREE.Vector3(cy, 0, sy);
+  const rightH = new THREE.Vector3(-sy, 0, cy);
 
-  if (state.keys['KeyW'] || state.keys['ArrowUp']) { fc.x += fwd.x * spd; fc.y += fwd.y * spd; fc.z += fwd.z * spd; }
-  if (state.keys['KeyS'] || state.keys['ArrowDown']) { fc.x -= fwd.x * spd; fc.y -= fwd.y * spd; fc.z -= fwd.z * spd; }
-  if (state.keys['KeyD'] || state.keys['ArrowRight']) { fc.x += right.x * spd; fc.y += right.y * spd; fc.z += right.z * spd; }
-  if (state.keys['KeyA'] || state.keys['ArrowLeft']) { fc.x -= right.x * spd; fc.y -= right.y * spd; fc.z -= right.z * spd; }
-  if (state.keys['KeyE']) fc.y += spd;
-  if (state.keys['KeyQ']) fc.y -= spd;
+  if (state.keys['KeyW'] || state.keys['ArrowUp']) { fc.x += fwdH.x * spd; fc.z += fwdH.z * spd; }
+  if (state.keys['KeyS'] || state.keys['ArrowDown']) { fc.x -= fwdH.x * spd; fc.z -= fwdH.z * spd; }
+  if (state.keys['KeyD'] || state.keys['ArrowRight']) { fc.x += rightH.x * spd; fc.z += rightH.z * spd; }
+  if (state.keys['KeyA'] || state.keys['ArrowLeft']) { fc.x -= rightH.x * spd; fc.z -= rightH.z * spd; }
+  if (state.keys['KeyQ']) fc.y += spd;
+  if (state.keys['KeyE']) fc.y -= spd;
 
   camera.position.set(fc.x, fc.y, fc.z);
   camera.up.set(0, 1, 0);
