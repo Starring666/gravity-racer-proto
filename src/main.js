@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=47';
-import { buildRapierCar } from './car.js?v=47';
-import { GhostSystem } from './ghost.js?v=47';
-import { drawAttitudeHUD } from './hud.js?v=47';
-import { LATEST_BUILD } from './changelog.js?v=47';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=48';
+import { buildRapierCar } from './car.js?v=48';
+import { GhostSystem } from './ghost.js?v=48';
+import { drawAttitudeHUD } from './hud.js?v=48';
+import { LATEST_BUILD } from './changelog.js?v=48';
 
 // --- App State ---
 const state = {
@@ -271,17 +271,8 @@ function rebuildCar() {
   if (state.car2Enabled) {
     secondCarS = currentTrack.spline.startS;
     secondSpringRef.fired = false;
-    const car2Config = {
-      ...state.config,
-      weightMass: 2.5,
-      comX: 0.15,
-      comY: 0.05,
-      comZ: 0.0,
-      wheel: 'standard',
-      mod: 'none',
-    };
     secondCar = buildRapierCar(
-      car2Config,
+      state.config,
       startFrame,
       scene,
       world,
