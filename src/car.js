@@ -1131,7 +1131,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const Fn = Math.min(280, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+        const Fn = Math.min(540, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
 
         // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
         body.addForceAtPoint(
@@ -1227,7 +1227,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             ptVel.copy(vAng).cross(rVec).add(vLin);
             const vOut = ptVel.dot(trackFrame.R) * wallSign;
 
-            const wallF = Math.min(560, Math.max(0, pen * 420 + pen * pen * 2400 + vOut * 34));
+            const wallF = Math.min(920, Math.max(0, pen * 560 + pen * pen * 3200 + vOut * 42));
             const vTan = ptVel.dot(trackFrame.T);
             const wallDragF = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * (isSoap ? 0.0005 : wheelSpec.rollDrag) * wallF : 0;
 

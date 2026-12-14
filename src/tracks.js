@@ -23,7 +23,7 @@ export function buildTrackSpline(id) {
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
-  let x = 0, y = 58, z = 0;
+  let x = 0, y = 74, z = 0;
   let yaw = 0;
 
   for (let i = 0; i <= n; i++) {
@@ -34,8 +34,8 @@ export function buildTrackSpline(id) {
     let isGap = false;
 
     if (id === 'hotwheels') {
-      // Compact 3D tabletop switchback: Drop -> 180° Right U-Turn -> Mid Drop -> 180° Left U-Turn -> Final Sprint!
-      if (s < 46) slope = -0.52 * (1 - 0.35 * (s / 46));
+      // Compact 3D tabletop switchback: Steep Hot Wheels Drop -> 180° Right U-Turn -> Mid Drop -> 180° Left U-Turn -> Final Sprint!
+      if (s < 46) slope = -0.68 * (1 - 0.35 * (s / 46)); // 43° 经典风火轮大俯冲发车台，松手瞬间爆发提速！
       else if (s < 118) slope = -0.22; // Descending through 180° Right U-turn (drops ~16m cleanly underneath!)
       else if (s < 162) slope = -0.20;
       else if (s < 234) slope = -0.18; // Descending through 180° Left U-turn (drops another ~13m!)
@@ -53,8 +53,9 @@ export function buildTrackSpline(id) {
       bank = -curvature * 7.2;
     } else if (id === 'spiral') {
       // Compact 270° Spiral Left Descent -> Launch Ramp -> Gap Jump -> 180° Right U-Turn -> Finish!
-      if (s < 88) slope = -0.36;
-      else if (s < 108) slope = 0.22 * Math.sin((Math.PI * (s - 88)) / 20);
+      if (s < 24) slope = -0.62; // 陡坡急冲发车，瞬间进入高速螺旋！
+      else if (s < 88) slope = -0.38;
+      else if (s < 108) slope = 0.25 * Math.sin((Math.PI * (s - 88)) / 20);
       else if (s >= 108 && s <= 128) {
         isGap = true;
         slope = -0.34; // 落地坡低于起跳台，高速可顺滑飞跃，低速则会撞上实体断崖端面坠落
@@ -71,7 +72,7 @@ export function buildTrackSpline(id) {
       bank = isGap ? 0 : -curvature * 7.0;
     } else {
       // Compact Folded Washboards: Steep Start -> 180° Right U-Turn -> Washboard Straight -> 180° Left U-Turn -> Finish!
-      if (s < 42) slope = -0.54 * (1 - 0.35 * (s / 42));
+      if (s < 42) slope = -0.68 * (1 - 0.35 * (s / 42));
       else {
         slope = -0.18;
         if ((s >= 112 && s <= 168) || (s >= 232 && s <= 276)) {

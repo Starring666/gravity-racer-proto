@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=36';
-import { buildRapierCar } from './car.js?v=36';
-import { GhostSystem } from './ghost.js?v=36';
-import { drawAttitudeHUD } from './hud.js?v=36';
-import { LATEST_BUILD } from './changelog.js?v=36';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=37';
+import { buildRapierCar } from './car.js?v=37';
+import { GhostSystem } from './ghost.js?v=37';
+import { drawAttitudeHUD } from './hud.js?v=37';
+import { LATEST_BUILD } from './changelog.js?v=37';
 
 // --- App State ---
 const state = {
@@ -804,7 +804,7 @@ if (noticeModal) {
 // --- Boot Rapier3D WASM ---
 async function boot() {
   await RAPIER.init();
-  world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+  world = new RAPIER.World({ x: 0, y: -42.0, z: 0 }); // 匹配风火轮微缩比例的高重力加速度，放手即弹射起飞！
   loadingOverlay.classList.add('hidden');
   loadTrack('hotwheels');
   requestAnimationFrame(animate);
