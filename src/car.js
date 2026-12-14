@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=92';
+import { WHEELS, MODS } from './parts.js?v=93';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -925,7 +925,13 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
  */
 export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
   const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
-  const modSpec = MODS[config.mod] || MODS.none;
+  // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组）
+  const activeMods = Array.isArray(config.mods)
+    ? config.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3)
+    : (config.mod && config.mod !== 'none' && MODS[config.mod] ? [config.mod] : []);
+  const hasMod = (id) => activeMods.includes(id);
+  const totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
+  const nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
   const paintColor = options.paintColor !== undefined ? options.paintColor : 0xc80e0c;
   const lateralOffset = options.lateralOffset || 0;
 
@@ -944,7 +950,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const profile = extractCarPhysicsProfile(rootGroup, wheelSpec);
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
 
-  const isSoap = !!modSpec.soapSlide;
+  const isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
   const chassisFriction = isSoap ? 0.001 : 0.008;
@@ -1006,13 +1012,22 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     );
   }
 
-  // Extra Mod Mass Collider (pure mass contributor for Melting Ice, collision groups = 0!)
+  // Extra Mod Mass Colliders (ice melts dynamically; other installed mods contribute fixed mass, collision groups = 0!)
   let iceCol = null;
-  if (modSpec.extraMass > 0.05) {
+  if (hasMod('ice')) {
     iceCol = world.createCollider(
       RAPIER.ColliderDesc.cuboid(0.22, 0.18, 0.22)
         .setTranslation(-0.35, 0.52, 0)
-        .setMass(modSpec.extraMass)
+        .setMass(MODS.ice.extraMass)
+        .setCollisionGroups(0),
+      body
+    );
+  }
+  if (nonIceModMass > 0.05) {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.18, 0.12, 0.18)
+        .setTranslation(-0.20, 0.28, 0)
+        .setMass(nonIceModMass)
         .setCollisionGroups(0),
       body
     );
@@ -1058,8 +1073,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     rootGroup.add(ingot);
   }
 
-  // Special Mod Visuals (all upgraded with clean C-bevels!)
-  if (config.mod === 'spoiler') {
+  // Special Mod Visuals (up to 3 mods can be mounted simultaneously!)
+  if (hasMod('spoiler')) {
     const pylonGeo = makeBeveledBox(0.14, 0.44, 0.07, 0.012);
     for (const side of [-0.34, 0.34]) {
       const p = new THREE.Mesh(pylonGeo, carbonMat);
@@ -1072,7 +1087,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     wing.rotation.z = 0.14;
     wing.castShadow = true;
     rootGroup.add(wing);
-  } else if (config.mod === 'ice') {
+  }
+  if (hasMod('ice')) {
     const iceMat = new THREE.MeshPhysicalMaterial({
       color: 0x8be2ff,
       roughness: 0.08,
@@ -1087,7 +1103,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     iceMesh.castShadow = true;
     rootGroup.add(iceMesh);
     modVisuals.iceMesh = iceMesh;
-  } else if (config.mod === 'spring') {
+  }
+  if (hasMod('spring')) {
     const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.72 });
     const pistonGroup = new THREE.Group();
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.46, 24), springMat);
@@ -1098,7 +1115,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     pistonGroup.position.set(-1.74, 0.10, 0);
     rootGroup.add(pistonGroup);
     modVisuals.piston = pistonGroup;
-  } else if (config.mod === 'soap') {
+  }
+  if (hasMod('soap')) {
     const soapMat = new THREE.MeshPhysicalMaterial({
       color: 0x5eead4,
       roughness: 0.06,
@@ -1109,12 +1127,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const plate = new THREE.Mesh(makeBeveledBox(2.75, 0.08, 1.36, 0.022), soapMat);
     plate.position.set(0, -0.18, 0);
     rootGroup.add(plate);
-  } else if (config.mod === 'magnet') {
+  }
+  if (hasMod('magnet')) {
     const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.58 });
     const bar = new THREE.Mesh(makeBeveledBox(0.92, 0.10, 0.90, 0.022), magMat);
     bar.position.set(0, -0.19, 0);
     rootGroup.add(bar);
-  } else if (config.mod === 'doors') {
+  }
+  if (hasMod('doors')) {
     // 两侧前铰链式弹射超车门：平时紧贴车身，追尾前车时双侧同步弹开再收回完成变道超车！
     const doorGeo = makeBeveledBox(1.16, 0.34, 0.085, 0.018);
     const trimGeo = makeBeveledBox(1.10, 0.055, 0.095, 0.012);
@@ -1336,9 +1356,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 1. Melting Ice Mass Update
     let iceRemain = 1;
-    if (config.mod === 'ice' && iceCol) {
-      iceRemain = Math.max(0, 1 - raceTime / modSpec.meltSec);
-      const newIceMass = Math.max(0.05, modSpec.extraMass * iceRemain);
+    if (hasMod('ice') && iceCol) {
+      iceRemain = Math.max(0, 1 - raceTime / MODS.ice.meltSec);
+      const newIceMass = Math.max(0.05, MODS.ice.extraMass * iceRemain);
       iceCol.setMass(newIceMass);
       if (modVisuals.iceMesh) {
         const sc = Math.max(0.02, Math.cbrt(iceRemain));
@@ -1348,13 +1368,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 2. Timed Spring Booster
-    if (config.mod === 'spring' && !springFiredRef.fired && raceTime >= modSpec.triggerSec) {
+    if (hasMod('spring') && !springFiredRef.fired && raceTime >= MODS.spring.triggerSec) {
       springFiredRef.fired = true;
       body.applyImpulse(
         {
-          x: fwdW.x * modSpec.boostImpulse,
-          y: fwdW.y * modSpec.boostImpulse,
-          z: fwdW.z * modSpec.boostImpulse,
+          x: fwdW.x * MODS.spring.boostImpulse,
+          y: fwdW.y * MODS.spring.boostImpulse,
+          z: fwdW.z * MODS.spring.boostImpulse,
         },
         true
       );
@@ -1443,7 +1463,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
         // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
         // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
@@ -1748,7 +1768,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const airGroundMult = groundedCount === 0
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
-      const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0) * airGroundMult;
+      const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * airGroundMult;
       // 尾流减阻（最高降低 69.3% 空气阻力，较 v0.85 提升 10%）+ 适度低压吸力前推
       const dragMult = 1.0 - 0.693 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
@@ -1770,7 +1790,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const velLat = vLin.dot(rightW) / speed; // sin(侧滑角)
         const yawRate = vAng.dot(upW);
         const aeroYawTorque = THREE.MathUtils.clamp(
-          (-velLat * speed * 0.42 - yawRate * 3.8) * (config.mod === 'spoiler' ? 1.5 : 1.0),
+          (-velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0),
           -45,
           45
         );
@@ -1819,9 +1839,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 5. Spoiler Downforce & Mid-Air Stabilization
     // 严格遵守空气动力学定律：下压力方向必须垂直于速度向量 vLin（绝不做正功！彻底根治腾空抬头时尾翼变“火箭推进器”越飞越快的严重 Bug！）
-    if (config.mod === 'spoiler' && speed > 1.0) {
+    if (hasMod('spoiler') && speed > 1.0) {
       const vAirFwd = Math.max(0, vLin.dot(fwdW));
-      const df = Math.min(mass * 38, modSpec.downforce * vAirFwd * vAirFwd);
+      const df = Math.min(mass * 38, MODS.spoiler.downforce * vAirFwd * vAirFwd);
       if (df > 0.1) {
         const vHat = vLin.clone().divideScalar(speed);
         const dfDir = upW.clone().negate();
@@ -1835,9 +1855,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (groundedCount === 0) {
         body.setAngvel(
           {
-            x: av.x * Math.max(0, 1 - modSpec.pitchStab * dt),
-            y: av.y * Math.max(0, 1 - modSpec.pitchStab * dt),
-            z: av.z * Math.max(0, 1 - modSpec.pitchStab * dt),
+            x: av.x * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
+            y: av.y * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
+            z: av.z * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
           },
           true
         );
@@ -1846,19 +1866,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 6. Magnet Track Attraction (casts a center ray downward to pull car toward track surface!)
     let magnetActive = false;
-    if (config.mod === 'magnet') {
+    if (hasMod('magnet')) {
       const mRay = new RAPIER.Ray({ x: pThree.x, y: pThree.y, z: pThree.z }, downDir);
       const mHit = world.castRayAndGetNormal(mRay, 2.8, false, excludeDynFlag);
       if (mHit) {
         magnetActive = true;
-        const mf = modSpec.magForce * mass * 0.22;
+        const mf = MODS.magnet.magForce * mass * 0.22;
         body.addForce({ x: -mHit.normal.x * mf, y: -mHit.normal.y * mf, z: -mHit.normal.z * mf }, true);
       }
     }
 
-    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：真正追尾碰到前车时触发！双侧车门同步弹开再收回 + 强劲横移冲量变道超车，10s 冷却)
+    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：真正追尾碰到前车时触发！双侧车门同步弹开再收回 + 强劲横移冲量变道超车，CD 可调 0~10s)
     let doorActive = false;
-    if (config.mod === 'doors') {
+    if (hasMod('doors')) {
       const DOOR_DUR = 0.55;
       if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
 
@@ -1875,7 +1895,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const spaceRight = (trackHalfWidth || 2.0) - leadLat;
           doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
           doorTimer = DOOR_DUR;
-          doorCooldown = modSpec.doorCooldown || 5.0;
+          doorCooldown = config.doorCooldown !== undefined ? config.doorCooldown : (MODS.doors.doorCooldown ?? 5.0);
 
           // 纯侧向弹簧冲量变道（仅沿 trackFrame.R，零前向加速！依靠自身速度与尾流完成纯变道超车）
           const dfMult = config.doorForce || 2.0;

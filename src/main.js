@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=92';
-import { buildRapierCar } from './car.js?v=92';
-import { GhostSystem } from './ghost.js?v=92';
-import { drawAttitudeHUD } from './hud.js?v=92';
-import { LATEST_BUILD } from './changelog.js?v=92';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=93';
+import { buildRapierCar } from './car.js?v=93';
+import { GhostSystem } from './ghost.js?v=93';
+import { drawAttitudeHUD } from './hud.js?v=93';
+import { LATEST_BUILD } from './changelog.js?v=93';
 
 function makeDefaultCarConfig() {
   return {
@@ -13,7 +13,7 @@ function makeDefaultCarConfig() {
     comY: 0.05, // -0.10 (超低重心) .. +0.55 (高重心)
     comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
-    mod: 'none',
+    mods: [],   // 最多同时安装 3 个改装配件
   };
 }
 
@@ -29,7 +29,8 @@ const state = {
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
-    doorForce: 2.0, // 两车共享的超车门侧向弹力倍率
+    doorForce: 2.0,    // 两车共享的超车门侧向弹力倍率
+    doorCooldown: 5.0, // 两车共享的超车门冷却时间 (0~10s)
   },
   carConfigs: [makeDefaultCarConfig(), makeDefaultCarConfig()],
   raceTime: 0,
@@ -581,20 +582,21 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      // Status Pills (follow currently focused car's independent config!)
+      // Status Pills (follow currently focused car's independent multi-mod config!)
       const focusCfg = state.carConfigs[state.car2Enabled ? state.focusCar : 0];
+      const focusMods = focusCfg.mods || [];
       const focusSpring = (state.car2Enabled && state.focusCar === 1) ? secondSpringRef : state.springRef;
       const pills = [];
-      if (focusCfg.mod === 'ice') pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
-      if (focusCfg.mod === 'spring') {
+      if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(iceRemain * 100)}%`);
+      if (focusMods.includes('spring')) {
         pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
       }
       if (magnetActive) pills.push('磁力吸轨激活');
       if (telemetry.doorActive) pills.push('弹射超车门展开 · 变道超车!');
       if (telemetry.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(telemetry.draftFactor * 100)}%`);
-      if (telemetry.rubbingWall !== 0) pills.push(focusCfg.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
-      if (focusCfg.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
-      if (focusCfg.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
+      if (telemetry.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
+      if (focusMods.includes('spoiler') && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
+      if (focusMods.includes('soap') && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
       else if (isFlipped) pills.push('车辆翻覆!');
       statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
 
@@ -678,12 +680,16 @@ function getTuneCfg() {
   return state.carConfigs[state.car2Enabled ? state.tuneCar : 0];
 }
 
+const modCountBadge = document.getElementById('mod-count-badge');
 const doorForceRow = document.getElementById('door-force-row');
 const slDoorForce = document.getElementById('slider-door-force');
 const valDoorForce = document.getElementById('val-door-force');
+const slDoorCd = document.getElementById('slider-door-cd');
+const valDoorCd = document.getElementById('val-door-cd');
 
 function syncTuningUIFromCar() {
   const cfg = getTuneCfg();
+  const mods = cfg.mods || [];
   slWeight.value = String(cfg.weightMass);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
   slComX.value = String(cfg.comX);
@@ -696,17 +702,24 @@ function syncTuningUIFromCar() {
     b.classList.toggle('active', b.dataset.wheel === cfg.wheel);
   });
   document.querySelectorAll('#mod-selector button').forEach((b) => {
-    b.classList.toggle('active', b.dataset.mod === cfg.mod);
+    const isAct = b.dataset.mod === 'none' ? mods.length === 0 : mods.includes(b.dataset.mod);
+    b.classList.toggle('active', isAct);
   });
+  if (modCountBadge) modCountBadge.textContent = `${mods.length}/3`;
   document.querySelectorAll('#car-tune-selector button').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.car) === state.tuneCar);
   });
   if (doorForceRow && slDoorForce && valDoorForce) {
-    const anyDoors = state.carConfigs[0].mod === 'doors' || (state.car2Enabled && state.carConfigs[1].mod === 'doors');
+    const anyDoors = state.carConfigs[0].mods.includes('doors') || (state.car2Enabled && state.carConfigs[1].mods.includes('doors'));
     doorForceRow.classList.toggle('hidden', !anyDoors);
     const df = state.config.doorForce ?? 2.0;
     slDoorForce.value = String(df);
     valDoorForce.textContent = `${df.toFixed(2)}×`;
+    if (slDoorCd && valDoorCd) {
+      const cd = state.config.doorCooldown ?? 5.0;
+      slDoorCd.value = String(cd);
+      valDoorCd.textContent = `${cd.toFixed(1)} s`;
+    }
   }
 }
 
@@ -715,6 +728,15 @@ if (slDoorForce && valDoorForce) {
     const v = parseFloat(slDoorForce.value);
     state.config.doorForce = v;
     valDoorForce.textContent = `${v.toFixed(2)}×`;
+    resetToGarage();
+  });
+}
+
+if (slDoorCd && valDoorCd) {
+  slDoorCd.addEventListener('input', () => {
+    const v = parseFloat(slDoorCd.value);
+    state.config.doorCooldown = v;
+    valDoorCd.textContent = `${v.toFixed(1)} s`;
     resetToGarage();
   });
 }
@@ -783,9 +805,19 @@ document.querySelectorAll('#wheel-selector button').forEach((btn) => {
 
 document.querySelectorAll('#mod-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('#mod-selector button').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    getTuneCfg().mod = btn.dataset.mod;
+    const cfg = getTuneCfg();
+    const id = btn.dataset.mod;
+    if (id === 'none') {
+      cfg.mods = [];
+    } else {
+      const idx = cfg.mods.indexOf(id);
+      if (idx >= 0) {
+        cfg.mods.splice(idx, 1);
+      } else {
+        if (cfg.mods.length >= 3) cfg.mods.shift(); // 满 3 个时自动替换最早装入的配件
+        cfg.mods.push(id);
+      }
+    }
     syncTuningUIFromCar();
     resetToGarage();
   });

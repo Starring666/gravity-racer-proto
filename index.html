@@ -184,11 +184,11 @@
     </div>
 
     <div class="panel-section">
-      <h2>4. 脑洞改装件 SPECIAL MOD</h2>
+      <h2>4. 脑洞改装件 SPECIAL MOD <span id="mod-count-badge" style="float:right;font-weight:700;color:#e63b22;">0/3</span></h2>
       <div class="option-grid cols-2" id="mod-selector">
         <button data-mod="none" class="option-card active">
           <span class="opt-title">无改装</span>
-          <span class="opt-sub">素车基准</span>
+          <span class="opt-sub">清空全部配件</span>
         </button>
         <button data-mod="spoiler" class="option-card">
           <span class="opt-title">晶体GT尾翼</span>
@@ -212,15 +212,24 @@
         </button>
         <button data-mod="doors" class="option-card" style="grid-column: span 2;">
           <span class="opt-title">弹射超车门</span>
-          <span class="opt-sub">追尾碰到前车触发双门弹射变道超车 (5s 冷却)</span>
+          <span class="opt-sub">车头顶到前车触发双门弹射变道超车</span>
         </button>
       </div>
-      <div id="door-force-row" class="slider-row hidden" style="margin-top: 8px;">
-        <div class="slider-header">
-          <span>超车门侧向弹力 (两车共享)</span>
-          <strong id="val-door-force">2.00×</strong>
+      <div id="door-force-row" class="hidden" style="margin-top: 8px;">
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>超车门侧向弹力 (两车共享)</span>
+            <strong id="val-door-force">2.00×</strong>
+          </div>
+          <input type="range" id="slider-door-force" min="0.5" max="5.0" step="0.25" value="2.0" />
         </div>
-        <input type="range" id="slider-door-force" min="0.5" max="5.0" step="0.25" value="2.0" />
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>超车门冷却 CD (两车共享)</span>
+            <strong id="val-door-cd">5.0 s</strong>
+          </div>
+          <input type="range" id="slider-door-cd" min="0" max="10" step="0.5" value="5.0" />
+        </div>
       </div>
     </div>
 
@@ -265,6 +274,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=92"></script>
+  <script type="module" src="./src/main.js?v=93"></script>
 </body>
 </html>
