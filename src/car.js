@@ -879,12 +879,13 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
     { x: rearSkidX,  y: skidY, z: centerZ + skidHalfZ },
   ];
 
-  // 3) Auto-derive full-hull rounded capsule collider (mainCol) + overlapping upper cabin collider (cabinCol)
-  const borderR = Math.min(0.16, halfW * 0.22);
-  const mainHalfX = Math.max(0.25, halfL - borderR - 0.14);
+  // 3) Auto-derive full-hull collider with crisp 5cm door bevel (flat vertical doors prevent two cars wedging
+  //    under each other like round pencils and flipping onto their sides when squeezed against a wall!)
+  const borderR = Math.min(0.05, halfW * 0.08);
+  const mainHalfX = Math.max(0.25, halfL - borderR - 0.10);
   const mainHalfZ = Math.max(0.20, halfW - borderR - 0.02);
-  const mainHalfY = 0.04;
-  const mainY = minY + 0.15 + borderR + mainHalfY; // bottom sits 15cm above minY so concave loops use smooth skidPts
+  const mainHalfY = 0.14;
+  const mainY = minY + 0.15 + borderR + mainHalfY; // bottom sits 15cm above minY (exact -0.01m), vertical flat doors!
 
   const cabinHalfX = Math.max(0.22, halfL * 0.28);
   const cabinHalfZ = Math.max(0.18, halfW * 0.44);
@@ -1421,6 +1422,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (groundedCount > 0) {
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
+
+      // 赛车防倾杆（Anti-Roll Bar）：当车辆至少有轮子着地且未翻覆时，抵抗左右侧倾，防止被旁边车一挤就翘起侧立！
+      if (trackFrame && !trackFrame.isGap && upW.dot(trackFrame.U) > 0.45) {
+        const rollSin = rightW.dot(trackFrame.U); // 相对路面的侧倾角正弦
+        const rollRate = vAng.dot(fwdW);
+        const arbTorque = THREE.MathUtils.clamp(-rollSin * 58.0 - rollRate * 7.5, -55, 55);
+        body.addTorque(
+          { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
+          true
+        );
+      }
     }
 
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
