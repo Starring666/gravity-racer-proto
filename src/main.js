@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=27';
-import { buildRapierCar } from './car.js?v=27';
-import { GhostSystem } from './ghost.js?v=27';
-import { drawAttitudeHUD } from './hud.js?v=27';
-import { LATEST_BUILD } from './changelog.js?v=27';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=28';
+import { buildRapierCar } from './car.js?v=28';
+import { GhostSystem } from './ghost.js?v=28';
+import { drawAttitudeHUD } from './hud.js?v=28';
+import { LATEST_BUILD } from './changelog.js?v=28';
 
 // --- App State ---
 const state = {
@@ -13,6 +13,7 @@ const state = {
   camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
   config: {
     trackWidthMult: 1.32,
+    railHeight: 0.58,
     weightMass: 3.0,
     comX: 0.0,  // -1.0 (车尾) .. +1.0 (车头)
     comY: 0.05, // -0.10 (超低重心) .. +0.55 (高重心)
@@ -233,7 +234,7 @@ const valComZ = document.getElementById('val-com-z');
 function loadTrack(trackId) {
   state.trackId = trackId;
   if (currentTrack) currentTrack.dispose();
-  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, scene, world, RAPIER);
+  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER);
   floorMesh.position.set(120, currentTrack.floorY, 0);
   trackDesc.textContent = TRACK_META[trackId].desc;
 
@@ -428,7 +429,7 @@ function animate(now) {
       const tPos = currentCar.body.translation();
       state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw);
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH);
       world.timestep = FIXED_DT;
       world.step();
       currentCar.captureCurrPose();
@@ -535,6 +536,17 @@ slWidth.addEventListener('input', () => {
   valWidth.textContent = `${v.toFixed(2)}× ${tag}`;
   loadTrack(state.trackId);
 });
+
+const slRailH = document.getElementById('slider-rail-h');
+const valRailH = document.getElementById('val-rail-h');
+if (slRailH && valRailH) {
+  slRailH.addEventListener('input', () => {
+    const v = parseFloat(slRailH.value);
+    state.config.railHeight = v;
+    valRailH.textContent = `${v.toFixed(2)} m`;
+    loadTrack(state.trackId);
+  });
+}
 
 slWeight.addEventListener('input', () => {
   state.config.weightMass = parseFloat(slWeight.value);

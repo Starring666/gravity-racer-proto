@@ -49,7 +49,8 @@ export function buildTrackSpline(id) {
         const u = (s - 162) / 72;
         curvature = -(Math.PI / 72) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Left U-Turn!
       }
-      bank = curvature * 9.2; // Juicy ~35° Hot Wheels banked U-turns!
+      // 负号 = 真实风火轮外高内低向心倾斜（外侧挡板抬高、内侧压低，把离心力压进路面而不是甩飞！）
+      bank = -curvature * 7.2;
     } else if (id === 'spiral') {
       // Compact 270° Spiral Left Descent -> Launch Ramp -> Gap Jump -> 180° Right U-Turn -> Finish!
       if (s < 88) slope = -0.36;
@@ -67,7 +68,7 @@ export function buildTrackSpline(id) {
         const u = (s - 158) / 72;
         curvature = (Math.PI / 72) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Right U-Turn!
       }
-      bank = isGap ? 0 : curvature * 8.5;
+      bank = isGap ? 0 : -curvature * 7.0;
     } else {
       // Compact Folded Washboards: Steep Start -> 180° Right U-Turn -> Washboard Straight -> 180° Left U-Turn -> Finish!
       if (s < 42) slope = -0.54 * (1 - 0.35 * (s / 42));
@@ -84,7 +85,7 @@ export function buildTrackSpline(id) {
         const u = (s - 168) / 64;
         curvature = -(Math.PI / 64) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° Left U-Turn
       }
-      bank = curvature * 9.0;
+      bank = -curvature * 7.2;
     }
 
     const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
@@ -162,13 +163,12 @@ export function buildTrackSpline(id) {
  * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
  * AND returns the exact matching Rapier3D Trimesh collider!
  */
-export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER) {
+export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER) {
   const spline = buildTrackSpline(trackId);
   const group = new THREE.Group();
 
   const hw = (CAR_WIDTH * trackWidthMult) * 0.5;
-  const railH = 0.58;      // 视觉护栏保持风火轮经典矮挡板造型
-  const physRailH = 1.55;  // 物理隐形防飞出加高护栏（防止高速圆角底盘顺着矮挡板顶沿爬出赛道）
+  const railH = Math.max(0.15, railHeight || 0.58); // 可由滑块实时调节的护栏高度
   const railThick = 0.18;  // Solid guardrail wall thickness
   const deckThick = 0.30;  // Solid track deck thickness
   const outHW = hw + railThick;
@@ -229,7 +229,7 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL);
 
     // Visual Left Rail with curved C-bevel top lip (带弧度的小 C 面护栏顶沿，还原真实注塑风火轮质感！)
-    const cB = 0.045;
+    const cB = Math.min(0.045, railH * 0.25);
     const aInLT0 = pt(a, -hw, railH - cB),            bInLT0 = pt(b, -hw, railH - cB);
     const aInLT1 = pt(a, -hw - cB, railH),            bInLT1 = pt(b, -hw - cB, railH);
     const aOutLT1 = pt(a, -outHW + cB, railH),        bOutLT1 = pt(b, -outHW + cB, railH);
@@ -385,6 +385,7 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
   return {
     spline,
     hw,
+    railH,
     floorY,
     group,
     fixedBody,

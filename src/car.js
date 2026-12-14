@@ -725,8 +725,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const isSoap = !!modSpec.soapSlide;
   // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
   const chassisFriction = isSoap ? 0.002 : 0.045;
-  // 低趴超跑离地间隙
-  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.72 + 0.04;
+  // 极致低趴超跑离地间隙（侧裙距离路面仅约 2~3cm！）
+  const rideH = wheelSpec.radius + wheelSpec.restLen * 0.65;
 
   // Initial world pose aligned to starting ramp frame (T, U, R)
   const startPos = startFrame.pos.clone().addScaledVector(startFrame.U, rideH);
@@ -743,10 +743,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Smooth Rounded-Corner Chassis Collider (low-slung profile matching smaller tucked wheels)
+  // Smooth Rounded-Corner Chassis Collider (slammed profile matching 60% compact wheels)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.30, 0.11, 0.50, 0.12)
-      .setTranslation(0.02, 0.09, 0)
+    RAPIER.ColliderDesc.roundCuboid(1.30, 0.07, 0.50, 0.06)
+      .setTranslation(0.02, 0.0, 0)
       .setMass(3.6)
       .setFriction(chassisFriction)
       .setRestitution(0.0),
@@ -889,14 +889,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   scene.add(rootGroup);
 
-  // --- 4 Perfectly Round 48-Segment Low-Slung Wheels (tucked flush INSIDE body width 0.72m!) ---
+  // --- 4 Perfectly Round 48-Segment Slammed Wheels (60% size, tucked deep INSIDE body!) ---
   const wheelMeshes = [];
-  const wheelZ = 0.69 - wheelSpec.width * 0.5; // 外胎壁严格内收在 0.69m 内，绝不超出 0.74m 车身！
+  const wheelZ = 0.64 - wheelSpec.width * 0.5; // 外胎壁深度内收在 0.64m 内，绝不超出车身！
   const wheelAnchors = [
-    new THREE.Vector3( 0.96, -0.02, -wheelZ), // FL
-    new THREE.Vector3( 0.96, -0.02,  wheelZ), // FR
-    new THREE.Vector3(-0.96, -0.02, -wheelZ), // RL
-    new THREE.Vector3(-0.96, -0.02,  wheelZ), // RR
+    new THREE.Vector3( 0.96, 0.02, -wheelZ), // FL
+    new THREE.Vector3( 0.96, 0.02,  wheelZ), // FR
+    new THREE.Vector3(-0.96, 0.02, -wheelZ), // RL
+    new THREE.Vector3(-0.96, 0.02,  wheelZ), // RR
   ];
 
   // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）
@@ -1023,7 +1023,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58) {
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -1099,7 +1099,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
         groundedCount++;
         wheelState[i].grounded = true;
-        wheelState[i].dist = Math.max(0.04, toi - wheelSpec.radius);
+        wheelState[i].dist = Math.max(0.01, toi - wheelSpec.radius);
 
         const compression = maxRay - toi;
 
@@ -1164,7 +1164,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const relCenter = pThree.clone().sub(trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
-      if (heightAboveDeck > -0.45 && heightAboveDeck < 2.2) {
+      if (heightAboveDeck > -0.45 && heightAboveDeck < trackRailH + 0.35) {
         // 检测车身四个外角（左前轮、右前轮、左后轮、右后轮）相对风火轮左右护栏的真实穿透
         const cornerOffsets = [
           { x:  1.15, z: -0.74 }, // 前左
