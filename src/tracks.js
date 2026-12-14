@@ -314,9 +314,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const aBotL = pt(a, -outHW, -deckThick), bBotL = pt(b, -outHW, -deckThick);
     const aBotR = pt(a,  outHW, -deckThick), bBotR = pt(b,  outHW, -deckThick);
 
-    // Visual Top & Bottom deck
-    pushQuad(aInL, aInR, bInR, bInL);
-    pushQuad(aBotR, aBotL, bBotL, bBotR);
+    // Visual Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls, NO blurry half-pipe shading!)
+    const fB = Math.min(0.025, railH * 0.16); // 极细 2.5cm 内角小圆角过渡
+    const aInLF = pt(a, -hw + fB, 0), bInLF = pt(b, -hw + fB, 0);
+    const aInRF = pt(a,  hw - fB, 0), bInRF = pt(b,  hw - fB, 0);
+    const aInLW = pt(a, -hw, fB),     bInLW = pt(b, -hw, fB);
+    const aInRW = pt(a,  hw, fB),     bInRW = pt(b,  hw, fB);
+
+    pushQuad(aInLF, aInRF, bInRF, bInLF); // Crisp flat road deck
+    pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
 
     // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
     // Solid thickness prevents cars that fall short on jumps from clipping through a paper-thin sheet and getting skewered!
@@ -327,24 +333,26 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
     pushPhysQuad(aDeckR, aBotR, bBotR, bDeckR);   // Right deck edge
 
-    // Visual Left Rail with curved C-bevel top lip (带弧度的小 C 面护栏顶沿，还原真实注塑风火轮质感！)
-    const cB = Math.min(0.045, railH * 0.25);
+    // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
+    const cB = Math.min(0.028, railH * 0.22);
     const aInLT0 = pt(a, -hw, railH - cB),            bInLT0 = pt(b, -hw, railH - cB);
     const aInLT1 = pt(a, -hw - cB, railH),            bInLT1 = pt(b, -hw - cB, railH);
     const aOutLT1 = pt(a, -outHW + cB, railH),        bOutLT1 = pt(b, -outHW + cB, railH);
     const aOutLT0 = pt(a, -outHW, railH - cB),        bOutLT0 = pt(b, -outHW, railH - cB);
-    pushQuad(aInLT0, aInL, bInL, bInLT0);
+    pushQuad(aInLW, aInLF, bInLF, bInLW);   // 2.5cm inner corner fillet
+    pushQuad(aInLT0, aInLW, bInLW, bInLT0); // Crisp vertical inner wall
     pushQuad(aInLT1, aInLT0, bInLT0, bInLT1);
     pushQuad(aOutLT1, aInLT1, bInLT1, bOutLT1);
     pushQuad(aOutLT0, aOutLT1, bOutLT1, bOutLT0);
     pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
-    // Visual Right Rail with curved C-bevel top lip
+    // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
     const aInRT0 = pt(a, hw, railH - cB),             bInRT0 = pt(b, hw, railH - cB);
     const aInRT1 = pt(a, hw + cB, railH),             bInRT1 = pt(b, hw + cB, railH);
     const aOutRT1 = pt(a, outHW - cB, railH),         bOutRT1 = pt(b, outHW - cB, railH);
     const aOutRT0 = pt(a, outHW, railH - cB),         bOutRT0 = pt(b, outHW, railH - cB);
-    pushQuad(aInR, aInRT0, bInRT0, bInR);
+    pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
+    pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
     pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
     pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
     pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
