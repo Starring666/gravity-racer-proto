@@ -7,6 +7,10 @@ export const TRACK_META = {
     name: '立体U弯盘山',
     desc: '经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！',
   },
+  coaster: {
+    name: '过山车360°环',
+    desc: '无断崖极限风火轮立体过山车：43° 极速俯冲 → 360° 垂直大回环 → 270° 螺旋下潜 → 三连 180° U 形弯！',
+  },
   spiral: {
     name: '螺旋双层断桥',
     desc: '270° 左倾大螺旋俯冲起跳飞跃断谷，落地后紧接 180° 右倾 U 形弯冲刺！',
@@ -18,22 +22,67 @@ export const TRACK_META = {
 };
 
 export function buildTrackSpline(id) {
-  const length = 290;
+  const length = id === 'coaster' ? 440 : 290;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
-  let x = 0, y = 74, z = 0;
+  let x = 0, y = id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   for (let i = 0; i <= n; i++) {
     const s = i * ds;
     let curvature = 0;
     let slope = 0;
+    let pitch = null; // 仅在 360° 垂直大回环启用完整 0~2π 俯仰角（无万向锁！）
+    let loopLatStep = 0;
     let bank = 0;
     let isGap = false;
 
-    if (id === 'hotwheels') {
+    if (id === 'coaster') {
+      // 无断崖极限过山车：72m 大俯冲 -> 360° 垂直立体回环(R=8.5m, 侧移7.5m防自交) -> 180°右U弯 -> 270°左螺旋 -> 180°右U弯 -> 180°左U弯 -> 冲刺！
+      const loopStart = 72;
+      const loopLen = 54; // 2π * 8.6m ≈ 54m
+      const loopEnd = loopStart + loopLen;
+
+      if (s < loopStart) {
+        // 平滑过渡到水平入环（末端 10m 渐平，防止入环底端瞬间折角）
+        if (s < 60) slope = -0.68;
+        else {
+          const u = (s - 60) / 12;
+          slope = -0.68 * Math.cos(u * Math.PI * 0.5);
+        }
+      } else if (s <= loopEnd) {
+        // 360° 垂直过山车回环：pitch 从 0 平滑转满 2π，同时沿横向 r0 平滑错开 7.5m 避免轨道相交！
+        const u = (s - loopStart) / loopLen;
+        pitch = u * Math.PI * 2.0;
+        loopLatStep = (7.5 / loopLen) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+        bank = 0;
+      } else {
+        // 出环后连续下坡 + 多重 U 弯 + 270° 螺旋下潜
+        if (s < 140) slope = -0.22 * ((s - loopEnd) / 14);
+        else if (s < 200) slope = -0.22;
+        else if (s < 284) slope = -0.24; // 270° 螺旋下潜
+        else if (s < 350) slope = -0.20;
+        else if (s < 412) slope = -0.18;
+        else slope = -0.12;
+
+        if (s >= 136 && s <= 200) {
+          const u = (s - 136) / 64;
+          curvature = (Math.PI / 64) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 右 U 弯
+        } else if (s >= 204 && s <= 284) {
+          const u = (s - 204) / 80;
+          curvature = -(1.5 * Math.PI / 80) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 270° 左螺旋弯！
+        } else if (s >= 288 && s <= 350) {
+          const u = (s - 288) / 62;
+          curvature = (Math.PI / 62) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 右 U 弯
+        } else if (s >= 354 && s <= 414) {
+          const u = (s - 354) / 60;
+          curvature = -(Math.PI / 60) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 左 U 弯
+        }
+        bank = -curvature * 7.2;
+      }
+    } else if (id === 'hotwheels') {
       // Compact 3D tabletop switchback: Steep Hot Wheels Drop -> 180° Right U-Turn -> Mid Drop -> 180° Left U-Turn -> Final Sprint!
       if (s < 46) slope = -0.68 * (1 - 0.35 * (s / 46)); // 43° 经典风火轮大俯冲发车台，松手瞬间爆发提速！
       else if (s < 118) slope = -0.22; // Descending through 180° Right U-turn (drops ~16m cleanly underneath!)
@@ -89,10 +138,20 @@ export function buildTrackSpline(id) {
       bank = -curvature * 7.2;
     }
 
-    const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
-    const T = new THREE.Vector3(Math.cos(yaw) * horiz, slope, Math.sin(yaw) * horiz).normalize();
     const r0 = new THREE.Vector3(-Math.sin(yaw), 0, Math.cos(yaw)).normalize();
-    const u0 = new THREE.Vector3().crossVectors(r0, T).normalize();
+    let T, u0;
+    if (pitch !== null) {
+      // 360° 垂直大回环精确正交标架：U 始终指向环心（底端朝上、顶端倒立朝下），全程无万向锁！
+      const cp = Math.cos(pitch);
+      const sp = Math.sin(pitch);
+      const fwdH = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+      T = new THREE.Vector3(fwdH.x * cp, sp, fwdH.z * cp).normalize();
+      u0 = new THREE.Vector3(-fwdH.x * sp, cp, -fwdH.z * sp).normalize();
+    } else {
+      const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
+      T = new THREE.Vector3(Math.cos(yaw) * horiz, slope, Math.sin(yaw) * horiz).normalize();
+      u0 = new THREE.Vector3().crossVectors(r0, T).normalize();
+    }
 
     const cb = Math.cos(bank);
     const sb = Math.sin(bank);
@@ -103,7 +162,7 @@ export function buildTrackSpline(id) {
       s,
       pos: new THREE.Vector3(x, y, z),
       yaw,
-      slope,
+      slope: T.y,
       curvature,
       bank,
       isGap,
@@ -112,9 +171,9 @@ export function buildTrackSpline(id) {
       U,
     });
 
-    x += T.x * ds;
+    x += T.x * ds + r0.x * loopLatStep;
     y += T.y * ds;
-    z += T.z * ds;
+    z += T.z * ds + r0.z * loopLatStep;
     yaw += curvature * ds;
   }
 
@@ -181,7 +240,7 @@ export function buildTrackSpline(id) {
     return bestS;
   }
 
-  return { id, length, startS: 5, finishS: 274, pts, ds, sample, findNearestS, minY };
+  return { id, length, startS: 5, finishS: length - 16, pts, ds, sample, findNearestS, minY };
 }
 
 /**
@@ -231,7 +290,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     physIndices.push(i0, i1, i2, i0, i2, i3);
   }
 
-  const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
+  const segStep = trackId === 'coaster' ? 0.5 : 1.0; // 360° 过山车环采用 0.5m 高密细分，圆环弧度丝滑无折角
   for (let s = 0; s < spline.length - segStep; s += segStep) {
     const a = spline.sample(s);
     const b = spline.sample(s + segStep);
@@ -371,7 +430,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   });
   for (let s = 12; s < spline.length - 8; s += 20) {
     const fr = spline.sample(s);
-    if (fr.isGap) continue;
+    if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
     const h = fr.pos.y - deckThick - floorY;
     if (h < 1.0) continue;
     const pGeo = new THREE.CylinderGeometry(0.24, 0.28, h, 12);
@@ -413,7 +472,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
 
   for (let s = 50; s < spline.finishS - 15; s += 50) {
-    if (!spline.sample(s).isGap) addGateArch(s, false);
+    const fr = spline.sample(s);
+    if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
   addGateArch(spline.finishS, true);
 

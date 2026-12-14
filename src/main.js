@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=51';
-import { buildRapierCar } from './car.js?v=51';
-import { GhostSystem } from './ghost.js?v=51';
-import { drawAttitudeHUD } from './hud.js?v=51';
-import { LATEST_BUILD } from './changelog.js?v=51';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=52';
+import { buildRapierCar } from './car.js?v=52';
+import { GhostSystem } from './ghost.js?v=52';
+import { drawAttitudeHUD } from './hud.js?v=52';
+import { LATEST_BUILD } from './changelog.js?v=52';
 
 // --- App State ---
 const state = {
@@ -476,7 +476,9 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   camSmoothFov += (targetFov - camSmoothFov) * smFov;
   camera.fov = camSmoothFov;
 
-  const targetUp = camDirU.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 0.28, 0)).normalize();
+  // 过 360° 垂直大回环时（camDirU.y <= 0.35），相机上方向完全跟随赛道向心法线，丝滑倒立翻环不鬼畜！
+  const worldUpBlend = THREE.MathUtils.clamp((camDirU.y - 0.2) * 0.35, 0, 0.26);
+  const targetUp = camDirU.clone().multiplyScalar(1 - worldUpBlend).add(new THREE.Vector3(0, worldUpBlend, 0)).normalize();
   camera.position.copy(camTargetPos);
   camLookSmooth.copy(camTargetLook);
   camUpSmooth.lerp(targetUp, smRot).normalize();

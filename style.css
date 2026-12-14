@@ -438,7 +438,7 @@ html, body {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   background: rgba(30, 30, 28, 0.06);
   padding: 3px;
   border-radius: 10px;

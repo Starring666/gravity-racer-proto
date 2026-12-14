@@ -1214,7 +1214,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const Fn = Math.min(540, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+        const Fn = Math.min(1250, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
 
         // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
         body.addForceAtPoint(
@@ -1421,7 +1421,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    const isFlipped = upW.y < 0.2;
+    // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
+    const isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
     return { groundedCount, isFlipped, rubbingWall, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
