@@ -202,15 +202,28 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     const aDeckR = pt(a,  outHW, 0), bDeckR = pt(b,  outHW, 0);
     pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL);
 
-    // Visual Left Rail (inner, top lip, outer skirt)
-    pushQuad(aInLT, aInL, bInL, bInLT);
-    pushQuad(aOutLT, aInLT, bInLT, bOutLT);
-    pushQuad(aBotL, aOutLT, bOutLT, bBotL);
+    // Visual Left Rail with curved C-bevel top lip (带弧度的小 C 面护栏顶沿，还原真实注塑风火轮质感！)
+    const cB = 0.045;
+    const aInLT0 = pt(a, -hw, railH - cB),            bInLT0 = pt(b, -hw, railH - cB);
+    const aInLT1 = pt(a, -hw - cB, railH),            bInLT1 = pt(b, -hw - cB, railH);
+    const aOutLT1 = pt(a, -outHW + cB, railH),        bOutLT1 = pt(b, -outHW + cB, railH);
+    const aOutLT0 = pt(a, -outHW, railH - cB),        bOutLT0 = pt(b, -outHW, railH - cB);
+    pushQuad(aInLT0, aInL, bInL, bInLT0);
+    pushQuad(aInLT1, aInLT0, bInLT0, bInLT1);
+    pushQuad(aOutLT1, aInLT1, bInLT1, bOutLT1);
+    pushQuad(aOutLT0, aOutLT1, bOutLT1, bOutLT0);
+    pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
-    // Visual Right Rail (inner, top lip, outer skirt)
-    pushQuad(aInR, aInRT, bInRT, bInR);
-    pushQuad(aInRT, aOutRT, bOutRT, bInRT);
-    pushQuad(aOutRT, aBotR, bBotR, bOutRT);
+    // Visual Right Rail with curved C-bevel top lip
+    const aInRT0 = pt(a, hw, railH - cB),             bInRT0 = pt(b, hw, railH - cB);
+    const aInRT1 = pt(a, hw + cB, railH),             bInRT1 = pt(b, hw + cB, railH);
+    const aOutRT1 = pt(a, outHW - cB, railH),         bOutRT1 = pt(b, outHW - cB, railH);
+    const aOutRT0 = pt(a, outHW, railH - cB),         bOutRT0 = pt(b, outHW, railH - cB);
+    pushQuad(aInR, aInRT0, bInRT0, bInR);
+    pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
+    pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
+    pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
+    pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
 
     // Solid end-caps at start, finish, and gap boundaries
     const prevGap = s === 0 || spline.sample(Math.max(0, s - segStep)).isGap;

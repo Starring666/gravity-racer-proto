@@ -7,7 +7,7 @@ export const WHEELS = {
     restLen: 0.28,
     stiffness: 280,
     damping: 26,
-    latGrip: 1.45,
+    latGrip: 0.24,     // 真实玩具硬胎：可顺滑侧滑漂移，绝不搓胎刹停
     rollDrag: 0.0045,
     airMult: 1.0,
     rimColor: 0xd7dce4,
@@ -20,8 +20,8 @@ export const WHEELS = {
     restLen: 0.22,
     stiffness: 360,
     damping: 20,
-    latGrip: 0.95,
-    rollDrag: 0.0010, // 极低滚阻，长坡与弯道极速爆表
+    latGrip: 0.10,     // 极低侧向滑动阻力，弯道丝滑大漂移
+    rollDrag: 0.0010,
     airMult: 0.85,
     rimColor: 0xf47248,
   },
@@ -33,7 +33,7 @@ export const WHEELS = {
     restLen: 0.40,
     stiffness: 210,
     damping: 30,
-    latGrip: 2.1,
+    latGrip: 0.48,     // 相对抓地更稳，但高速依然允许自然侧滑
     rollDrag: 0.0085,
     airMult: 1.18,
     rimColor: 0xe8b944,

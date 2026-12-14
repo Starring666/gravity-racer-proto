@@ -145,6 +145,39 @@ export function createSupercarVisual(isGhost = false) {
 
   group.add(paintMesh, glassMesh, carbonMesh);
 
+  // --- 带弧度的小 C 面倒角条（真实合金车模/注塑玩具的核心质感：每条折角处都有微小圆弧 C 面，自然捕获细腻高光带！） ---
+  if (!isGhost) {
+    const bevelRadius = 0.028;
+    const addCurvedCBevel = (aArr, bArr, mat) => {
+      const a = new THREE.Vector3(...aArr);
+      const b = new THREE.Vector3(...bArr);
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      if (len < 0.01) return;
+      // 12-segment smooth curved micro-fillet rib along the ridge (catches continuous specular C-bevel highlight!)
+      const geo = new THREE.CylinderGeometry(bevelRadius, bevelRadius, len, 12, 1, false);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(a).add(b).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      group.add(mesh);
+    };
+
+    // 车身所有主要棱线加装带弧度小 C 面
+    const paintRidges = [
+      [V.noseTip, V.hoodMid],
+      [V.noseTip, V.noseL], [V.noseTip, V.noseR],
+      [V.noseL, V.fendFL], [V.noseR, V.fendFR],
+      [V.fendFL, V.hoodMid], [V.fendFR, V.hoodMid],
+      [V.fendFL, V.hipL], [V.fendFR, V.hipR],
+      [V.hipL, V.tailTopL], [V.hipR, V.tailTopR],
+      [V.tailTopL, V.tailMid], [V.tailTopR, V.tailMid],
+      [V.windTopL, V.roofRL], [V.windTopR, V.roofRR],
+      [V.windTopL, V.windTopR], [V.roofRL, V.roofMid], [V.roofRR, V.roofMid],
+      [V.skirtFL, V.skirtRL], [V.skirtFR, V.skirtRR],
+    ];
+    for (const [pA, pB] of paintRidges) addCurvedCBevel(pA, pB, paintMat);
+  }
+
   // Glowing Y-Blade LED Taillights
   if (!isGhost) {
     const ledMat = new THREE.MeshStandardMaterial({
@@ -334,20 +367,35 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   });
   const hubMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.3, metalness: 0.7 });
 
+  // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
+  const r = wheelSpec.radius;
+  const hw = wheelSpec.width * 0.5;
+  const cBev = Math.min(0.055, hw * 0.35);
+  const tireProfile = [
+    new THREE.Vector2(r * 0.56, -hw),
+    new THREE.Vector2(r - cBev, -hw),
+    new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
+    new THREE.Vector2(r, -hw + cBev),
+    new THREE.Vector2(r,  hw - cBev),
+    new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
+    new THREE.Vector2(r - cBev,  hw),
+    new THREE.Vector2(r * 0.56,  hw),
+  ];
+  const roundedTireGeo = new THREE.LatheGeometry(tireProfile, 48);
+  roundedTireGeo.rotateX(Math.PI / 2);
+
   for (let i = 0; i < 4; i++) {
     const wGroup = new THREE.Group();
-    const tireGeo = new THREE.CylinderGeometry(wheelSpec.radius, wheelSpec.radius, wheelSpec.width, 48);
-    tireGeo.rotateX(Math.PI / 2);
-    const tire = new THREE.Mesh(tireGeo, tireMat);
+    const tire = new THREE.Mesh(roundedTireGeo, tireMat);
     tire.castShadow = true;
     tire.receiveShadow = true;
     wGroup.add(tire);
 
-    const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.015, 48);
+    const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.012, 48);
     rimGeo.rotateX(Math.PI / 2);
     wGroup.add(new THREE.Mesh(rimGeo, rimMat));
 
-    const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.025, 24);
+    const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.022, 24);
     hubGeo.rotateX(Math.PI / 2);
     wGroup.add(new THREE.Mesh(hubGeo, hubMat));
 
@@ -527,11 +575,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
 
-        // Lateral tire grip & rolling resistance applied with realistic rollInfluence=0.14
-        // (prevents self-exciting roll-bounce flips while keeping real CoM-height lean in curves!)
+        // 玩具硬胎真实滑动物理：车轮既能沿前向低阻滚动，也能相对地面以极低滑动阻力侧滑/甩尾，不再死抓地刹停！
         const gripMult = config.mod === 'magnet' ? 1.8 : 1.0;
-        const maxLatF = Fn * wheelSpec.latGrip * gripMult;
-        const fLat = THREE.MathUtils.clamp(-vLat * 10.0 * wheelSpec.latGrip, -maxLatF, maxLatF);
+        const slideMu = isSoap ? 0.015 : wheelSpec.latGrip * gripMult;
+        const maxLatF = Fn * slideMu;
+        const fLat = THREE.MathUtils.clamp(-vLat * 3.2 * slideMu, -maxLatF, maxLatF);
         const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
@@ -556,22 +604,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (groundedCount > 0) {
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
-
-      // 温和的导向自回正力矩：防止车在窄槽里横过来
-      if (trackFrame && speed > 1.5) {
-        const alignAxis = new THREE.Vector3().crossVectors(fwdW, trackFrame.T);
-        const yawAlign = alignAxis.dot(upW);
-        const alignK = 24.0;
-        body.addTorque(
-          { x: upW.x * yawAlign * alignK, y: upW.y * yawAlign * alignK, z: upW.z * yawAlign * alignK },
-          true
-        );
-      }
     }
 
-    // --- AAA Racing Game Analytical Smooth Wall-Slide (真实风火轮顺轨弯道物理) ---
-    // 原理：光滑弯道护栏对车施加的是“向心法向力”，垂直于运动方向（不做负功），
-    // 只改变速度方向而不吞噬动能，同时车头/车尾顺着护栏迅速回正，避免四轮横向搓胎把车刹停！
+    // --- 真实风火轮护栏滑行：不人为强行修正车身/轮子朝向，允许车体自由侧滑、甩尾甚至倒滑！ ---
     let rubbingWall = 0;
     if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
       const rel = pThree.clone().sub(trackFrame.pos);
@@ -584,12 +619,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const wallSign = Math.sign(lat);
           rubbingWall = wallSign;
 
-          // 1) 平滑贴回护栏内沿（零反弹）
+          // 1) 无反弹贴回护栏内沿
           const excess = Math.abs(lat) - maxLat;
           pThree.addScaledVector(trackFrame.R, -wallSign * excess);
           body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
 
-          // 2) 能量守恒弯道导向：把水平面内的合速度顺着赛道切线重定向（法向力不做功，只扣与赛道同等的极低滚阻！）
+          // 2) 弯道法向力动能守恒导向（只扣与赛道同等的极低滑动阻力）
           const vT = vLin.dot(trackFrame.T);
           const vR = vLin.dot(trackFrame.R);
           const vU = vLin.dot(trackFrame.U);
@@ -603,12 +638,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
           }
 
-          // 3) 车身航向顺轨对齐护栏：防止车头斜插墙面导致四轮横向死搓把车刹停！
-          const targetBasis = new THREE.Matrix4().makeBasis(trackFrame.T, trackFrame.U, trackFrame.R);
-          const targetQuat = new THREE.Quaternion().setFromRotationMatrix(targetBasis);
-          qThree.slerp(targetQuat, Math.min(1, 14.0 * dt));
-          body.setRotation({ x: qThree.x, y: qThree.y, z: qThree.z, w: qThree.w }, true);
-          body.setAngvel({ x: av.x * 0.7, y: av.y * 0.4, z: av.z * 0.7 }, true);
+          // 3) 不强制掰正车身朝向！只轻微阻尼过大角速度，让车自然漂移/滑行
+          body.setAngvel({ x: av.x * 0.92, y: av.y * 0.92, z: av.z * 0.92 }, true);
         }
       }
     }
