@@ -961,6 +961,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
   ];
+  const cornerWallF = [0, 0, 0, 0]; // 低通滤波后的四角护栏力，消除高频脉冲抖动
   let wheelSpin = 0;
 
   // Sub-frame interpolation state (eliminates fixed-timestep micro-jitter completely!)
@@ -1195,9 +1196,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           { x: -1.15, z:  0.74 }, // 后右
         ];
 
-        for (const c of cornerOffsets) {
+        for (let ci = 0; ci < cornerOffsets.length; ci++) {
+          const c = cornerOffsets[ci];
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
-          const latC = cWorld.clone().sub(trackFrame.pos).dot(trackFrame.R);
+          const relC = cWorld.clone().sub(trackFrame.pos);
+          const alongC = relC.dot(trackFrame.T);
+          // 计入弯道曲率偏移 (0.5 * κ * along²)，让前后四角严格贴合真实弧形护栏而非直切线！
+          const latC = relC.dot(trackFrame.R) - 0.5 * trackFrame.curvature * alongC * alongC;
+
           if (Math.abs(latC) > trackHalfWidth) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
@@ -1208,9 +1214,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             ptVel.copy(vAng).cross(rVec).add(vLin);
             const vOut = ptVel.dot(trackFrame.R) * wallSign;
 
-            // 连续平滑的非线性弹簧-阻尼护栏力（无阶跃、无硬瞬移，彻底消除蹭墙高频抽搐！）
-            // 前轮先蹭到墙时，r 在质心前方，τ = r × F 会纯物理地把车头自然推回直道
-            const wallF = Math.min(520, Math.max(0, pen * 340 + pen * pen * 1800 + vOut * 30));
+            // 过阻尼 (ζ ≈ 1.94) + 低通滤波护栏力：彻底根治弹簧欠阻尼反弹与前后角乒乓抽搐！
+            // 前轮先蹭到墙时，r 在质心前方，τ = r × F 依然纯物理地把车头顺滑推回直道
+            const targetF = Math.min(460, Math.max(0, pen * 240 + pen * pen * 900 + vOut * 95));
+            cornerWallF[ci] += (targetF - cornerWallF[ci]) * 0.45;
+            const wallF = cornerWallF[ci];
+
             const vTan = ptVel.dot(trackFrame.T);
             const wallDragF = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * (isSoap ? 0.0005 : wheelSpec.rollDrag) * wallF : 0;
 
@@ -1223,18 +1232,35 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               { x: cWorld.x, y: cWorld.y, z: cWorld.z },
               true
             );
+          } else {
+            cornerWallF[ci] *= 0.5;
           }
         }
 
-        // 仅在极端高速穿墙危机时触发的柔和安全兜底（正常蹭墙完全由上面连续物理力平滑处理，不再硬拉瞬移！）
+        // 蹭墙时施加粘性偏航阻尼（沿路面法线 U 抑制前后角交替弹跳震荡，丝滑贴墙滑行！）
+        if (rubbingWall !== 0) {
+          const omegaU = vAng.dot(trackFrame.U);
+          const yawDamp = -omegaU * 14.0;
+          body.addTorque(
+            { x: trackFrame.U.x * yawDamp, y: trackFrame.U.y * yawDamp, z: trackFrame.U.z * yawDamp },
+            true
+          );
+        }
+
+        // 绝不调用 setTranslation 硬瞬移：仅在极端穿墙边缘温和抵消向外法向速度
         const latCenter = relCenter.dot(trackFrame.R);
-        const emergencyLat = Math.max(0.18, trackHalfWidth - 0.42);
+        const emergencyLat = Math.max(0.20, trackHalfWidth - 0.30);
         if (Math.abs(latCenter) > emergencyLat) {
           const wallSign = Math.sign(latCenter);
           rubbingWall = wallSign;
-          const excess = Math.abs(latCenter) - emergencyLat;
-          pThree.addScaledVector(trackFrame.R, -wallSign * excess * 0.5);
-          body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
+          const vOutC = vLin.dot(trackFrame.R) * wallSign;
+          if (vOutC > 0) {
+            const pushF = (Math.abs(latCenter) - emergencyLat) * 400 + vOutC * 120;
+            body.addForce(
+              { x: -wallSign * trackFrame.R.x * pushF, y: -wallSign * trackFrame.R.y * pushF, z: -wallSign * trackFrame.R.z * pushF },
+              true
+            );
+          }
         }
       }
     }
