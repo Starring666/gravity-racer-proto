@@ -1202,7 +1202,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ];
 
         const invMass = 1.0 / Math.max(0.5, mass);
-        const invInertiaY = 1.0 / Math.max(0.8, mass * 0.92); // 刚体绕车顶轴真实转动惯量估计
+        // 真实车身绕车顶轴的转动惯量 I_y（主底盘 ~1.9 + 配重块偏移 m*x²），绝不高估 mEff 防止冲量过冲弹飞！
+        const trueIy = 1.85 + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
+        const invInertiaY = 1.0 / Math.max(1.2, trueIy);
         const contacts = [];
         let maxPen = 0;
         let maxPenNormal = null;
@@ -1228,7 +1230,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             const cForcePt = cWorld.clone().addScaledVector(upW, -cRelCom.dot(upW));
             const rHoriz = cForcePt.clone().sub(comVec);
             const rCrossN = new THREE.Vector3().crossVectors(rHoriz, normal).dot(cFr.U);
-            const mEff = 1.0 / (invMass + rCrossN * rCrossN * invInertiaY);
+            // 0.72 欠松弛系数确保单轮冲量严格耗散动能（ΔE ≤ 0），数学上绝不可能过冲反弹或把车炸飞！
+            const mEff = 0.72 / (invMass + rCrossN * rCrossN * invInertiaY);
 
             contacts.push({
               cForcePt,
@@ -1246,7 +1249,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
 
-        // 3 次 Gauss-Seidel 顺序冲量迭代：前后多点同时触墙时互相收敛，法向速度精准归零（零反弹、零抽搐！）
+        // Split-Impulse（速度冲量与位置修正彻底分离）：
+        // 1) 速度冲量只抵消真实撞墙速度 vInto（不掺入 Baumgarte 虚拟速度），3 轮迭代将撞墙速度从正侧单调归零（零反弹！）
         if (contacts.length > 0) {
           const muWall = isSoap ? 0.0005 : wheelSpec.rollDrag;
           for (let iter = 0; iter < 3; iter++) {
@@ -1258,11 +1262,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             for (const ct of contacts) {
               ptVel.copy(vAng).cross(ct.rHoriz).add(vLin);
               const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
-              // 温和 Baumgarte 穿透修正（仅在第 0 轮加入，5mm 容差避免微抖）
-              const vBias = iter === 0 ? (0.16 / dt) * Math.max(0, ct.pen - 0.005) : 0;
-              const vNeed = vInto + vBias;
-              if (vNeed > 0) {
-                const jn = ct.mEff * vNeed;
+              if (vInto > 0.001) {
+                const jn = ct.mEff * vInto;
                 const vTan = ptVel.dot(ct.tangent);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
 
@@ -1285,9 +1286,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          // 极端高速撞击时的柔和防穿模兜底（仅当穿透 > 3cm 时轻柔推回，正常贴墙滑行不会触发）
-          if (maxPen > 0.03 && maxPenNormal) {
-            const push = (maxPen - 0.025) * 0.5;
+          // 2) 纯位置穿透修正（不注入任何反弹速度，稳稳贴在护栏内壁不穿模）
+          if (maxPen > 0.005 && maxPenNormal) {
+            const push = Math.min(0.08, (maxPen - 0.004) * 0.45);
             pThree.addScaledVector(maxPenNormal, push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
