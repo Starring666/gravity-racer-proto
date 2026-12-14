@@ -1635,25 +1635,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应!) & High-Speed Weathervane Stability
     let draftFactor = 0;
-    if (otherCarPos && speed > 8.0) {
+    if (otherCarPos && speed > 5.0) {
       const toLead = otherCarPos.clone().sub(pThree);
       const distAhead = toLead.dot(fwdW);
       const latGap = Math.abs(toLead.dot(rightW));
       const vertGap = Math.abs(toLead.dot(upW));
-      // 尾流区间：前车位于正前方 2.8m ~ 19.0m、横向偏离 < 1.45m、垂向偏离 < 2.4m
-      if (distAhead > 2.8 && distAhead < 19.0 && latGap < 1.45 && vertGap < 2.4) {
-        const longF = distAhead < 5.5
-          ? THREE.MathUtils.clamp((distAhead - 2.8) / 2.7, 0, 1)
-          : THREE.MathUtils.clamp(1.0 - (distAhead - 5.5) / 13.5, 0, 1);
-        const latF = Math.cos((latGap / 1.45) * Math.PI * 0.5);
-        draftFactor = longF * latF;
+      // 宽容尾流锥区：前车位于前方 1.5m ~ 32.0m、横向偏离 < 2.6m、垂向偏离 < 4.5m 均可吃到尾流！
+      if (distAhead > 1.5 && distAhead < 32.0 && latGap < 2.6 && vertGap < 4.5) {
+        const longF = distAhead < 4.5
+          ? THREE.MathUtils.clamp((distAhead - 1.5) / 3.0, 0.25, 1)
+          : distAhead < 14.0
+            ? 1.0
+            : THREE.MathUtils.clamp(1.0 - (distAhead - 14.0) / 18.0, 0, 1);
+        const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
+        draftFactor = longF * Math.pow(latF, 0.75);
       }
     }
 
     // 极简透明气流尾流线反馈（仅在尾流加速生效时渐显）
     if (draftFactor > 0.04) {
       draftGroup.visible = true;
-      draftMat.opacity = Math.min(0.55, draftFactor * 0.55);
+      draftMat.opacity = Math.min(0.68, draftFactor * 0.68);
     } else {
       draftGroup.visible = false;
       draftMat.opacity = 0;
@@ -1661,8 +1663,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     if (speed > 0.05) {
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
-      // 尾流减阻（最高降低 75% 空气阻力）+ 低压吸力前推加成（真实 F1/风火轮尾流弹弓超车！）
-      const dragMult = 1.0 - 0.75 * draftFactor;
+      // 强力尾流减阻（最高降低 90% 空气阻力）+ 强劲低压弹弓吸力前推（明显追近反超！）
+      const dragMult = 1.0 - 0.90 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
@@ -1670,7 +1672,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (draftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 18, 0.0052 * draftFactor * speed * speed);
+        const draftBoostF = Math.min(mass * 32, (mass * 12.0 + 0.018 * speed * speed) * draftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
