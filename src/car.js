@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=89';
+import { WHEELS, MODS } from './parts.js?v=90';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1877,9 +1877,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           doorTimer = DOOR_DUR;
           doorCooldown = modSpec.doorCooldown || 5.0;
 
-          // 纯靠强劲侧向弹簧冲量克服真实轮胎抓地力（不篡改轮胎阻力！），干脆横移切入空车道 + 前向弹射超车
-          const latImp = doorOvertakeDir * mass * 12.5;
-          const fwdImp = mass * 5.5;
+          // 纯靠强劲侧向弹簧冲量克服真实轮胎抓地力（支持滑块实时调节 doorForce 0.5×~5.0×！）
+          const dfMult = config.doorForce || 2.0;
+          const latImp = doorOvertakeDir * mass * 12.5 * dfMult;
+          const fwdImp = mass * 5.5 * Math.min(2.2, 0.6 + dfMult * 0.4);
           body.applyImpulse(
             {
               x: trackFrame.R.x * latImp + trackFrame.T.x * fwdImp,
@@ -1910,8 +1911,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
-            // 阶段 1：纯侧向弹簧推力（68m）硬破真实轮胎抓地力 + 前向超车加速
-            const latF = doorOvertakeDir * mass * 68.0;
+            // 阶段 1：纯侧向弹簧推力（随 doorForce 滑块缩放）硬破真实轮胎抓地力 + 前向超车加速
+            const dfMult = config.doorForce || 2.0;
+            const latF = doorOvertakeDir * mass * 68.0 * dfMult;
             const fwdF = mass * 26.0;
             body.addForce(
               {

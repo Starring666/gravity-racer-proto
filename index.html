@@ -215,6 +215,13 @@
           <span class="opt-sub">追尾碰到前车触发双门弹射变道超车 (5s 冷却)</span>
         </button>
       </div>
+      <div id="door-force-row" class="slider-row hidden" style="margin-top: 8px;">
+        <div class="slider-header">
+          <span>超车门侧向弹力</span>
+          <strong id="val-door-force">2.0×</strong>
+        </div>
+        <input type="range" id="slider-door-force" min="0.5" max="5.0" step="0.25" value="2.0" />
+      </div>
     </div>
 
     <div class="panel-actions">
@@ -258,6 +265,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=89"></script>
+  <script type="module" src="./src/main.js?v=90"></script>
 </body>
 </html>

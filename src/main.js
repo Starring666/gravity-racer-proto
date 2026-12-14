@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=89';
-import { buildRapierCar } from './car.js?v=89';
-import { GhostSystem } from './ghost.js?v=89';
-import { drawAttitudeHUD } from './hud.js?v=89';
-import { LATEST_BUILD } from './changelog.js?v=89';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=90';
+import { buildRapierCar } from './car.js?v=90';
+import { GhostSystem } from './ghost.js?v=90';
+import { drawAttitudeHUD } from './hud.js?v=90';
+import { LATEST_BUILD } from './changelog.js?v=90';
 
 function makeDefaultCarConfig() {
   return {
@@ -14,6 +14,7 @@ function makeDefaultCarConfig() {
     comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
     mod: 'none',
+    doorForce: 2.0,
   };
 }
 
@@ -677,6 +678,10 @@ function getTuneCfg() {
   return state.carConfigs[state.car2Enabled ? state.tuneCar : 0];
 }
 
+const doorForceRow = document.getElementById('door-force-row');
+const slDoorForce = document.getElementById('slider-door-force');
+const valDoorForce = document.getElementById('val-door-force');
+
 function syncTuningUIFromCar() {
   const cfg = getTuneCfg();
   slWeight.value = String(cfg.weightMass);
@@ -695,6 +700,22 @@ function syncTuningUIFromCar() {
   });
   document.querySelectorAll('#car-tune-selector button').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.car) === state.tuneCar);
+  });
+  if (doorForceRow && slDoorForce && valDoorForce) {
+    doorForceRow.classList.toggle('hidden', cfg.mod !== 'doors');
+    const df = cfg.doorForce ?? 2.0;
+    slDoorForce.value = String(df);
+    valDoorForce.textContent = `${df.toFixed(2)}×`;
+  }
+}
+
+if (slDoorForce && valDoorForce) {
+  slDoorForce.addEventListener('input', () => {
+    const cfg = getTuneCfg();
+    const v = parseFloat(slDoorForce.value);
+    cfg.doorForce = v;
+    valDoorForce.textContent = `${v.toFixed(2)}×`;
+    resetToGarage();
   });
 }
 
@@ -765,6 +786,7 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
     document.querySelectorAll('#mod-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     getTuneCfg().mod = btn.dataset.mod;
+    syncTuningUIFromCar();
     resetToGarage();
   });
 });
