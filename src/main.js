@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=20';
-import { buildRapierCar } from './car.js?v=20';
-import { GhostSystem } from './ghost.js?v=20';
-import { drawAttitudeHUD } from './hud.js?v=20';
-import { LATEST_BUILD } from './changelog.js?v=20';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=21';
+import { buildRapierCar } from './car.js?v=21';
+import { GhostSystem } from './ghost.js?v=21';
+import { drawAttitudeHUD } from './hud.js?v=21';
+import { LATEST_BUILD } from './changelog.js?v=21';
 
 // --- App State ---
 const state = {
@@ -55,42 +55,40 @@ function resizeHud() {
 }
 resizeHud();
 
-// --- High-Contrast Showroom HDRI Environment (makes clearcoat carpaint reflect like liquid glass!) ---
+// --- Balanced Realistic Showroom HDRI (prevents blown-out uniform C-bevel bars; creates natural localized glints!) ---
 function buildStudioEnvironment() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  // 深色高反差影棚穹顶（仅用于环境反射，不影响明亮的背景）——让纯白灯条在车漆上形成极锐利的镜面反射！
-  envScene.background = new THREE.Color(0x161c26);
+  envScene.background = new THREE.Color(0x283242);
 
-  // 超亮锐利头顶条形棚灯箱（直接映出清晰镜面灯带）
-  const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(10.0, 10.4, 11.2) });
-  for (let x = -24; x <= 24; x += 12) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 36.0), stripMat);
-    strip.position.set(x, 14, 0);
-    strip.rotation.x = Math.PI / 2;
-    envScene.add(strip);
+  // Discrete localized studio softbox windows (moderate exposure 2.4~3.2 so C-bevel highlights vary naturally along each edge!)
+  const keyBoxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.5) });
+  const fillBoxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 2.0, 2.2) });
+
+  const lightPlacements = [
+    { pos: [14, 16, -12], size: [6, 7], mat: keyBoxMat },
+    { pos: [-16, 15, 14], size: [7, 6], mat: fillBoxMat },
+    { pos: [2, 18, 16],   size: [5, 5], mat: keyBoxMat },
+    { pos: [-14, 9, -18], size: [8, 4], mat: fillBoxMat },
+  ];
+  for (const lp of lightPlacements) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(lp.size[0], lp.size[1]), lp.mat);
+    panel.position.set(lp.pos[0], lp.pos[1], lp.pos[2]);
+    panel.lookAt(0, 0, 0);
+    envScene.add(panel);
   }
 
-  // 左右两侧横向补光灯带（让车身侧面棱面也有极强镜面反光层次）
-  const sideStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.5, 7.0, 8.0) });
-  for (const side of [-1, 1]) {
-    const sLight = new THREE.Mesh(new THREE.PlaneGeometry(42, 3.2), sideStripMat);
-    sLight.position.set(0, 6.5, side * 20);
-    sLight.lookAt(0, 6.5, 0);
-    envScene.add(sLight);
-  }
-
-  // 地平线微亮反射环 + 深色地面反射
+  // Soft horizon ring + dark ground bounce
   const groundBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(140, 140),
-    new THREE.MeshBasicMaterial({ color: 0x0c0f14 })
+    new THREE.MeshBasicMaterial({ color: 0x141820 })
   );
   groundBounce.position.y = -10;
   groundBounce.rotation.x = -Math.PI / 2;
   envScene.add(groundBounce);
 
-  // sigma = 0.0 保留最锐利的镜面灯条边缘！
-  const envRT = pmrem.fromScene(envScene, 0.0);
+  // Gentle sigma=0.015 softens harsh HDRI clipping while keeping crisp clearcoat sheen
+  const envRT = pmrem.fromScene(envScene, 0.015);
   scene.environment = envRT.texture;
   pmrem.dispose();
 }

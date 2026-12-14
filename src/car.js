@@ -580,35 +580,35 @@ export function createSupercarVisual(isGhost = false) {
       })
     : new THREE.MeshPhysicalMaterial({
         color: 0xc80e0c,
-        roughness: 0.06,
-        metalness: 0.32,
+        roughness: 0.11,
+        metalness: 0.24,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.008,
-        ior: 1.8,
-        reflectivity: 1.0,
-        envMapIntensity: 2.6,
+        clearcoatRoughness: 0.045, // 自然清漆过渡，C面高光有局部强弱层次，不再整条过曝发白
+        ior: 1.6,
+        reflectivity: 0.9,
+        envMapIntensity: 1.35,
       });
 
   const glassMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x050912,
-        roughness: 0.02,
-        metalness: 0.25,
+        color: 0x060b14,
+        roughness: 0.05,
+        metalness: 0.15,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.005,
-        envMapIntensity: 3.0,
+        clearcoatRoughness: 0.025,
+        envMapIntensity: 1.8,
       });
 
   const carbonMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x161920,
-        roughness: 0.16,
-        metalness: 0.45,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.8,
+        color: 0x1a1e26,
+        roughness: 0.26,
+        metalness: 0.35,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.1,
       });
 
   // 100% 平直主面板 + 5cm 五次 G2 贝塞尔细倒角 + 同构平滑球面角点补片
@@ -807,14 +807,25 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     new THREE.Vector3(-0.98, -0.04,  0.68), // RR
   ];
 
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.42, metalness: 0.05 });
+  // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x202328,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.12,
+  });
   const rimMat = new THREE.MeshStandardMaterial({
     color: wheelSpec.rimColor,
-    roughness: 0.18,
-    metalness: 0.88,
-    envMapIntensity: 1.6,
+    roughness: 0.72,
+    metalness: 0.25,
+    envMapIntensity: 0.28,
   });
-  const hubMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.3, metalness: 0.7 });
+  const hubMat = new THREE.MeshStandardMaterial({
+    color: 0x1d2026,
+    roughness: 0.82,
+    metalness: 0.18,
+    envMapIntensity: 0.2,
+  });
 
   // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
   const r = wheelSpec.radius;
