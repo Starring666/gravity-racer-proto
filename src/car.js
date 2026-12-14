@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=88';
+import { WHEELS, MODS } from './parts.js?v=89';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1443,9 +1443,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
         // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
         // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        // 弹射超车门在变道冲刺前 0.24s 临时卸除轮胎横向阻力，让弹簧横移冲量干脆切出新车道！
-        const doorSlideMult = (config.mod === 'doors' && doorTimer > 0.31) ? 0.12 : 1.0;
-        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * doorSlideMult;
+        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
@@ -1751,8 +1749,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0) * airGroundMult;
-      // 尾流减阻（最高降低 63% 空气阻力，较前版削减 30%）+ 适度低压吸力前推
-      const dragMult = 1.0 - 0.63 * draftFactor;
+      // 尾流减阻（最高降低 69.3% 空气阻力，较 v0.85 提升 10%）+ 适度低压吸力前推
+      const dragMult = 1.0 - 0.693 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
@@ -1760,7 +1758,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (draftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 11.2, (mass * 4.2 + 0.0063 * speed * speed) * draftFactor);
+        const draftBoostF = Math.min(mass * 12.32, (mass * 4.62 + 0.00693 * speed * speed) * draftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
@@ -1877,10 +1875,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const spaceRight = (trackHalfWidth || 2.0) - leadLat;
           doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
           doorTimer = DOOR_DUR;
-          doorCooldown = modSpec.doorCooldown || 10.0;
+          doorCooldown = modSpec.doorCooldown || 5.0;
 
-          // 弹簧机关触发瞬间施加干脆的横向变道冲量 + 前向弹射冲量（立刻克服轮胎抓地横移 ~1.8–2.2m 切入空车道！）
-          const latImp = doorOvertakeDir * mass * 10.5;
+          // 纯靠强劲侧向弹簧冲量克服真实轮胎抓地力（不篡改轮胎阻力！），干脆横移切入空车道 + 前向弹射超车
+          const latImp = doorOvertakeDir * mass * 12.5;
           const fwdImp = mass * 5.5;
           body.applyImpulse(
             {
@@ -1912,8 +1910,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
-            // 阶段 1：持续横向推力 + 前向超车加速，彻底切出前车车尾并拉齐反超！
-            const latF = doorOvertakeDir * mass * 48.0;
+            // 阶段 1：纯侧向弹簧推力（68m）硬破真实轮胎抓地力 + 前向超车加速
+            const latF = doorOvertakeDir * mass * 68.0;
             const fwdF = mass * 26.0;
             body.addForce(
               {

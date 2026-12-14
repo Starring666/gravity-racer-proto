@@ -95,6 +95,6 @@ export const MODS = {
     extraMass: 0.45,
     airMult: 1.0,
     downforce: 0,
-    doorCooldown: 10.0,
+    doorCooldown: 5.0,
   },
 };
