@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=45';
-import { buildRapierCar } from './car.js?v=45';
-import { GhostSystem } from './ghost.js?v=45';
-import { drawAttitudeHUD } from './hud.js?v=45';
-import { LATEST_BUILD } from './changelog.js?v=45';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=46';
+import { buildRapierCar } from './car.js?v=46';
+import { GhostSystem } from './ghost.js?v=46';
+import { drawAttitudeHUD } from './hud.js?v=46';
+import { LATEST_BUILD } from './changelog.js?v=46';
 
 // --- App State ---
 const state = {
   mode: 'garage', // garage | racing | finished
   trackId: 'hotwheels',
   camMode: 0, // 0: 3D追尾, 1: 贴地追尾, 2: 高空俯瞰, 3: 车头前上, 4: 自由视角
+  car2Enabled: false,
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
@@ -190,6 +191,10 @@ const floorMesh = createGridFloor();
 let world = null;
 let currentTrack = null;
 let currentCar = null;
+let secondCar = null;
+let secondCarS = 9.5;
+const secondSpringRef = { fired: false };
+const MATCHA_GREEN = 0x7c9473; // 低饱和度抹茶绿
 const ghost = new GhostSystem(scene);
 
 // --- DOM Elements ---
@@ -207,6 +212,7 @@ const btnLaunch = document.getElementById('btn-launch');
 const btnReset = document.getElementById('btn-reset');
 const btnCam = document.getElementById('btn-cam');
 const btnGhost = document.getElementById('btn-ghost');
+const btnCar2 = document.getElementById('btn-car2');
 const btnLights = document.getElementById('btn-lights');
 const finishModal = document.getElementById('finish-modal');
 const finishBadge = document.getElementById('finish-badge');
@@ -243,9 +249,38 @@ function loadTrack(trackId) {
 function rebuildCar() {
   if (!currentTrack) return;
   if (currentCar) currentCar.dispose();
+  if (secondCar) {
+    secondCar.dispose();
+    secondCar = null;
+  }
   const startFrame = currentTrack.spline.sample(currentTrack.spline.startS);
   currentCar = buildRapierCar(state.config, startFrame, scene, world, RAPIER, currentTrack.trackCollider.handle);
   state.currentS = currentTrack.spline.startS;
+
+  if (state.car2Enabled) {
+    const isWide = state.config.trackWidthMult >= 2.15;
+    secondCarS = currentTrack.spline.startS + (isWide ? 0.6 : 4.4);
+    const startFrame2 = currentTrack.spline.sample(secondCarS);
+    secondSpringRef.fired = false;
+    const car2Config = {
+      ...state.config,
+      weightMass: 2.5,
+      comX: 0.15,
+      comY: 0.05,
+      comZ: 0.0,
+      wheel: 'standard',
+      mod: 'none',
+    };
+    secondCar = buildRapierCar(
+      car2Config,
+      startFrame2,
+      scene,
+      world,
+      RAPIER,
+      currentTrack.trackCollider.handle,
+      { paintColor: MATCHA_GREEN, lateralOffset: isWide ? 0.85 : 0 }
+    );
+  }
 
   // Snap camera behind car on rebuild
   const pos = currentCar.rootGroup.position;
@@ -469,13 +504,24 @@ function animate(now) {
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 6) {
       currentCar.capturePrevPose();
+      if (secondCar) secondCar.capturePrevPose();
+
       const tPos = currentCar.body.translation();
       state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
       telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+
+      if (secondCar) {
+        const tPos2 = secondCar.body.translation();
+        secondCarS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos2.x, tPos2.y, tPos2.z), secondCarS);
+        const trackFr2 = currentTrack.spline.sample(secondCarS);
+        secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+      }
+
       world.timestep = FIXED_DT;
       world.step();
       currentCar.captureCurrPose();
+      if (secondCar) secondCar.captureCurrPose();
       state.raceTime += FIXED_DT;
       accumulator -= FIXED_DT;
       steps++;
@@ -484,6 +530,7 @@ function animate(now) {
     // 亚帧平滑插值（完全消除 60Hz/120Hz 屏幕与固定物理步长不同步导致的微小抽搐！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     currentCar.syncPose(interpAlpha);
+    if (secondCar) secondCar.syncPose(interpAlpha);
 
     // 相机与 HUD 统一使用插值后的平滑视觉坐标
     const renderPos = currentCar.rootGroup.position;
@@ -671,6 +718,15 @@ btnGhost.addEventListener('click', () => {
   btnGhost.classList.toggle('active', ghost.enabled);
   if (!ghost.enabled) ghost.hide();
 });
+
+if (btnCar2) {
+  btnCar2.addEventListener('click', () => {
+    state.car2Enabled = !state.car2Enabled;
+    btnCar2.textContent = state.car2Enabled ? '第二辆车: 开' : '+ 第二辆车';
+    btnCar2.classList.toggle('active', state.car2Enabled);
+    resetToGarage();
+  });
+}
 
 if (btnLights) {
   btnLights.addEventListener('click', () => {

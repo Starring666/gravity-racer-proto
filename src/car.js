@@ -557,7 +557,7 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, maxBevelWidth = 0.04) {
 /**
  * Builds the EXACT original flat-panel Lamborghini wedge supercar with fine G2 edge bevels!
  */
-export function createSupercarVisual(isGhost = false) {
+export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
   const group = new THREE.Group();
 
   const vertNames = [
@@ -644,7 +644,7 @@ export function createSupercarVisual(isGhost = false) {
         depthWrite: false,
       })
     : new THREE.MeshPhysicalMaterial({
-        color: 0xc80e0c,
+        color: paintColor,
         roughness: 0.06,
         metalness: 0.32,
         clearcoat: 1.0,
@@ -770,9 +770,11 @@ export function createSupercarVisual(isGhost = false) {
  * - 4-Wheel Independent Raycast Suspension
  * - 48-Segment Perfectly Round 3D Wheels
  */
-export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle) {
+export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
   const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const modSpec = MODS[config.mod] || MODS.none;
+  const paintColor = options.paintColor !== undefined ? options.paintColor : 0xc80e0c;
+  const lateralOffset = options.lateralOffset || 0;
 
   const isSoap = !!modSpec.soapSlide;
   // 低摩擦光滑碰撞体：车轮抓地力由四轮射线悬架独立计算，车身碰撞体只负责护栏滑擦，绝不死卡！
@@ -781,7 +783,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const rideH = wheelSpec.radius + wheelSpec.restLen * 0.65;
 
   // Initial world pose aligned to starting ramp frame (T, U, R)
-  const startPos = startFrame.pos.clone().addScaledVector(startFrame.U, rideH);
+  const startPos = startFrame.pos.clone()
+    .addScaledVector(startFrame.U, rideH)
+    .addScaledVector(startFrame.R, lateralOffset);
   const rotMat = new THREE.Matrix4().makeBasis(startFrame.T, startFrame.U, startFrame.R);
   const startQuat = new THREE.Quaternion().setFromRotationMatrix(rotMat);
 
@@ -841,7 +845,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   // --- THREE.JS VISUALS ---
-  const { group: rootGroup, paintMat, carbonMat } = createSupercarVisual(false);
+  const { group: rootGroup, paintMat, carbonMat } = createSupercarVisual(false, paintColor);
   const modVisuals = {};
 
   // Helper: rounded C-bevel box geometry for machined special mods
