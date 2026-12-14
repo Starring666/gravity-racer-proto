@@ -230,7 +230,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     physIndices.push(i0, i1, i2, i0, i2, i3);
   }
 
-  const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
+  const segStep = 0.5; // 高密度 0.5m 细分，让无悬挂刚性车轮在坡道与 U 形弯上绝对顺滑
   for (let s = 0; s < spline.length - segStep; s += segStep) {
     const a = spline.sample(s);
     const b = spline.sample(s + segStep);
