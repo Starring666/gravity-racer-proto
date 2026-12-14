@@ -57,7 +57,8 @@ export function buildTrackSpline(id) {
         // pitch(u) = 2πu - 0.35*sin(2πu) -> 入环/出环半径 17.1m 平缓不铲车头，环顶收紧至 8.2m 保持 2.6G 倒立稳贴！
         const u = (s - loopStart) / loopLen;
         pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
-        loopLatStep = (8.5 / loopLen) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+        // 5.2m 柔和侧移防自交（并直接计入真实 3D 切线 T 与正交护栏法线 R，杜绝斜向剪切穿进边缘墙！）
+        loopLatStep = (5.2 / loopLen) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
         bank = 0;
       } else {
         // 出环后连续下坡 + 多重 U 弯 + 270° 螺旋下潜
@@ -139,15 +140,18 @@ export function buildTrackSpline(id) {
       bank = -curvature * 7.2;
     }
 
-    const r0 = new THREE.Vector3(-Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    let r0 = new THREE.Vector3(-Math.sin(yaw), 0, Math.cos(yaw)).normalize();
     let T, u0;
     if (pitch !== null) {
-      // 360° 垂直大回环精确正交标架：U 始终指向环心（底端朝上、顶端倒立朝下），全程无万向锁！
+      // 360° 垂直大回环精确正交标架：把螺旋侧移速度直接计入真实切线 T，并正交化 R = T × u0，护栏法线 100% 垂直于真实轨道边缘！
       const cp = Math.cos(pitch);
       const sp = Math.sin(pitch);
       const fwdH = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
-      T = new THREE.Vector3(fwdH.x * cp, sp, fwdH.z * cp).normalize();
+      const latSlope = loopLatStep / ds;
+      T = new THREE.Vector3(fwdH.x * cp + r0.x * latSlope, sp, fwdH.z * cp + r0.z * latSlope).normalize();
       u0 = new THREE.Vector3(-fwdH.x * sp, cp, -fwdH.z * sp).normalize();
+      r0 = new THREE.Vector3().crossVectors(T, u0).normalize();
+      u0 = new THREE.Vector3().crossVectors(r0, T).normalize();
     } else {
       const horiz = Math.sqrt(Math.max(0.1, 1 - slope * slope));
       T = new THREE.Vector3(Math.cos(yaw) * horiz, slope, Math.sin(yaw) * horiz).normalize();
@@ -172,9 +176,9 @@ export function buildTrackSpline(id) {
       U,
     });
 
-    x += T.x * ds + r0.x * loopLatStep;
+    x += T.x * ds;
     y += T.y * ds;
-    z += T.z * ds + r0.z * loopLatStep;
+    z += T.z * ds;
     yaw += curvature * ds;
   }
 

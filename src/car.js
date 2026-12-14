@@ -1375,9 +1375,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          // 2) 极温和纯位置防穿模修正（0.18 柔缓归位，不产生单帧位置跳变抽搐）
+          // 2) 纯位置防穿模修正（浅穿透柔缓归位不抽搐，深穿透 >2cm 时强力兜底绝不穿进橙色护栏！）
           if (maxPen > 0.002 && maxPenNormal) {
-            const push = Math.min(0.05, (maxPen - 0.002) * 0.18);
+            const push = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
             pThree.addScaledVector(maxPenNormal, push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
