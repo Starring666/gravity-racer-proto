@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=30';
-import { buildRapierCar } from './car.js?v=30';
-import { GhostSystem } from './ghost.js?v=30';
-import { drawAttitudeHUD } from './hud.js?v=30';
-import { LATEST_BUILD } from './changelog.js?v=30';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=31';
+import { buildRapierCar } from './car.js?v=31';
+import { GhostSystem } from './ghost.js?v=31';
+import { drawAttitudeHUD } from './hud.js?v=31';
+import { LATEST_BUILD } from './changelog.js?v=31';
 
 // --- App State ---
 const state = {
@@ -23,6 +23,7 @@ const state = {
   },
   raceTime: 0,
   topSpeedKmh: 0,
+  lastSpeedKmh: 0,
   springRef: { fired: false },
   wasFlipped: false,
   stallTimer: 0,
@@ -261,6 +262,8 @@ function resetToGarage() {
   state.mode = 'garage';
   state.raceTime = 0;
   state.topSpeedKmh = 0;
+  state.lastSpeedKmh = 0;
+  accumulator = 0;
   state.springRef.fired = false;
   state.wasFlipped = false;
   state.stallTimer = 0;
@@ -361,7 +364,7 @@ function updateFreeCam(dt) {
   camera.lookAt(fc.x + fwd.x * 10, fc.y + fwd.y * 10, fc.z + fwd.z * 10);
 }
 
-function updateCamera(dt, carPos, speedKmh) {
+function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   dirLight.position.set(carPos.x + 35, carPos.y + 65, carPos.z - 30);
   dirLight.target.position.copy(carPos);
   syncNearestCeilingLights(carPos);
@@ -373,8 +376,8 @@ function updateCamera(dt, carPos, speedKmh) {
     return;
   }
 
-  const fr = currentTrack.spline.sample(state.currentS);
-  const lookFr = currentTrack.spline.sample(state.currentS + 14);
+  const fr = currentTrack.spline.sample(trackS);
+  const lookFr = currentTrack.spline.sample(trackS + 14);
   const sm = 1 - Math.exp(-10.0 * dt);
 
   const isPortrait = window.innerHeight > window.innerWidth;
@@ -429,7 +432,7 @@ function animate(now) {
       const tPos = currentCar.body.translation();
       state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH);
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline);
       world.timestep = FIXED_DT;
       world.step();
       currentCar.captureCurrPose();
@@ -448,6 +451,7 @@ function animate(now) {
 
     if (telemetry) {
       const { pos, quat, speedKmh, isFlipped, iceRemain, magnetActive, groundedCount } = telemetry;
+      state.lastSpeedKmh = speedKmh;
       if (isFlipped) state.wasFlipped = true;
       if (speedKmh > state.topSpeedKmh) state.topSpeedKmh = speedKmh;
 
@@ -498,15 +502,15 @@ function animate(now) {
       } else {
         state.stallTimer = 0;
       }
-
-      updateCamera(dt, renderPos, speedKmh);
-      const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(renderQuat);
-      const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(renderQuat);
-      const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(renderQuat);
-      drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
-    } else {
-      updateCamera(dt, renderPos, state.topSpeedKmh);
     }
+
+    // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一使用亚帧插值坐标更新相机与水平仪，彻底消除 FOV/镜头交替闪跳！
+    const renderS = currentTrack.spline.findNearestS(renderPos, state.currentS);
+    updateCamera(dt, renderPos, state.lastSpeedKmh, renderS);
+    const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(renderQuat);
+    const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(renderQuat);
+    const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(renderQuat);
+    drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
   } else {
     const pos = currentCar.rootGroup.position;
     const q = currentCar.rootGroup.quaternion;

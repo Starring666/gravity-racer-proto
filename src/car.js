@@ -1023,7 +1023,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null) {
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -1074,29 +1074,51 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (modVisuals.piston) modVisuals.piston.position.x = -2.18;
     }
 
-    // 3. Four-Wheel Independent Raycast Suspension!
+    // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     let groundedCount = 0;
     const comW = body.worldCom();
     const comVec = new THREE.Vector3(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
+    const relW = new THREE.Vector3();
 
     for (let i = 0; i < 4; i++) {
       anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
-      const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
-      // solid=false + EXCLUDE_DYNAMIC guarantees wheel rays ONLY hit the fixed 3D track trimesh!
-      const hit = world.castRayAndGetNormal(ray, maxRay, false, excludeDynFlag);
 
-      const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
-      const isTrack = hit && (!trackColliderHandle || !hit.collider || hit.collider.handle === trackColliderHandle);
-      if (isTrack && toi > 0.02 && toi <= maxRay) {
-        hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
-        // Only treat surfaces facing upward relative to the car as drivable road (prevents wall/underside kick!)
-        if (hitN.dot(upW) < 0.35) {
-          wheelState[i].grounded = false;
-          wheelState[i].dist = wheelSpec.restLen;
-          continue;
+      let hasHit = false;
+      let toi = Infinity;
+
+      if (trackSpline && trackFrame && trackHalfWidth) {
+        const sW = trackSpline.findNearestS(anchorW, trackFrame.s);
+        const wFr = trackSpline.sample(sW);
+        if (!wFr.isGap) {
+          relW.subVectors(anchorW, wFr.pos);
+          const latW = relW.dot(wFr.R);
+          const hW = relW.dot(wFr.U);
+          const cosTilt = upW.dot(wFr.U);
+          if (Math.abs(latW) <= trackHalfWidth + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
+            const dRay = hW / cosTilt;
+            if (dRay > 0.005 && dRay <= maxRay) {
+              hasHit = true;
+              toi = dRay;
+              hitN.copy(wFr.U);
+            }
+          }
         }
+      } else {
+        const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
+        const hit = world.castRayAndGetNormal(ray, maxRay, false, excludeDynFlag);
+        const rawToi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
+        const isTrack = hit && (!trackColliderHandle || !hit.collider || hit.collider.handle === trackColliderHandle);
+        if (isTrack && rawToi > 0.02 && rawToi <= maxRay) {
+          hitN.set(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
+          if (hitN.dot(upW) >= 0.35) {
+            hasHit = true;
+            toi = rawToi;
+          }
+        }
+      }
 
+      if (hasHit) {
         groundedCount++;
         wheelState[i].grounded = true;
         wheelState[i].dist = Math.max(0.01, toi - wheelSpec.radius);

@@ -19,7 +19,7 @@ export const TRACK_META = {
 
 export function buildTrackSpline(id) {
   const length = 290;
-  const ds = 1.0;
+  const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds) + 1;
   const pts = [];
 
@@ -211,15 +211,23 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const visTris = [];
   const physPositions = [];
   const physIndices = [];
+  const physVertMap = new Map();
+  const getPhysIdx = (p) => {
+    const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
+    if (physVertMap.has(k)) return physVertMap.get(k);
+    const id = physPositions.length / 3;
+    physPositions.push(p.x, p.y, p.z);
+    physVertMap.set(k, id);
+    return id;
+  };
 
   function pushQuad(p0, p1, p2, p3) {
     const i0 = getWIdx(p0), i1 = getWIdx(p1), i2 = getWIdx(p2), i3 = getWIdx(p3);
     visTris.push(i0, i1, i2, i0, i2, i3);
   }
   function pushPhysQuad(p0, p1, p2, p3) {
-    const base = physPositions.length / 3;
-    physPositions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
-    physIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    const i0 = getPhysIdx(p0), i1 = getPhysIdx(p1), i2 = getPhysIdx(p2), i3 = getPhysIdx(p3);
+    physIndices.push(i0, i1, i2, i0, i2, i3);
   }
 
   const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
