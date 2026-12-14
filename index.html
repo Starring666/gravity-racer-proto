@@ -55,7 +55,8 @@
       <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
       <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
       <button id="btn-car2" class="chip-btn" title="加入/移除低饱和抹茶绿第二辆车">+ 第二辆车</button>
-      <button id="btn-focus-car" class="chip-btn hidden" title="在两辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
+      <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白第三辆车（三车同发时领跑最前方）">+ 第三辆车(白)</button>
+      <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
       <button id="btn-lights" class="chip-btn active" title="显示/隐藏天顶与太阳光源模型">光源: 显示</button>
       <button id="btn-toggle-panel" class="chip-btn mobile-only">调校面板</button>
     </div>
@@ -125,8 +126,9 @@
     <div id="car-tune-bar" class="panel-section hidden">
       <h2>调校目标车辆 TARGET CAR</h2>
       <div class="segmented" id="car-tune-selector">
-        <button data-car="0" class="active">红车 (主车)</button>
-        <button data-car="1">抹茶绿 (2号车)</button>
+        <button data-car="0" class="active">红车 (1号)</button>
+        <button data-car="1" class="hidden">抹茶绿 (2号)</button>
+        <button data-car="2" class="hidden">珍珠白 (3号)</button>
       </div>
     </div>
 
@@ -184,9 +186,9 @@
     </div>
 
     <div class="panel-section">
-      <h2>4. 脑洞改装件 SPECIAL MOD <span id="mod-count-badge" style="float:right;font-weight:700;color:#e63b22;">0/3</span></h2>
+      <h2>4. 脑洞改装件 SPECIAL MOD <span id="mod-count-badge" style="float:right;font-weight:700;color:#e63b22;">1/3</span></h2>
       <div class="option-grid cols-2" id="mod-selector">
-        <button data-mod="none" class="option-card active">
+        <button data-mod="none" class="option-card">
           <span class="opt-title">无改装</span>
           <span class="opt-sub">清空全部配件</span>
         </button>
@@ -210,26 +212,10 @@
           <span class="opt-title">磁力吸轨</span>
           <span class="opt-sub">强吸不脱轨</span>
         </button>
-        <button data-mod="doors" class="option-card" style="grid-column: span 2;">
+        <button data-mod="doors" class="option-card active" style="grid-column: span 2;">
           <span class="opt-title">弹射超车门</span>
-          <span class="opt-sub">车头顶到前车触发双门弹射变道超车</span>
+          <span class="opt-sub">车头顶到前车触发纯侧向变道 (4s 冷却)</span>
         </button>
-      </div>
-      <div id="door-force-row" class="hidden" style="margin-top: 8px;">
-        <div class="slider-row">
-          <div class="slider-header">
-            <span>超车门侧向弹力 (两车共享)</span>
-            <strong id="val-door-force">2.00×</strong>
-          </div>
-          <input type="range" id="slider-door-force" min="0.5" max="5.0" step="0.25" value="2.0" />
-        </div>
-        <div class="slider-row">
-          <div class="slider-header">
-            <span>超车门冷却 CD (两车共享)</span>
-            <strong id="val-door-cd">5.0 s</strong>
-          </div>
-          <input type="range" id="slider-door-cd" min="0" max="10" step="0.5" value="5.0" />
-        </div>
       </div>
     </div>
 
@@ -274,6 +260,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=95"></script>
+  <script type="module" src="./src/main.js?v=96"></script>
 </body>
 </html>

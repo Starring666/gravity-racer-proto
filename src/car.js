@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=95';
+import { WHEELS, MODS } from './parts.js?v=96';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1334,7 +1334,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPos = null) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPositions = null) {
+    const otherList = !otherCarPositions ? [] : (Array.isArray(otherCarPositions) ? otherCarPositions : [otherCarPositions]);
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -1746,23 +1747,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应!) & High-Speed Weathervane Stability
+    // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应! 支持多车任意前车尾流) & High-Speed Weathervane Stability
     let draftFactor = 0;
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
     // 尾流区间扩展为 1.7 倍长度（3.8m ~ 52.0m，核心满增益区延展至 23.0m）
-    if (otherCarPos && speed > 5.0 && groundedCount >= 3) {
-      const toLead = otherCarPos.clone().sub(pThree);
-      const distAhead = toLead.dot(fwdW);
-      const latGap = Math.abs(toLead.dot(rightW));
-      const vertGap = Math.abs(toLead.dot(upW));
-      if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
-        const longF = distAhead < 6.5
-          ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.25, 1)
-          : distAhead < 23.0
-            ? 1.0
-            : THREE.MathUtils.clamp(1.0 - (distAhead - 23.0) / 29.0, 0, 1);
-        const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
-        draftFactor = longF * Math.pow(latF, 0.75);
+    if (otherList.length > 0 && speed > 5.0 && groundedCount >= 3) {
+      for (const otherPos of otherList) {
+        const toLead = otherPos.clone().sub(pThree);
+        const distAhead = toLead.dot(fwdW);
+        const latGap = Math.abs(toLead.dot(rightW));
+        const vertGap = Math.abs(toLead.dot(upW));
+        if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
+          const longF = distAhead < 6.5
+            ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.25, 1)
+            : distAhead < 23.0
+              ? 1.0
+              : THREE.MathUtils.clamp(1.0 - (distAhead - 23.0) / 29.0, 0, 1);
+          const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
+          const df = longF * Math.pow(latF, 0.75);
+          if (df > draftFactor) draftFactor = df;
+        }
       }
     }
 
@@ -1889,38 +1893,40 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：真正追尾碰到前车时触发！双侧车门同步弹开再收回 + 强劲横移冲量变道超车，CD 可调 0~10s)
+    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：车头正前方顶到任意前车时触发！双侧车门弹开收回 + 1.00× 纯侧向变道，固定 4s CD)
     let doorActive = false;
     if (hasMod('doors')) {
       const DOOR_DUR = 0.55;
       if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
 
-      // 严格收紧触发区：仅当本车最前方车头保险杠真正顶到前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发，绝不并排误触！
-      if (doorTimer <= 0 && doorCooldown <= 0 && otherCarPos && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
-        const toLead = otherCarPos.clone().sub(pThree);
-        const distAhead = toLead.dot(fwdW);
-        const latDiff = Math.abs(toLead.dot(rightW));
-        const vertDiff = Math.abs(toLead.dot(upW));
-        if (distAhead > 2.85 && distAhead < 3.58 && latDiff < 0.82 && vertDiff < 0.65) {
-          // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
-          const leadLat = otherCarPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
-          const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
-          const spaceRight = (trackHalfWidth || 2.0) - leadLat;
-          doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
-          doorTimer = DOOR_DUR;
-          doorCooldown = config.doorCooldown !== undefined ? config.doorCooldown : (MODS.doors.doorCooldown ?? 5.0);
+      // 严格收紧触发区：仅当本车最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
+      if (doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
+        for (const otherPos of otherList) {
+          const toLead = otherPos.clone().sub(pThree);
+          const distAhead = toLead.dot(fwdW);
+          const latDiff = Math.abs(toLead.dot(rightW));
+          const vertDiff = Math.abs(toLead.dot(upW));
+          if (distAhead > 2.85 && distAhead < 3.58 && latDiff < 0.82 && vertDiff < 0.65) {
+            // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
+            const leadLat = otherPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
+            const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
+            const spaceRight = (trackHalfWidth || 2.0) - leadLat;
+            doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
+            doorTimer = DOOR_DUR;
+            doorCooldown = MODS.doors.doorCooldown || 4.0;
 
-          // 纯侧向弹簧冲量变道（仅沿 trackFrame.R，零前向加速！依靠自身速度与尾流完成纯变道超车）
-          const dfMult = config.doorForce || 2.0;
-          const latImp = doorOvertakeDir * mass * 12.5 * dfMult;
-          body.applyImpulse(
-            {
-              x: trackFrame.R.x * latImp,
-              y: trackFrame.R.y * latImp,
-              z: trackFrame.R.z * latImp,
-            },
-            true
-          );
+            // 固定 1.00× 纯侧向弹簧冲量变道（仅沿 trackFrame.R，零前向加速！）
+            const latImp = doorOvertakeDir * mass * 12.5;
+            body.applyImpulse(
+              {
+                x: trackFrame.R.x * latImp,
+                y: trackFrame.R.y * latImp,
+                z: trackFrame.R.z * latImp,
+              },
+              true
+            );
+            break;
+          }
         }
       }
 
@@ -1943,9 +1949,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
-            // 阶段 1：纯侧向弹簧推力（仅沿 trackFrame.R，绝不额外前向加速！）
-            const dfMult = config.doorForce || 2.0;
-            const latF = doorOvertakeDir * mass * 68.0 * dfMult;
+            // 阶段 1：固定 1.00× 纯侧向弹簧推力（仅沿 trackFrame.R，绝不额外前向加速！）
+            const latF = doorOvertakeDir * mass * 68.0;
             body.addForce(
               {
                 x: trackFrame.R.x * latF,
