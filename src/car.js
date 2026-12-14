@@ -1386,7 +1386,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         wheelState[i].grounded = true;
         wheelState[i].dist = Math.max(0.01, toi - wheelSpec.radius);
 
-        const compression = maxRay - toi;
+        // 压缩量严格限制在真实悬架行程 restLen 内，单轮最大支撑力按车重合理限幅，彻底杜绝弹簧过冲变弹射器！
+        const compression = Math.min(wheelSpec.restLen, Math.max(0, maxRay - toi));
 
         // Exact 3D contact point & point velocity (v_lin + omega × r)
         contactW.copy(anchorW).addScaledVector(upW, -toi);
@@ -1394,7 +1395,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const Fn = Math.min(1250, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+        const maxWheelFn = mass * 65; // 足够扛住 360° 大环 4~5G 离心力，又绝不会 1250N 把轻车弹飞！
+        const Fn = Math.min(maxWheelFn, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
 
         // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
         body.addForceAtPoint(
@@ -1514,8 +1516,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             contacts.push({
               cForcePt,
               rHoriz,
+              rCrossN,
               normal,
               tangent: cFr.T,
+              up: cFr.U,
               pen,
               mEff,
             });
@@ -1545,13 +1549,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const vTan = ptVel.dot(ct.tangent);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
 
-                body.applyImpulseAtPoint(
+                // 将护栏冲量精确分解为“平面内线冲量”+“纯偏航回正角冲量 (r × J)·U”：
+                // 100% 保留前轮蹭墙自然回正，同时从数学上彻底消除倾斜弯道护栏产生寄生抬头/滚转把车弹飞的可能！
+                body.applyImpulse(
                   {
                     x: ct.normal.x * jn + ct.tangent.x * jt,
                     y: ct.normal.y * jn + ct.tangent.y * jt,
                     z: ct.normal.z * jn + ct.tangent.z * jt,
                   },
-                  { x: ct.cForcePt.x, y: ct.cForcePt.y, z: ct.cForcePt.z },
+                  true
+                );
+                const yawImpulse = ct.rCrossN * jn;
+                body.applyTorqueImpulse(
+                  {
+                    x: ct.up.x * yawImpulse,
+                    y: ct.up.y * yawImpulse,
+                    z: ct.up.z * yawImpulse,
+                  },
                   true
                 );
 
