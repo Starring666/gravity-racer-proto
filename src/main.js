@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=90';
-import { buildRapierCar } from './car.js?v=90';
-import { GhostSystem } from './ghost.js?v=90';
-import { drawAttitudeHUD } from './hud.js?v=90';
-import { LATEST_BUILD } from './changelog.js?v=90';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=91';
+import { buildRapierCar } from './car.js?v=91';
+import { GhostSystem } from './ghost.js?v=91';
+import { drawAttitudeHUD } from './hud.js?v=91';
+import { LATEST_BUILD } from './changelog.js?v=91';
 
 function makeDefaultCarConfig() {
   return {
@@ -14,7 +14,6 @@ function makeDefaultCarConfig() {
     comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
     mod: 'none',
-    doorForce: 2.0,
   };
 }
 
@@ -30,6 +29,7 @@ const state = {
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
+    doorForce: 2.0, // 两车共享的超车门侧向弹力倍率
   },
   carConfigs: [makeDefaultCarConfig(), makeDefaultCarConfig()],
   raceTime: 0,
@@ -702,8 +702,9 @@ function syncTuningUIFromCar() {
     b.classList.toggle('active', Number(b.dataset.car) === state.tuneCar);
   });
   if (doorForceRow && slDoorForce && valDoorForce) {
-    doorForceRow.classList.toggle('hidden', cfg.mod !== 'doors');
-    const df = cfg.doorForce ?? 2.0;
+    const anyDoors = state.carConfigs[0].mod === 'doors' || (state.car2Enabled && state.carConfigs[1].mod === 'doors');
+    doorForceRow.classList.toggle('hidden', !anyDoors);
+    const df = state.config.doorForce ?? 2.0;
     slDoorForce.value = String(df);
     valDoorForce.textContent = `${df.toFixed(2)}×`;
   }
@@ -711,9 +712,8 @@ function syncTuningUIFromCar() {
 
 if (slDoorForce && valDoorForce) {
   slDoorForce.addEventListener('input', () => {
-    const cfg = getTuneCfg();
     const v = parseFloat(slDoorForce.value);
-    cfg.doorForce = v;
+    state.config.doorForce = v;
     valDoorForce.textContent = `${v.toFixed(2)}×`;
     resetToGarage();
   });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=90';
+import { WHEELS, MODS } from './parts.js?v=91';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1877,15 +1877,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           doorTimer = DOOR_DUR;
           doorCooldown = modSpec.doorCooldown || 5.0;
 
-          // 纯靠强劲侧向弹簧冲量克服真实轮胎抓地力（支持滑块实时调节 doorForce 0.5×~5.0×！）
+          // 纯侧向弹簧冲量变道（仅沿 trackFrame.R，零前向加速！依靠自身速度与尾流完成纯变道超车）
           const dfMult = config.doorForce || 2.0;
           const latImp = doorOvertakeDir * mass * 12.5 * dfMult;
-          const fwdImp = mass * 5.5 * Math.min(2.2, 0.6 + dfMult * 0.4);
           body.applyImpulse(
             {
-              x: trackFrame.R.x * latImp + trackFrame.T.x * fwdImp,
-              y: trackFrame.R.y * latImp + trackFrame.T.y * fwdImp,
-              z: trackFrame.R.z * latImp + trackFrame.T.z * fwdImp,
+              x: trackFrame.R.x * latImp,
+              y: trackFrame.R.y * latImp,
+              z: trackFrame.R.z * latImp,
             },
             true
           );
@@ -1911,15 +1910,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
-            // 阶段 1：纯侧向弹簧推力（随 doorForce 滑块缩放）硬破真实轮胎抓地力 + 前向超车加速
+            // 阶段 1：纯侧向弹簧推力（仅沿 trackFrame.R，绝不额外前向加速！）
             const dfMult = config.doorForce || 2.0;
             const latF = doorOvertakeDir * mass * 68.0 * dfMult;
-            const fwdF = mass * 26.0;
             body.addForce(
               {
-                x: trackFrame.R.x * latF + trackFrame.T.x * fwdF,
-                y: trackFrame.R.y * latF + trackFrame.T.y * fwdF,
-                z: trackFrame.R.z * latF + trackFrame.T.z * fwdF,
+                x: trackFrame.R.x * latF,
+                y: trackFrame.R.y * latF,
+                z: trackFrame.R.z * latF,
               },
               true
             );
