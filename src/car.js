@@ -1429,7 +1429,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const relCenter = pThree.clone().sub(trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
-      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35) {
+      const latCenterAbs = Math.abs(relCenter.dot(trackFrame.R));
+      // 仅当车身质心真正处于赛道通道内部（未飞出赛道外）且在护栏高度范围内，才执行护栏与护板接触！
+      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenterAbs < trackHalfWidth + 0.35) {
         // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0）：
         // 直接使用 extractCarPhysicsProfile 自动从任意 3D 模型提取的 8 个最宽外轮廓点 cornerOffsets 与真实惯量 baseIy！
         const invMass = 1.0 / Math.max(0.5, mass);
@@ -1442,6 +1444,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 1.5cm 连续接触预测层（同 PhysX contactOffset / Rapier predictionDistance）：
         // 在真正穿透视觉护栏前提前持续消除向外速度，避免高速过弯时接触点“断-连-断-连”高频抽搐！
         const contactStart = Math.max(0.10, trackHalfWidth - 0.015);
+        const contactMaxLat = trackHalfWidth + 0.55; // 已经飞到护栏外侧半米以上的角点不再被吸回轨道！
 
         for (const c of cornerOffsets) {
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
@@ -1453,7 +1456,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
           const latC = cWorld.clone().sub(cFr.pos).dot(cFr.R);
           const absLat = Math.abs(latC);
-          if (absLat > contactStart) {
+          if (absLat > contactStart && absLat < contactMaxLat) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
             const pen = Math.max(0, absLat - trackHalfWidth);
@@ -1497,7 +1500,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               ptVel.copy(vAng).cross(ct.rHoriz).add(vLin);
               const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
               if (vInto > 0.001) {
-                const jn = ct.mEff * vInto;
+                const jn = Math.min(mass * 32, ct.mEff * vInto);
                 const vTan = ptVel.dot(ct.tangent);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
 
@@ -1520,9 +1523,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          // 2) 纯位置防穿模修正（浅穿透柔缓归位不抽搐，深穿透 >2cm 时强力兜底绝不穿进橙色护栏！）
+          // 2) 纯位置防穿模修正（单步硬上限 6cm，绝不会把已飞出赛道外的车瞬移吸回轨道！）
           if (maxPen > 0.002 && maxPenNormal) {
-            const push = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
+            const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
+            const push = Math.min(0.06, rawPush);
             pThree.addScaledVector(maxPenNormal, push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
@@ -1550,7 +1554,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
 
               const hS = relS.dot(sFr.U);
-              if (hS < 0.03) {
+              if (hS > -0.15 && hS < 0.03) {
                 const pen = Math.max(0, 0.02 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
@@ -1562,7 +1566,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 if (vInto > 0.001) {
                   const rCrossN = new THREE.Vector3().crossVectors(rSkid, sFr.U).dot(sFr.R);
                   const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
-                  const jn = mEff * vInto;
+                  const jn = Math.min(mass * 32, mEff * vInto);
                   const vTan = ptVel.dot(sFr.T);
                   const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
 
@@ -1594,10 +1598,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 4. Aerodynamic Drag & High-Speed Weathervane Stability (楔形超跑车尾气流风向标稳定效应，高速不易横着飘！)
+    // 4. Aerodynamic Drag & High-Speed Weathervane Stability (带数值安全上限，杜绝极端撞击后气动力爆表 9945 km/h！)
     if (speed > 0.05) {
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
-      const fDrag = cAir * speed * speed;
+      const fDrag = Math.min(mass * 300, cAir * speed * speed);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
         true
@@ -1607,7 +1611,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (speed > 6.0 && groundedCount > 0) {
         const velLat = vLin.dot(rightW) / speed; // sin(侧滑角)
         const yawRate = vAng.dot(upW);
-        const aeroYawTorque = (-velLat * speed * 0.42 - yawRate * 3.8) * (config.mod === 'spoiler' ? 1.5 : 1.0);
+        const aeroYawTorque = THREE.MathUtils.clamp(
+          (-velLat * speed * 0.42 - yawRate * 3.8) * (config.mod === 'spoiler' ? 1.5 : 1.0),
+          -45,
+          45
+        );
         body.addTorque(
           { x: upW.x * aeroYawTorque, y: upW.y * aeroYawTorque, z: upW.z * aeroYawTorque },
           true
