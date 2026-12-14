@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=38';
-import { buildRapierCar } from './car.js?v=38';
-import { GhostSystem } from './ghost.js?v=38';
-import { drawAttitudeHUD } from './hud.js?v=38';
-import { LATEST_BUILD } from './changelog.js?v=38';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=39';
+import { buildRapierCar } from './car.js?v=39';
+import { GhostSystem } from './ghost.js?v=39';
+import { drawAttitudeHUD } from './hud.js?v=39';
+import { LATEST_BUILD } from './changelog.js?v=39';
 
 // --- App State ---
 const state = {
@@ -395,12 +395,11 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   }
 
   const fr = currentTrack.spline.sample(trackS);
-  const lookFr = currentTrack.spline.sample(trackS + 14);
-  const smRot = 1 - Math.exp(-7.5 * dt);
-  const smIso = 1 - Math.exp(-4.5 * dt);
+  const smRot = 1 - Math.exp(-16.0 * dt);
+  const smIso = 1 - Math.exp(-5.0 * dt);
   const smFov = 1 - Math.exp(-6.0 * dt);
 
-  // 仅平滑相机姿态基向量与横向/垂向微小偏移，绝不对高速纵向位置做一阶滞后插值（彻底消除高速随速度放大的镜头抽搐！）
+  // 紧跟赛道切线方向且保持丝滑，绝不对高速纵向位置做一阶滞后插值（彻底消除高速随速度放大的镜头抽搐！）
   camDirT.lerp(fr.T, smRot).normalize();
   camDirU.lerp(fr.U, smRot).normalize();
   camDirR.lerp(fr.R, smRot).normalize();
@@ -416,9 +415,9 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   const targetOffTrack = distToSpline > 3.5 ? 1.0 : 0.0;
   camOffTrackBlend += (targetOffTrack - camOffTrackBlend) * smIso;
 
-  // 在赛道上时：纵向严格锁定光滑样条 fr.pos，仅保留 20% 滤波后的横向/垂向偏移（镜头完全不随蹭墙抽搐！）
+  // 在赛道上时：纵向严格锁定光滑样条 fr.pos，横向保留 35% 滤波偏移既隔绝蹭墙微振又让车稳稳居中
   camAnchor.copy(fr.pos)
-    .addScaledVector(camDirR, camSmoothLat * 0.20)
+    .addScaledVector(camDirR, camSmoothLat * 0.35)
     .addScaledVector(camDirU, camSmoothUp * 0.25);
   if (camOffTrackBlend > 0.001) {
     camAnchor.lerp(carPos, camOffTrackBlend);
@@ -442,7 +441,8 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
     else if (state.camMode === 2) { distBack = isPortrait ? 10.5 : 9.0; distUp = 4.80; sideOff = 0; }
 
     camTargetPos.copy(camAnchor).addScaledVector(camDirT, -distBack).addScaledVector(camDirU, distUp).addScaledVector(camDirR, sideOff);
-    camTargetLook.copy(lookFr.pos).addScaledVector(camDirU, 0.65);
+    // 视线直接穿过 camAnchor 沿切线向前看，无论 180° 急弯还是螺旋弯，赛车始终死死居中！
+    camTargetLook.copy(camAnchor).addScaledVector(camDirT, 6.0).addScaledVector(camDirU, 0.45);
   }
 
   // FOV 平滑过渡，消除速度波动引起的整屏呼吸抖动
