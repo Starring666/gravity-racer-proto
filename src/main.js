@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=42';
-import { buildRapierCar } from './car.js?v=42';
-import { GhostSystem } from './ghost.js?v=42';
-import { drawAttitudeHUD } from './hud.js?v=42';
-import { LATEST_BUILD } from './changelog.js?v=42';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=43';
+import { buildRapierCar } from './car.js?v=43';
+import { GhostSystem } from './ghost.js?v=43';
+import { drawAttitudeHUD } from './hud.js?v=43';
+import { LATEST_BUILD } from './changelog.js?v=43';
 
 // --- App State ---
 const state = {
@@ -98,13 +98,14 @@ const hemiLight = new THREE.HemisphereLight(0xf6f9ff, 0x8e867c, 0.72);
 scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
-dirLight.position.set(40, 85, -35);
+dirLight.position.set(65, 130, -25);
+dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 10;
-dirLight.shadow.camera.far = 260;
-const shadowD = 55;
+dirLight.shadow.camera.far = 300;
+const shadowD = 95;
 dirLight.shadow.camera.left = -shadowD;
 dirLight.shadow.camera.right = shadowD;
 dirLight.shadow.camera.top = shadowD;
@@ -113,40 +114,34 @@ dirLight.shadow.bias = -0.0004;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// --- Visible 3D Overhead Studio Softbox Lights & Real World-Space PointLights (1:1 synced!) ---
+// --- Visible 3D Overhead Studio Softbox Lights & 100% Static World-Space PointLights (NEVER move with car!) ---
 const studioLightsGroup = new THREE.Group();
 const lampFrameMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.5, metalness: 0.5 });
 const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const overheadLampPositions = [];
-for (let x = -40; x <= 320; x += 28) {
-  for (let z = -120; z <= 120; z += 36) {
+for (let x = -40; x <= 140; x += 28) {
+  for (let z = -84; z <= 84; z += 36) {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 11.5), lampFrameMat);
-    housing.position.set(x, 66.25, z);
+    housing.position.set(x, 92.25, z);
     const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 11.0), lampGlowMat);
-    diffuser.position.set(x, 65.98, z);
+    diffuser.position.set(x, 91.98, z);
     diffuser.rotation.x = Math.PI / 2;
     studioLightsGroup.add(housing, diffuser);
-    overheadLampPositions.push(new THREE.Vector3(x, 64.5, z));
   }
 }
 
-// Pool of 4 real finite-distance PointLights that dynamically snap to the 4 nearest visible ceiling lightboxes!
-// Driving straight under each ceiling lightbox genuinely sweeps real specular reflections from nose to tail!
-const activeCeilingLights = [];
-for (let i = 0; i < 4; i++) {
-  const pl = new THREE.PointLight(0xf6f9ff, 1200, 120, 1.8);
+// 6 盏完全固定在世界坐标的天顶灯箱点光源（覆盖全部紧凑 3D 赛道，绝不随车移动！）
+const fixedCeilingCoords = [
+  [-12, 90.0, -48],
+  [ 44, 90.0, -48],
+  [100, 90.0, -48],
+  [-12, 90.0,  24],
+  [ 44, 90.0,  24],
+  [100, 90.0,  24],
+];
+for (const [lx, ly, lz] of fixedCeilingCoords) {
+  const pl = new THREE.PointLight(0xf6f9ff, 1800, 220, 1.6);
+  pl.position.set(lx, ly, lz);
   scene.add(pl);
-  activeCeilingLights.push(pl);
-}
-
-function syncNearestCeilingLights(carPos) {
-  // Pick the 4 closest fixed world ceiling lightboxes to the car
-  const nearest = overheadLampPositions
-    .map((lp) => ({ lp, d2: lp.distanceToSquared(carPos) }))
-    .sort((a, b) => a.d2 - b.d2);
-  for (let i = 0; i < activeCeilingLights.length; i++) {
-    activeCeilingLights[i].position.copy(nearest[i].lp);
-  }
 }
 
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 24), new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide }));
@@ -383,9 +378,6 @@ function updateFreeCam(dt) {
 }
 
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
-  dirLight.position.set(carPos.x + 35, carPos.y + 65, carPos.z - 30);
-  dirLight.target.position.copy(carPos);
-  syncNearestCeilingLights(carPos);
   sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
   sunDisc.lookAt(camera.position);
 
