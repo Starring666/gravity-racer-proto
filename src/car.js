@@ -1114,6 +1114,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     rootGroup.add(bar);
   }
 
+  // Minimalist translucent slipstream airflow ribbons (visible ONLY when drafting inside another car's wake!)
+  const draftGroup = new THREE.Group();
+  const draftMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ribbonGeo = new THREE.PlaneGeometry(3.2, 0.075);
+  for (const side of [-1, 1]) {
+    const r1 = new THREE.Mesh(ribbonGeo, draftMat);
+    r1.position.set(-0.2, 0.28, side * 0.68);
+    r1.rotation.x = Math.PI / 2;
+    const r2 = new THREE.Mesh(ribbonGeo, draftMat);
+    r2.position.set(-0.35, 0.56, side * 0.36);
+    r2.rotation.x = Math.PI / 2;
+    draftGroup.add(r1, r2);
+  }
+  draftGroup.visible = false;
+  rootGroup.add(draftGroup);
+
   scene.add(rootGroup);
 
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
@@ -1264,7 +1286,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPos = null) {
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -1610,14 +1632,49 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 4. Aerodynamic Drag & High-Speed Weathervane Stability (带数值安全上限，杜绝极端撞击后气动力爆表 9945 km/h！)
+    // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应!) & High-Speed Weathervane Stability
+    let draftFactor = 0;
+    if (otherCarPos && speed > 8.0) {
+      const toLead = otherCarPos.clone().sub(pThree);
+      const distAhead = toLead.dot(fwdW);
+      const latGap = Math.abs(toLead.dot(rightW));
+      const vertGap = Math.abs(toLead.dot(upW));
+      // 尾流区间：前车位于正前方 2.8m ~ 19.0m、横向偏离 < 1.45m、垂向偏离 < 2.4m
+      if (distAhead > 2.8 && distAhead < 19.0 && latGap < 1.45 && vertGap < 2.4) {
+        const longF = distAhead < 5.5
+          ? THREE.MathUtils.clamp((distAhead - 2.8) / 2.7, 0, 1)
+          : THREE.MathUtils.clamp(1.0 - (distAhead - 5.5) / 13.5, 0, 1);
+        const latF = Math.cos((latGap / 1.45) * Math.PI * 0.5);
+        draftFactor = longF * latF;
+      }
+    }
+
+    // 极简透明气流尾流线反馈（仅在尾流加速生效时渐显）
+    if (draftFactor > 0.04) {
+      draftGroup.visible = true;
+      draftMat.opacity = Math.min(0.55, draftFactor * 0.55);
+    } else {
+      draftGroup.visible = false;
+      draftMat.opacity = 0;
+    }
+
     if (speed > 0.05) {
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
-      const fDrag = Math.min(mass * 300, cAir * speed * speed);
+      // 尾流减阻（最高降低 75% 空气阻力）+ 低压吸力前推加成（真实 F1/风火轮尾流弹弓超车！）
+      const dragMult = 1.0 - 0.75 * draftFactor;
+      const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
         true
       );
+
+      if (draftFactor > 0.02) {
+        const draftBoostF = Math.min(mass * 18, 0.0052 * draftFactor * speed * speed);
+        body.addForce(
+          { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
+          true
+        );
+      }
 
       // 高速顺流自稳定力矩（压制横着滑、保持车头顺着速度方向稳定疾驰）
       if (speed > 6.0 && groundedCount > 0) {
@@ -1665,7 +1722,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
     const isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
-    return { groundedCount, isFlipped, rubbingWall, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
   syncPose(1.0);

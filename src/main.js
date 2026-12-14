@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=64';
-import { buildRapierCar } from './car.js?v=64';
-import { GhostSystem } from './ghost.js?v=64';
-import { drawAttitudeHUD } from './hud.js?v=64';
-import { LATEST_BUILD } from './changelog.js?v=64';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=65';
+import { buildRapierCar } from './car.js?v=65';
+import { GhostSystem } from './ghost.js?v=65';
+import { drawAttitudeHUD } from './hud.js?v=65';
+import { LATEST_BUILD } from './changelog.js?v=65';
 
 // --- App State ---
 const state = {
@@ -512,15 +512,18 @@ function animate(now) {
       if (secondCar) secondCar.capturePrevPose();
 
       const tPos = currentCar.body.translation();
-      state.currentS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos.x, tPos.y, tPos.z), state.currentS);
-      const trackFr = currentTrack.spline.sample(state.currentS);
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+      const car1Vec = new THREE.Vector3(tPos.x, tPos.y, tPos.z);
+      const tPos2 = secondCar ? secondCar.body.translation() : null;
+      const car2Vec = tPos2 ? new THREE.Vector3(tPos2.x, tPos2.y, tPos2.z) : null;
 
-      if (secondCar) {
-        const tPos2 = secondCar.body.translation();
-        secondCarS = currentTrack.spline.findNearestS(new THREE.Vector3(tPos2.x, tPos2.y, tPos2.z), secondCarS);
+      state.currentS = currentTrack.spline.findNearestS(car1Vec, state.currentS);
+      const trackFr = currentTrack.spline.sample(state.currentS);
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline, car2Vec);
+
+      if (secondCar && car2Vec) {
+        secondCarS = currentTrack.spline.findNearestS(car2Vec, secondCarS);
         const trackFr2 = currentTrack.spline.sample(secondCarS);
-        const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline);
+        const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline, car1Vec);
         if (tel2) secondCarSpeedKmh = tel2.speedKmh;
       }
 
@@ -577,6 +580,7 @@ function animate(now) {
         pills.push(state.springRef.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
       }
       if (magnetActive) pills.push('磁力吸轨激活');
+      if (telemetry.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(telemetry.draftFactor * 100)}%`);
       if (telemetry.rubbingWall !== 0) pills.push(state.config.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
       if (state.config.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');
       if (state.config.mod === 'soap' && isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
