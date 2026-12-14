@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=87';
-import { buildRapierCar } from './car.js?v=87';
-import { GhostSystem } from './ghost.js?v=87';
-import { drawAttitudeHUD } from './hud.js?v=87';
-import { LATEST_BUILD } from './changelog.js?v=87';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=88';
+import { buildRapierCar } from './car.js?v=88';
+import { GhostSystem } from './ghost.js?v=88';
+import { drawAttitudeHUD } from './hud.js?v=88';
+import { LATEST_BUILD } from './changelog.js?v=88';
 
 function makeDefaultCarConfig() {
   return {

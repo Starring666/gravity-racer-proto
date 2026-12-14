@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=87';
+import { WHEELS, MODS } from './parts.js?v=88';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1443,7 +1443,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
         // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
         // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
+        // 弹射超车门在变道冲刺前 0.24s 临时卸除轮胎横向阻力，让弹簧横移冲量干脆切出新车道！
+        const doorSlideMult = (config.mod === 'doors' && doorTimer > 0.31) ? 0.12 : 1.0;
+        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * doorSlideMult;
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
@@ -1856,25 +1858,38 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 7. Pop-Out Overtake Doors (弹射超车门：追尾前车时双侧车门同步弹开再收回，实现顺滑变道超车！)
+    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：真正追尾碰到前车时触发！双侧车门同步弹开再收回 + 强劲横移冲量变道超车，10s 冷却)
     let doorActive = false;
     if (config.mod === 'doors') {
       const DOOR_DUR = 0.55;
       if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
 
-      if (doorTimer <= 0 && doorCooldown <= 0 && otherCarPos && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 6.0) {
+      // 仅在真正追尾碰撞前车保险杠（两车质心距 < 3.85m ≈ 车长 3.5m 实际碰触、横向对齐 < 1.25m）时触发弹簧机关！
+      if (doorTimer <= 0 && doorCooldown <= 0 && otherCarPos && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
         const toLead = otherCarPos.clone().sub(pThree);
         const distAhead = toLead.dot(trackFrame.T);
         const latDiff = Math.abs(toLead.dot(trackFrame.R));
         const vertDiff = Math.abs(toLead.dot(trackFrame.U));
-        if (distAhead > 1.8 && distAhead < 6.4 && latDiff < 1.38 && vertDiff < 1.6) {
+        if (distAhead > 1.2 && distAhead < 3.85 && latDiff < 1.25 && vertDiff < 1.1) {
           // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
           const leadLat = otherCarPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
           const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
           const spaceRight = (trackHalfWidth || 2.0) - leadLat;
           doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
           doorTimer = DOOR_DUR;
-          doorCooldown = modSpec.doorCooldown || 1.8;
+          doorCooldown = modSpec.doorCooldown || 10.0;
+
+          // 弹簧机关触发瞬间施加干脆的横向变道冲量 + 前向弹射冲量（立刻克服轮胎抓地横移 ~1.8–2.2m 切入空车道！）
+          const latImp = doorOvertakeDir * mass * 10.5;
+          const fwdImp = mass * 5.5;
+          body.applyImpulse(
+            {
+              x: trackFrame.R.x * latImp + trackFrame.T.x * fwdImp,
+              y: trackFrame.R.y * latImp + trackFrame.T.y * fwdImp,
+              z: trackFrame.R.z * latImp + trackFrame.T.z * fwdImp,
+            },
+            true
+          );
         }
       }
 
@@ -1884,22 +1899,22 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const elapsed = DOOR_DUR - doorTimer;
         doorTimer = Math.max(0, doorTimer - dt);
 
-        // 双侧车门动画：0~0.16s 极速弹开至 65° -> 0.16~0.32s 展开保持 -> 0.32~0.55s 平顺收回
+        // 双侧车门动画：0~0.16s 极速弹开至 68° -> 0.16~0.32s 展开保持 -> 0.32~0.55s 平顺收回
         if (elapsed < 0.16) {
           const u = elapsed / 0.16;
-          doorOpenAngle = 1.14 * Math.sin(u * Math.PI * 0.5);
+          doorOpenAngle = 1.18 * Math.sin(u * Math.PI * 0.5);
         } else if (elapsed < 0.32) {
-          doorOpenAngle = 1.14;
+          doorOpenAngle = 1.18;
         } else {
           const u = Math.min(1, (elapsed - 0.32) / 0.23);
-          doorOpenAngle = 1.14 * Math.cos(u * Math.PI * 0.5);
+          doorOpenAngle = 1.18 * Math.cos(u * Math.PI * 0.5);
         }
 
         if (trackFrame && !trackFrame.isGap) {
-          if (elapsed < 0.28) {
-            // 阶段 1：横向侧移切入空车道 + 强劲前向超车助推（不粘前车车尾！）
-            const latF = doorOvertakeDir * mass * 26.0;
-            const fwdF = mass * 18.0;
+          if (elapsed < 0.24) {
+            // 阶段 1：持续横向推力 + 前向超车加速，彻底切出前车车尾并拉齐反超！
+            const latF = doorOvertakeDir * mass * 48.0;
+            const fwdF = mass * 26.0;
             body.addForce(
               {
                 x: trackFrame.R.x * latF + trackFrame.T.x * fwdF,
@@ -1909,18 +1924,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               true
             );
           } else {
-            // 阶段 2：收回车门同时柔和刹住横向滑移速度，稳稳对齐新车道直行超车！
+            // 阶段 2：收回车门同时干脆刹住横向滑移速度，稳稳锁定在新超车道直行！
             const vLatNow = vLin.dot(trackFrame.R);
-            const dampF = THREE.MathUtils.clamp(-vLatNow * mass * 8.0, -mass * 28, mass * 28);
+            const dampF = THREE.MathUtils.clamp(-vLatNow * mass * 14.0, -mass * 48, mass * 48);
             body.addForce(
               { x: trackFrame.R.x * dampF, y: trackFrame.R.y * dampF, z: trackFrame.R.z * dampF },
               true
             );
           }
-          // 变道期间保持车头顺直对齐赛道切线 T，避免侧移甩尾
+          // 变道期间保持车头顺直对齐赛道切线 T，绝不打转甩尾
           const yawErrD = fwdW.dot(trackFrame.R);
           const yawRateD = vAng.dot(trackFrame.U);
-          const stabT = THREE.MathUtils.clamp((yawErrD * 24.0 - yawRateD * 6.0) * mass, -mass * 22, mass * 22);
+          const stabT = THREE.MathUtils.clamp((yawErrD * 28.0 - yawRateD * 6.5) * mass, -mass * 26, mass * 26);
           body.addTorque(
             { x: trackFrame.U.x * stabT, y: trackFrame.U.y * stabT, z: trackFrame.U.z * stabT },
             true
@@ -1930,7 +1945,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
       if (modVisuals.doorPivots) {
         for (const dp of modVisuals.doorPivots) {
-          // 左侧车门 (side=-1) 绕 +Y 逆时针向外弹开 (-doorOpenAngle)，右侧车门 (side=+1) 绕 +Y 顺时针向外弹开 (+doorOpenAngle)
           dp.pivot.rotation.y = dp.side * doorOpenAngle;
         }
       }
