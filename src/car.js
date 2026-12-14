@@ -878,13 +878,14 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
     { x: rearSkidX,  y: skidY, z: centerZ },
   ];
 
-  // 3) Auto-derive full-hull collider with crisp 5cm door bevel centered right near CoM height (y=+0.14)
-  //    so door-to-door car impacts apply pure horizontal force with almost ZERO roll-tipping torque!
-  const borderR = Math.min(0.05, halfW * 0.08);
+  // 3) Auto-derive full-hull collider with flat vertical doors (+0.07m .. +0.33m) for car-to-car rubbing,
+  //    AND bottom raised 25cm above the road deck (+0.07m) so even 3G banked U-turn compression + 15° roll
+  //    can NEVER snag a bottom corner on the deck trimesh and vault the car out of the track!
+  const borderR = Math.min(0.06, halfW * 0.09);
   const mainHalfX = Math.max(0.25, halfL - borderR - 0.10);
   const mainHalfZ = Math.max(0.20, halfW - borderR - 0.02);
-  const mainHalfY = 0.10;
-  const mainY = minY + 0.15 + borderR + mainHalfY; // spans -0.01m .. +0.29m, right around CoM!
+  const mainHalfY = 0.07;
+  const mainY = minY + 0.23 + borderR + mainHalfY; // spans +0.07m .. +0.33m (25cm above deck, 23cm overlap with cabinCol!)
 
   const cabinHalfX = Math.max(0.22, halfL * 0.28);
   const cabinHalfZ = Math.max(0.18, halfW * 0.44);
