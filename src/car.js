@@ -1661,17 +1661,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应!) & High-Speed Weathervane Stability
     let draftFactor = 0;
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
+    // 尾流区间扩展为 1.7 倍长度（3.8m ~ 52.0m，核心满增益区延展至 23.0m）
     if (otherCarPos && speed > 5.0 && groundedCount >= 3) {
       const toLead = otherCarPos.clone().sub(pThree);
       const distAhead = toLead.dot(fwdW);
       const latGap = Math.abs(toLead.dot(rightW));
       const vertGap = Math.abs(toLead.dot(upW));
-      if (distAhead > 3.8 && distAhead < 32.0 && latGap < 2.6 && vertGap < 2.0) {
+      if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
         const longF = distAhead < 6.5
           ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.25, 1)
-          : distAhead < 15.0
+          : distAhead < 23.0
             ? 1.0
-            : THREE.MathUtils.clamp(1.0 - (distAhead - 15.0) / 17.0, 0, 1);
+            : THREE.MathUtils.clamp(1.0 - (distAhead - 23.0) / 29.0, 0, 1);
         const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
         draftFactor = longF * Math.pow(latF, 0.75);
       }
@@ -1724,30 +1725,40 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         );
       }
 
-      // 360° 垂直大回环倒立微稳纠偏：仅在爬环/倒立（U.y < 0.65）且着地时柔和抑制螺旋侧移带来的左右偏向，素车也能稳直过环！
-      if (trackFrame && !trackFrame.isGap && groundedCount >= 2 && trackFrame.U.y < 0.65 && speed > 10.0) {
-        const loopFactor = THREE.MathUtils.clamp((0.65 - trackFrame.U.y) / 0.85, 0, 1);
-        const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
-        const loopYawRate = vAng.dot(trackFrame.U);
-        const loopYawTorque = THREE.MathUtils.clamp((yawErr * 18.0 - loopYawRate * 4.5) * loopFactor, -18, 18);
-        body.addTorque(
-          {
-            x: trackFrame.U.x * loopYawTorque,
-            y: trackFrame.U.y * loopYawTorque,
-            z: trackFrame.U.z * loopYawTorque,
-          },
-          true
-        );
-        const vLatLoop = vLin.dot(trackFrame.R);
-        const fLatStab = THREE.MathUtils.clamp(-vLatLoop * mass * 2.2 * loopFactor, -mass * 14, mass * 14);
-        body.addForce(
-          {
-            x: trackFrame.R.x * fLatStab,
-            y: trackFrame.R.y * fLatStab,
-            z: trackFrame.R.z * fLatStab,
-          },
-          true
-        );
+      // 360° 垂直大回环全程方向稳定（覆盖爬升、最高点倒立与过顶后高速俯冲改出段 U.y < 0.85）：
+      // 按质量比例缩放偏航回正与侧滑阻尼（即使车轮在最高点短暂减载也持续生效，彻底稳住过顶后下坠段的方向！）
+      if (trackFrame && !trackFrame.isGap && trackHalfWidth && trackFrame.U.y < 0.85 && speed > 10.0) {
+        const relL = pThree.clone().sub(trackFrame.pos);
+        const hLoop = relL.dot(trackFrame.U);
+        const latLoop = Math.abs(relL.dot(trackFrame.R));
+        if (hLoop > -0.15 && hLoop < 1.25 && latLoop < trackHalfWidth + 0.35 && upW.dot(trackFrame.U) > 0.35) {
+          const loopFactor = THREE.MathUtils.clamp((0.85 - trackFrame.U.y) / 0.55, 0, 1);
+          const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
+          const loopYawRate = vAng.dot(trackFrame.U);
+          const loopYawTorque = THREE.MathUtils.clamp(
+            (yawErr * 32.0 - loopYawRate * 7.5) * mass * loopFactor,
+            -mass * 28,
+            mass * 28
+          );
+          body.addTorque(
+            {
+              x: trackFrame.U.x * loopYawTorque,
+              y: trackFrame.U.y * loopYawTorque,
+              z: trackFrame.U.z * loopYawTorque,
+            },
+            true
+          );
+          const vLatLoop = vLin.dot(trackFrame.R);
+          const fLatStab = THREE.MathUtils.clamp(-vLatLoop * mass * 6.5 * loopFactor, -mass * 32, mass * 32);
+          body.addForce(
+            {
+              x: trackFrame.R.x * fLatStab,
+              y: trackFrame.R.y * fLatStab,
+              z: trackFrame.R.z * fLatStab,
+            },
+            true
+          );
+        }
       }
     }
 
