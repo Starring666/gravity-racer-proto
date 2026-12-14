@@ -676,23 +676,56 @@ export function createSupercarVisual(isGhost = false) {
         envMapIntensity: 1.8,
       });
 
-  // 隔离赛道照明点光源：车漆/玻璃/碳纤只吃纯净展厅 HDRI 环境镜面反射与主太阳光，不受照赛道的 6 盏 PointLight 干扰！
+  // 1) 隔离赛道照明 6 盏 PointLight，不干扰车身反光
+  // 2) 盒投影视差修正环境贴图 (Box-Projected / Parallax-Corrected IBL)：赋予展厅天顶与侧墙真实有限空间尺寸，
+  //    哪怕直道平推行驶，灯带反光也会按真实物理视差从车头丝滑掠过车尾，彻底消除“反光焊死在车上”！
   if (!isGhost) {
-    const ignoreTrackPointLights = (mat) => {
+    const envBoxMin = new THREE.Vector3(-55, -20, -75);
+    const envBoxMax = new THREE.Vector3(115, 92, 85);
+    const envRoomPos = new THREE.Vector3(30, 36, 5);
+
+    const applyCarReflectionShader = (mat) => {
       mat.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <lights_fragment_begin>',
-          THREE.ShaderChunk.lights_fragment_begin.replace(
-            'getPointLightInfo( pointLight, geometryPosition, directLight );',
-            'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
-          )
+        shader.uniforms.uEnvBoxMin = { value: envBoxMin };
+        shader.uniforms.uEnvBoxMax = { value: envBoxMax };
+        shader.uniforms.uEnvRoomPos = { value: envRoomPos };
+
+        shader.vertexShader =
+          `varying vec3 vCarWorldPos;\n` +
+          shader.vertexShader.replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>\nvCarWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`
+          );
+
+        const patchedEnvChunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+          'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );',
+          `reflectVec = inverseTransformDirection( reflectVec, viewMatrix );
+          {
+            vec3 _sd = sign( reflectVec ) * max( abs( reflectVec ), vec3( 1e-5 ) );
+            vec3 _rbmax = ( uEnvBoxMax - vCarWorldPos ) / _sd;
+            vec3 _rbmin = ( uEnvBoxMin - vCarWorldPos ) / _sd;
+            vec3 _rb = max( _rbmax, _rbmin );
+            float _fa = min( min( _rb.x, _rb.y ), _rb.z );
+            reflectVec = normalize( ( vCarWorldPos + reflectVec * _fa ) - uEnvRoomPos );
+          }`
         );
+
+        const patchedLightsChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
+          'getPointLightInfo( pointLight, geometryPosition, directLight );',
+          'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
+        );
+
+        shader.fragmentShader =
+          `varying vec3 vCarWorldPos;\nuniform vec3 uEnvBoxMin;\nuniform vec3 uEnvBoxMax;\nuniform vec3 uEnvRoomPos;\n` +
+          shader.fragmentShader
+            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk)
+            .replace('#include <lights_fragment_begin>', patchedLightsChunk);
       };
-      mat.customProgramCacheKey = () => 'car-ignore-track-pointlights';
+      mat.customProgramCacheKey = () => 'car-bpcem-no-track-pointlights-v1';
     };
-    ignoreTrackPointLights(paintMat);
-    ignoreTrackPointLights(glassMat);
-    ignoreTrackPointLights(carbonMat);
+    applyCarReflectionShader(paintMat);
+    applyCarReflectionShader(glassMat);
+    applyCarReflectionShader(carbonMat);
   }
 
   // 100% 平直主面板 + 按二面角自适应 C 面倒角（最大 4cm）+ 全四边形角点补片

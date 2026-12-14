@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=44';
-import { buildRapierCar } from './car.js?v=44';
-import { GhostSystem } from './ghost.js?v=44';
-import { drawAttitudeHUD } from './hud.js?v=44';
-import { LATEST_BUILD } from './changelog.js?v=44';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=45';
+import { buildRapierCar } from './car.js?v=45';
+import { GhostSystem } from './ghost.js?v=45';
+import { drawAttitudeHUD } from './hud.js?v=45';
+import { LATEST_BUILD } from './changelog.js?v=45';
 
 // --- App State ---
 const state = {
@@ -64,8 +64,8 @@ function buildStudioEnvironment() {
   envScene.background = new THREE.Color(0x161c26);
 
   const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(10.0, 10.4, 11.2) });
-  for (let x = -24; x <= 24; x += 12) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 36.0), stripMat);
+  for (let x = -30; x <= 30; x += 10) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 38.0), stripMat);
     strip.position.set(x, 14, 0);
     strip.rotation.x = Math.PI / 2;
     envScene.add(strip);
