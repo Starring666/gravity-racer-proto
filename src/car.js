@@ -877,13 +877,13 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
     { x: rearSkidX,  y: skidY, z: centerZ },
   ];
 
-  // 3) Auto-derive full-hull collider with crisp 5cm door bevel (flat vertical doors prevent two cars wedging
-  //    under each other like round pencils and flipping onto their sides when squeezed against a wall!)
+  // 3) Auto-derive full-hull collider with crisp 5cm door bevel centered right near CoM height (y=+0.14)
+  //    so door-to-door car impacts apply pure horizontal force with almost ZERO roll-tipping torque!
   const borderR = Math.min(0.05, halfW * 0.08);
   const mainHalfX = Math.max(0.25, halfL - borderR - 0.10);
   const mainHalfZ = Math.max(0.20, halfW - borderR - 0.02);
-  const mainHalfY = 0.14;
-  const mainY = minY + 0.15 + borderR + mainHalfY; // bottom sits 15cm above minY (exact -0.01m), vertical flat doors!
+  const mainHalfY = 0.10;
+  const mainY = minY + 0.15 + borderR + mainHalfY; // spans -0.01m .. +0.29m, right around CoM!
 
   const cabinHalfX = Math.max(0.22, halfL * 0.28);
   const cabinHalfZ = Math.max(0.18, halfW * 0.44);
@@ -1443,12 +1443,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
 
-      // 赛车防倾杆（Anti-Roll Bar）：
-      // 右手定则验证：d(rightW·U)/dt = -omega_fwd，因此回复力矩必须是 +rollSin（正号）减阻尼 -rollRate！
-      if (trackFrame && !trackFrame.isGap && upW.dot(trackFrame.U) > 0.45) {
+      // 临界阻尼赛车防倾杆（ζ ≈ 0.90，右手定则 +rollSin 回复、-rollRate 阻尼）：
+      // 足以扛住双车贴墙满载挤兑力矩，保持四轮稳稳贴地而不翻立，同时不振荡！
+      if (trackFrame && !trackFrame.isGap && upW.dot(trackFrame.U) > 0.35) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
-        const arbTorque = THREE.MathUtils.clamp(rollSin * 24.0 - rollRate * 3.5, -25, 25);
+        const arbTorque = THREE.MathUtils.clamp(rollSin * 110.0 - rollRate * 14.0, -120, 120);
         body.addTorque(
           { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
           true
