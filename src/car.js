@@ -328,7 +328,7 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     const insetPts = pts.map((p) => {
       const toC = new THREE.Vector3().subVectors(center, p);
       const d = toC.length();
-      const shift = Math.min(bevelWidth, d * 0.18);
+      const shift = Math.min(bevelWidth, d * 0.28);
       return p.clone().addScaledVector(toC.normalize(), shift);
     });
 
@@ -416,6 +416,7 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     }
   }
 
+  // 3. Smooth G2 Domed Corner Patches (shares exact 5-segment Bezier boundary & normals with adjacent C-bevels!)
   for (const [vi, corners] of vertexCorners.entries()) {
     if (corners.length < 3) continue;
     const origV = verts[vi];
@@ -428,7 +429,8 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     if (avgN.lengthSq() < 1e-4) continue;
     avgN.normalize();
     avgP.divideScalar(corners.length);
-    const apex = new THREE.Vector3().lerpVectors(avgP, origV, 0.58);
+    // Smooth domed corner apex bowed cleanly toward origV (matches Bezier height!)
+    const apex = new THREE.Vector3().lerpVectors(avgP, origV, 0.50);
 
     const ref = Math.abs(avgN.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     const tanX = new THREE.Vector3().crossVectors(ref, avgN).normalize();
@@ -444,13 +446,37 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     for (let i = 0; i < sorted.length; i++) {
       const c0 = sorted[i];
       const c1 = sorted[(i + 1) % sorted.length];
-      const triN = new THREE.Vector3()
-        .subVectors(c0.pt, apex)
-        .cross(new THREE.Vector3().subVectors(c1.pt, apex));
-      if (triN.dot(avgN) >= 0) {
-        pushTri(c0.matIdx, apex, c0.pt, c1.pt, avgN, c0.n, c1.n);
-      } else {
-        pushTri(c0.matIdx, apex, c1.pt, c0.pt, avgN, c1.n, c0.n);
+
+      // Subdivide corner boundary with the EXACT same 5-segment Bezier & Quintic G2 normals as the C-bevel strip!
+      for (let s = 0; s < SEGS; s++) {
+        const u0 = s / SEGS;
+        const u1 = (s + 1) / SEGS;
+        const w0 = quintic(u0);
+        const w1 = quintic(u1);
+
+        const B0 = evalBezier(c0.pt, origV, c1.pt, u0);
+        const B1 = evalBezier(c0.pt, origV, c1.pt, u1);
+        const NB0 = new THREE.Vector3().lerpVectors(c0.n, c1.n, w0).normalize();
+        const NB1 = new THREE.Vector3().lerpVectors(c0.n, c1.n, w1).normalize();
+
+        // Intermediate dome ring at 50% between apex and Bezier boundary for silky curved corner shading
+        const M0 = new THREE.Vector3().lerpVectors(apex, B0, 0.5).lerp(origV, 0.12);
+        const M1 = new THREE.Vector3().lerpVectors(apex, B1, 0.5).lerp(origV, 0.12);
+        const NM0 = new THREE.Vector3().lerpVectors(avgN, NB0, 0.5).normalize();
+        const NM1 = new THREE.Vector3().lerpVectors(avgN, NB1, 0.5).normalize();
+
+        // Material boundary aligns 100% cleanly with the adjacent C-bevel strip!
+        const matIdx = s < SEGS / 2 ? c0.matIdx : c1.matIdx;
+
+        // Inner triangle (apex -> M0 -> M1)
+        const tN = new THREE.Vector3().subVectors(M0, apex).cross(new THREE.Vector3().subVectors(M1, apex));
+        if (tN.dot(avgN) >= 0) {
+          pushTri(matIdx, apex, M0, M1, avgN, NM0, NM1);
+        } else {
+          pushTri(matIdx, apex, M1, M0, avgN, NM1, NM0);
+        }
+        // Outer curved quad (M0 -> B0 -> B1 -> M1)
+        pushOrientedQuad(matIdx, M0, B0, B1, M1, NM0, NB0, NB1, NM1, avgN);
       }
     }
   }
@@ -585,8 +611,8 @@ export function createSupercarVisual(isGhost = false) {
         envMapIntensity: 1.8,
       });
 
-  // 100% 平直主面板 + 仅在 2.2cm 棱边处做 5 段五次 G2 贝塞尔过渡（绝不鼓成气球！）
-  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.008 : 0.022);
+  // 100% 平直主面板 + 5cm 五次 G2 贝塞尔细倒角 + 同构平滑球面角点补片
+  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.01 : 0.05);
 
   const paintMesh = new THREE.Mesh(paintGeo, paintMat);
   const glassMesh = new THREE.Mesh(glassGeo, glassMat);
