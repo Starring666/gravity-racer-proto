@@ -1,9 +1,9 @@
 export const LATEST_BUILD = {
-  version: 'v0.23',
-  time: '2026-12-14 12:22',
-  title: '业界标准管线：3 段真实倒角 + 面积平方加权焊接法线（消除双光柱）',
+  version: 'v0.24',
+  time: '2026-12-14 12:27',
+  title: '全四边形角点补片（All-Quad Corner Patch）消除 C 面交叉反光断层',
   notes: [
-    '彻底移除所有手写人工扭曲法线，改用 Blender / 虚幻引擎标准硬表面管线：3 段真实几何倒角 + 顶点焊接 + 面积平方加权法线（Weighted Normals）',
-    '彻底消除强光下 C 面两侧劈出两条平行光柱（Double Specular Highlight / Mach Banding）的伪影，高光自然融为一体！',
+    '彻底移除 C 面交汇处的三角扇高极点（导致法线捏合与反光断层的元凶）',
+    '采用 Blender 硬表面标准「All-Quad Corner Patch」：4 段倒角配合 2×2 全四边形孔斯曲面角点网格 + 面积平方加权法线，让 C 面交叉处的高光平滑连贯流动！',
   ],
 };

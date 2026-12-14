@@ -375,8 +375,8 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
       .addScaledVector(p3, u * u * u);
   };
 
-  // 2. Clean 3-segment bevel strips (optimal for Weighted Normals!)
-  const SEGS = 3;
+  // 2. Clean 4-segment bevel strips (even segment count pairs 1:1 with All-Quad Corner Patches!)
+  const SEGS = 4;
   for (const list of edgeMap.values()) {
     if (list.length !== 2) continue;
     const e0 = list[0], e1 = list[1];
@@ -401,7 +401,9 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
     }
   }
 
-  // 3. Matching 3-segment domed corner caps (welded seamlessly to bevel strips!)
+  // 3. Blender-Style ALL-QUAD CORNER PATCH (eliminates high-valence triangle-fan poles completely!)
+  // Partitions any k-way corner into k balanced 2x2 smooth quad grids connecting each corner vertex c_i
+  // to its two adjacent bevel midpoints M_{i-1}, M_i and the low-valence corner center C!
   for (const [vi, corners] of vertexCorners.entries()) {
     if (corners.length < 3) continue;
     const origV = verts[vi];
@@ -411,7 +413,6 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
     if (avgN.lengthSq() < 1e-4) continue;
     avgN.normalize();
     avgP.divideScalar(corners.length);
-    const apex = new THREE.Vector3().lerpVectors(avgP, origV, 0.45);
 
     const ref = Math.abs(avgN.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     const tanX = new THREE.Vector3().crossVectors(ref, avgN).normalize();
@@ -424,16 +425,54 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
       })
       .sort((a, b) => a.ang - b.ang);
 
-    for (let i = 0; i < sorted.length; i++) {
-      const c0 = sorted[i];
-      const c1 = sorted[(i + 1) % sorted.length];
-      for (let s = 0; s < SEGS; s++) {
-        const u0 = s / SEGS, u1 = (s + 1) / SEGS;
-        const B0 = evalBevel(c0.pt, origV, c1.pt, u0);
-        const B1 = evalBevel(c0.pt, origV, c1.pt, u1);
-        const matIdx = s < SEGS / 2 ? c0.matIdx : c1.matIdx;
-        addTri(matIdx, apex, B0, B1, avgN);
-      }
+    const k = sorted.length;
+    // Exact boundary points matching the 4-segment bevel strips (u = 0, 0.25, 0.5, 0.75, 1.0)
+    const edgeMidPts = [];
+    const edgeQ1Pts = [];
+    const edgeQ3Pts = [];
+    for (let i = 0; i < k; i++) {
+      const c0 = sorted[i].pt;
+      const c1 = sorted[(i + 1) % k].pt;
+      edgeQ1Pts.push(evalBevel(c0, origV, c1, 0.25));
+      edgeMidPts.push(evalBevel(c0, origV, c1, 0.50));
+      edgeQ3Pts.push(evalBevel(c0, origV, c1, 0.75));
+    }
+
+    // Smooth corner center C computed as average of bevel midpoints, gently domed toward origV
+    const centerC = new THREE.Vector3();
+    for (const m of edgeMidPts) centerC.add(m);
+    centerC.divideScalar(k).lerp(origV, 0.22);
+
+    // For each of the k corner sectors, build a clean 2x2 ALL-QUAD patch (zero triangle fan!)
+    for (let i = 0; i < k; i++) {
+      const prev = (i - 1 + k) % k;
+      const matIdx = sorted[i].matIdx;
+
+      // 3x3 control grid for sector i:
+      // P00 = sorted[i].pt (outer corner touching flat face i)
+      // P10 = edgeQ1Pts[i], P20 = edgeMidPts[i] (along bevel i)
+      // P01 = edgeQ3Pts[prev], P02 = edgeMidPts[prev] (along bevel prev)
+      // P22 = centerC (low-valence corner center)
+      const P00 = sorted[i].pt;
+      const P10 = edgeQ1Pts[i];
+      const P20 = edgeMidPts[i];
+      const P01 = edgeQ3Pts[prev];
+      const P02 = edgeMidPts[prev];
+      const P22 = centerC;
+
+      // Smooth Coons-patch interior points (exact bilinear blend + dome lift!)
+      const P21 = new THREE.Vector3().lerpVectors(P20, P22, 0.5).lerp(origV, 0.08);
+      const P12 = new THREE.Vector3().lerpVectors(P02, P22, 0.5).lerp(origV, 0.08);
+      const P11 = new THREE.Vector3()
+        .add(P10).add(P01).add(P21).add(P12)
+        .multiplyScalar(0.25)
+        .lerp(origV, 0.08);
+
+      // 4 clean uniform quads (no skinny triangles, no high-valence pole!)
+      addQuad(matIdx, P00, P10, P11, P01, avgN);
+      addQuad(matIdx, P10, P20, P21, P11, avgN);
+      addQuad(matIdx, P01, P11, P12, P02, avgN);
+      addQuad(matIdx, P11, P21, P22, P12, avgN);
     }
   }
 
