@@ -1231,24 +1231,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
 
-        // 玩具硬胎真实滑动物理：车轮既能沿前向低阻滚动，也能相对地面以极低滑动阻力侧滑/甩尾，不再死抓地刹停！
-        const gripMult = config.mod === 'magnet' ? 1.8 : 1.0;
-        const slideMu = isSoap ? 0.015 : wheelSpec.latGrip * gripMult;
+        // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
+        // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
+        // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
+        const gripMult = (config.mod === 'magnet' ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
+        const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
-        const fLat = THREE.MathUtils.clamp(-vLat * 3.2 * slideMu, -maxLatF, maxLatF);
+        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
         const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
           .addScaledVector(rightProj, fLat)
           .addScaledVector(fwdProj, fRoll);
 
-        const gripPtX = comVec.x + (contactW.x - comVec.x) * 0.14;
-        const gripPtY = comVec.y + (contactW.y - comVec.y) * 0.14;
-        const gripPtZ = comVec.z + (contactW.z - comVec.z) * 0.14;
+        // 水平方向保持真实轮胎接触点力臂（提供真实偏航回正），仅将垂向施力高度贴近质心防侧翻
+        const relContact = contactW.clone().sub(comVec);
+        const vertOff = relContact.dot(upW);
+        const gripPt = contactW.clone().addScaledVector(upW, -vertOff * 0.86);
 
         body.addForceAtPoint(
           { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: gripPtX, y: gripPtY, z: gripPtZ },
+          { x: gripPt.x, y: gripPt.y, z: gripPt.z },
           true
         );
       } else {
@@ -1382,7 +1385,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 4. Aerodynamic Drag (independent of mass => heavier cars punch through air faster!)
+    // 4. Aerodynamic Drag & High-Speed Weathervane Stability (楔形超跑车尾气流风向标稳定效应，高速不易横着飘！)
     if (speed > 0.05) {
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
       const fDrag = cAir * speed * speed;
@@ -1390,6 +1393,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
         true
       );
+
+      // 高速顺流自稳定力矩（压制横着滑、保持车头顺着速度方向稳定疾驰）
+      if (speed > 6.0 && groundedCount > 0) {
+        const velLat = vLin.dot(rightW) / speed; // sin(侧滑角)
+        const yawRate = vAng.dot(upW);
+        const aeroYawTorque = (-velLat * speed * 0.42 - yawRate * 3.8) * (config.mod === 'spoiler' ? 1.5 : 1.0);
+        body.addTorque(
+          { x: upW.x * aeroYawTorque, y: upW.y * aeroYawTorque, z: upW.z * aeroYawTorque },
+          true
+        );
+      }
     }
 
     // 5. Spoiler Downforce & Mid-Air Stabilization
