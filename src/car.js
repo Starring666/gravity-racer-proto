@@ -838,8 +838,9 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
   const halfL = length * 0.5;
   const halfW = width * 0.5;
 
-  // 1) Auto-sample 8 widest outer perimeter points across 4 longitudinal bands (tail -> rear -> front -> nose)
-  const bandCount = 4;
+  // 1) Auto-sample 12 widest outer perimeter points across 6 longitudinal bands (extreme tail -> hip -> mid -> fender -> extreme nose)
+  //    Using 6 bands guarantees the extreme rear tail corners (-1.58m) are ALWAYS captured and never skipped by wider hips!
+  const bandCount = 6;
   const bands = Array.from({ length: bandCount }, (_, bi) => ({
     minZ: Infinity, maxZ: -Infinity,
     minZX: minX + ((bi + 0.5) / bandCount) * length,
@@ -856,8 +857,8 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
   const cornerOffsets = [];
   for (const b of bands) {
     if (isFinite(b.minZ) && isFinite(b.maxZ)) {
-      cornerOffsets.push({ x: b.minZX, z: b.minZ - 0.02 });
-      cornerOffsets.push({ x: b.maxZX, z: b.maxZ + 0.02 });
+      cornerOffsets.push({ x: b.minZX, z: b.minZ - 0.025 });
+      cornerOffsets.push({ x: b.maxZX, z: b.maxZ + 0.025 });
     }
   }
   if (cornerOffsets.length === 0) {
@@ -1477,7 +1478,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 1.5cm 连续接触预测层（同 PhysX contactOffset / Rapier predictionDistance）：
         // 在真正穿透视觉护栏前提前持续消除向外速度；由于上方已判定质心在赛道通道内（latCenterAbs < hw + 0.35），
         // 即使车身横过来 90° 导致车尾伸出墙外 1.6m，也必须继续施加向内冲量把车尾推回并自然回正，绝不让车尾插墙卡住！
-        const contactStart = Math.max(0.10, trackHalfWidth - 0.015);
+        const contactStart = Math.max(0.10, trackHalfWidth - 0.025);
         const contactMaxLat = trackHalfWidth + 2.2;
 
         for (const c of cornerOffsets) {
