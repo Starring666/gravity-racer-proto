@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=24';
-import { buildRapierCar } from './car.js?v=24';
-import { GhostSystem } from './ghost.js?v=24';
-import { drawAttitudeHUD } from './hud.js?v=24';
-import { LATEST_BUILD } from './changelog.js?v=24';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=25';
+import { buildRapierCar } from './car.js?v=25';
+import { GhostSystem } from './ghost.js?v=25';
+import { drawAttitudeHUD } from './hud.js?v=25';
+import { LATEST_BUILD } from './changelog.js?v=25';
 
 // --- App State ---
 const state = {
@@ -111,20 +111,42 @@ dirLight.shadow.bias = -0.0004;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// --- Visible 3D Overhead Studio Softbox Lights & Sun Disc ---
+// --- Visible 3D Overhead Studio Softbox Lights & Real World-Space PointLights (1:1 synced!) ---
 const studioLightsGroup = new THREE.Group();
 const lampFrameMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.5, metalness: 0.5 });
 const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-for (let x = -40; x <= 320; x += 32) {
-  for (let z = -120; z <= 120; z += 40) {
+const overheadLampPositions = [];
+for (let x = -40; x <= 320; x += 28) {
+  for (let z = -120; z <= 120; z += 36) {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 11.5), lampFrameMat);
     housing.position.set(x, 66.25, z);
     const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 11.0), lampGlowMat);
     diffuser.position.set(x, 65.98, z);
     diffuser.rotation.x = Math.PI / 2;
     studioLightsGroup.add(housing, diffuser);
+    overheadLampPositions.push(new THREE.Vector3(x, 64.5, z));
   }
 }
+
+// Pool of 4 real finite-distance PointLights that dynamically snap to the 4 nearest visible ceiling lightboxes!
+// Driving straight under each ceiling lightbox genuinely sweeps real specular reflections from nose to tail!
+const activeCeilingLights = [];
+for (let i = 0; i < 4; i++) {
+  const pl = new THREE.PointLight(0xf6f9ff, 1800, 120, 1.8);
+  scene.add(pl);
+  activeCeilingLights.push(pl);
+}
+
+function syncNearestCeilingLights(carPos) {
+  // Pick the 4 closest fixed world ceiling lightboxes to the car
+  const nearest = overheadLampPositions
+    .map((lp) => ({ lp, d2: lp.distanceToSquared(carPos) }))
+    .sort((a, b) => a.d2 - b.d2);
+  for (let i = 0; i < activeCeilingLights.length; i++) {
+    activeCeilingLights[i].position.copy(nearest[i].lp);
+  }
+}
+
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 24), new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide }));
 const sunVec = new THREE.Vector3(0.42, 0.82, -0.38).normalize();
 sunDisc.position.copy(sunVec).multiplyScalar(280);
@@ -341,6 +363,7 @@ function updateFreeCam(dt) {
 function updateCamera(dt, carPos, speedKmh) {
   dirLight.position.set(carPos.x + 35, carPos.y + 65, carPos.z - 30);
   dirLight.target.position.copy(carPos);
+  syncNearestCeilingLights(carPos);
   sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
   sunDisc.lookAt(camera.position);
 

@@ -271,13 +271,11 @@ function buildCatmullClarkSupercar(baseVerts, baseFaces, iterations = 3) {
 }
 
 /**
- * Industry-Standard Hard-Surface Bevel + Face-Area² Weighted Welded Normals
- * (等同于 Blender Bevel 3段 + Weighted Normal 面积加权修改器标准管线):
- * - 100% 依据真实几何三角面片计算面积平方加权焊接法线，绝不手写违背几何的假法线
- * - 彻底消除双高光光柱（Double Specular Highlight）与马赫带（Mach Banding）
- * - 大平面因面积远大于倒角，自然保持平直锐利；倒角内部呈现唯一一道丝滑连贯的真实高光！
+ * Industry-Standard Hard-Surface Angle-Adaptive Bevel (max 4cm) + All-Quad Corner Patch + Face-Area² Weighted Normals:
+ * - C-bevel width adapts dynamically to the real dihedral bend angle between adjacent faces (0°->0cm, 90°+->4.0cm max!)
+ * - Flat main panels stay 100% crisp & flat; 4-segment bevels + 2x2 All-Quad corners + welded Area² weighted normals!
  */
-function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
+function buildFlatPanelG2BevelCar(baseVerts, baseFaces, maxBevelWidth = 0.04) {
   const verts = baseVerts.map((v) => new THREE.Vector3(v[0], v[1], v[2]));
   const interior = new THREE.Vector3(0, 0.08, 0);
   const eKey = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
@@ -294,7 +292,6 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
     return idx;
   };
 
-  // Triangles: { i0, i1, i2, matIdx }
   const tris = [];
   const addTri = (matIdx, p0, p1, p2, refN) => {
     const e1 = new THREE.Vector3().subVectors(p1, p0);
@@ -317,14 +314,14 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
     addTri(matIdx, p0, p2, p3, refN);
   };
 
-  const edgeMap = new Map();
-  const vertexCorners = new Map();
+  // Pre-pass: compute outward face normals & dihedral bend angle for every edge -> adaptive C-bevel width (<= 4cm)!
+  const faceNormals = [];
+  const faceCenters = [];
+  const edgeFaceList = new Map();
 
-  // 1. Inset flat main panels
   for (let fi = 0; fi < baseFaces.length; fi++) {
-    const { indices, matIdx } = baseFaces[fi];
+    const { indices } = baseFaces[fi];
     const pts = indices.map((idx) => verts[idx]);
-
     const center = new THREE.Vector3();
     for (const p of pts) center.add(p);
     center.divideScalar(pts.length);
@@ -334,10 +331,50 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.045) {
     const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
     if (n.dot(center.clone().sub(interior)) < 0) n.negate();
 
-    const insetPts = pts.map((p) => {
+    faceNormals.push(n);
+    faceCenters.push(center);
+
+    for (let i = 0; i < indices.length; i++) {
+      const k = eKey(indices[i], indices[(i + 1) % indices.length]);
+      if (!edgeFaceList.has(k)) edgeFaceList.set(k, []);
+      edgeFaceList.get(k).push(fi);
+    }
+  }
+
+  // Adaptive C-bevel width per edge: proportional to real bend angle theta (90° -> maxBevelWidth 4cm, shallow -> finer!)
+  const edgeBevelWidth = new Map();
+  for (const [k, fList] of edgeFaceList.entries()) {
+    if (fList.length === 2) {
+      const dot = THREE.MathUtils.clamp(faceNormals[fList[0]].dot(faceNormals[fList[1]]), -1, 1);
+      const theta = Math.acos(dot); // radians
+      const w = maxBevelWidth * Math.min(1.0, theta / (Math.PI * 0.5));
+      edgeBevelWidth.set(k, Math.max(0.005, w));
+    } else {
+      edgeBevelWidth.set(k, maxBevelWidth * 0.5);
+    }
+  }
+
+  const edgeMap = new Map();
+  const vertexCorners = new Map();
+
+  // 1. Inset flat main panels using each vertex's angle-adaptive C-bevel width (max 4cm)
+  for (let fi = 0; fi < baseFaces.length; fi++) {
+    const { indices, matIdx } = baseFaces[fi];
+    const pts = indices.map((idx) => verts[idx]);
+    const n = faceNormals[fi];
+    const center = faceCenters[fi];
+
+    const insetPts = pts.map((p, i) => {
+      const vi = indices[i];
+      const vPrev = indices[(i - 1 + indices.length) % indices.length];
+      const vNext = indices[(i + 1) % indices.length];
+      const wPrev = edgeBevelWidth.get(eKey(vPrev, vi)) || maxBevelWidth;
+      const wNext = edgeBevelWidth.get(eKey(vi, vNext)) || maxBevelWidth;
+      const localBevel = Math.min(maxBevelWidth, (wPrev + wNext) * 0.5);
+
       const toC = new THREE.Vector3().subVectors(center, p);
       const d = toC.length();
-      const shift = Math.min(bevelWidth, d * 0.26);
+      const shift = Math.min(localBevel, d * 0.26);
       return p.clone().addScaledVector(toC.normalize(), shift);
     });
 
@@ -639,8 +676,8 @@ export function createSupercarVisual(isGhost = false) {
         envMapIntensity: 1.8,
       });
 
-  // 100% 平直主面板 + 5cm 五次 G2 贝塞尔细倒角 + 同构平滑球面角点补片
-  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.01 : 0.05);
+  // 100% 平直主面板 + 按二面角自适应 C 面倒角（最大 4cm）+ 全四边形角点补片
+  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.01 : 0.04);
 
   const paintMesh = new THREE.Mesh(paintGeo, paintMat);
   const glassMesh = new THREE.Mesh(glassGeo, glassMat);
@@ -754,32 +791,53 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const { group: rootGroup, paintMat, carbonMat } = createSupercarVisual(false);
   const modVisuals = {};
 
-  // Visible Gold Weight Prism at exact 3D (comX, comY, comZ)
+  // Helper: rounded C-bevel box geometry for machined special mods
+  function makeBeveledBox(w, h, d, bev = 0.025) {
+    const sh = new THREE.Shape();
+    const hw = Math.max(0.01, w * 0.5 - bev);
+    const hh = Math.max(0.01, h * 0.5 - bev);
+    sh.moveTo(-hw, -hh);
+    sh.lineTo(hw, -hh);
+    sh.lineTo(hw, hh);
+    sh.lineTo(-hw, hh);
+    sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, {
+      depth: Math.max(0.01, d - bev * 2),
+      bevelEnabled: true,
+      bevelThickness: bev,
+      bevelSize: bev,
+      bevelSegments: 3,
+    });
+    geo.translate(0, 0, -(d - bev * 2) * 0.5);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Visible Machined C-Bevel Gold Weight Ingot at exact 3D (comX, comY, comZ)
   if (config.weightMass > 0.05) {
     const s = 0.55 + (config.weightMass / 6.0) * 0.65;
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xe8b93c,
-      roughness: 0.18,
-      metalness: 0.92,
-      envMapIntensity: 1.6,
+      roughness: 0.22,
+      metalness: 0.90,
+      envMapIntensity: 1.5,
     });
-    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 * s, 0), goldMat);
-    prism.scale.set(1.3, 0.85, 1.0);
-    prism.position.set(config.comX, Math.max(0.22, config.comY + 0.35), config.comZ);
-    prism.castShadow = true;
-    rootGroup.add(prism);
+    const ingot = new THREE.Mesh(makeBeveledBox(0.46 * s, 0.24 * s, 0.36 * s, 0.032 * s), goldMat);
+    ingot.position.set(config.comX, Math.max(0.22, config.comY + 0.36), config.comZ);
+    ingot.castShadow = true;
+    rootGroup.add(ingot);
   }
 
-  // Special Mod Visuals
+  // Special Mod Visuals (all upgraded with clean C-bevels!)
   if (config.mod === 'spoiler') {
-    const pylonGeo = new THREE.BoxGeometry(0.14, 0.44, 0.07);
+    const pylonGeo = makeBeveledBox(0.14, 0.44, 0.07, 0.012);
     for (const side of [-0.34, 0.34]) {
       const p = new THREE.Mesh(pylonGeo, carbonMat);
       p.position.set(-1.32, 0.52, side);
       p.rotation.z = 0.28;
       rootGroup.add(p);
     }
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 1.68), paintMat);
+    const wing = new THREE.Mesh(makeBeveledBox(0.36, 0.065, 1.68, 0.018), paintMat);
     wing.position.set(-1.46, 0.76, 0);
     wing.rotation.z = 0.14;
     wing.castShadow = true;
@@ -794,32 +852,36 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       opacity: 0.78,
       clearcoat: 1.0,
     });
-    const iceMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), iceMat);
+    const iceMesh = new THREE.Mesh(makeBeveledBox(0.72, 0.54, 0.68, 0.06), iceMat);
     iceMesh.position.set(-0.42, 0.86, 0);
     iceMesh.castShadow = true;
     rootGroup.add(iceMesh);
     modVisuals.iceMesh = iceMesh;
   } else if (config.mod === 'spring') {
-    const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.75 });
-    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.52, 16), springMat);
-    piston.rotation.z = Math.PI / 2;
-    piston.position.set(-1.76, 0.10, 0);
-    rootGroup.add(piston);
-    modVisuals.piston = piston;
+    const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.72 });
+    const pistonGroup = new THREE.Group();
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.46, 24), springMat);
+    rod.rotation.z = Math.PI / 2;
+    const cap = new THREE.Mesh(makeBeveledBox(0.10, 0.30, 0.52, 0.022), carbonMat);
+    cap.position.set(-0.24, 0, 0);
+    pistonGroup.add(rod, cap);
+    pistonGroup.position.set(-1.74, 0.10, 0);
+    rootGroup.add(pistonGroup);
+    modVisuals.piston = pistonGroup;
   } else if (config.mod === 'soap') {
     const soapMat = new THREE.MeshPhysicalMaterial({
       color: 0x5eead4,
-      roughness: 0.05,
+      roughness: 0.06,
       clearcoat: 1.0,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.78,
     });
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 1.38), soapMat);
+    const plate = new THREE.Mesh(makeBeveledBox(2.75, 0.08, 1.36, 0.022), soapMat);
     plate.position.set(0, -0.18, 0);
     rootGroup.add(plate);
   } else if (config.mod === 'magnet') {
-    const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.3, metalness: 0.6 });
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.10, 0.9), magMat);
+    const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.58 });
+    const bar = new THREE.Mesh(makeBeveledBox(0.92, 0.10, 0.90, 0.022), magMat);
     bar.position.set(0, -0.19, 0);
     rootGroup.add(bar);
   }

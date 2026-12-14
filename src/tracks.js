@@ -154,22 +154,29 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
   const deckThick = 0.30;  // Solid track deck thickness
   const outHW = hw + railThick;
 
-  // 视觉网格（矮护栏）与物理网格（加高防飞出内墙）分开生成，既美观又绝不弹飞出轨！
-  const positions = [];
-  const indices = [];
+  // Build welded visual track geometry with Face-Area² Weighted Normals so guardrail C-bevels are 100% smooth!
+  const weldedPos = [];
+  const weldedMap = new Map();
+  const getWIdx = (p) => {
+    const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
+    if (weldedMap.has(k)) return weldedMap.get(k);
+    const id = weldedPos.length;
+    weldedPos.push(p.clone());
+    weldedMap.set(k, id);
+    return id;
+  };
+  const visTris = [];
   const physPositions = [];
   const physIndices = [];
 
-  function pushQuadTo(posList, idxList, p0, p1, p2, p3) {
-    const base = posList.length / 3;
-    posList.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
-    idxList.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
   function pushQuad(p0, p1, p2, p3) {
-    pushQuadTo(positions, indices, p0, p1, p2, p3);
+    const i0 = getWIdx(p0), i1 = getWIdx(p1), i2 = getWIdx(p2), i3 = getWIdx(p3);
+    visTris.push(i0, i1, i2, i0, i2, i3);
   }
   function pushPhysQuad(p0, p1, p2, p3) {
-    pushQuadTo(physPositions, physIndices, p0, p1, p2, p3);
+    const base = physPositions.length / 3;
+    physPositions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+    physIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
   const segStep = 1.0; // 更细腻的 3D 弯道细分，消除护栏折角卡顿
@@ -240,16 +247,44 @@ export function buildTrackEntities(trackId, trackWidthMult, scene, world, RAPIER
     }
   }
 
-  const posArr = new Float32Array(positions);
-  const idxArr = new Uint32Array(indices);
+  // Compute Face-Area² Weighted Welded Normals for the visual Hot Wheels track (smooth C-bevel rails + crisp flat deck!)
+  const wNormals = Array.from({ length: weldedPos.length }, () => new THREE.Vector3());
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), cr = new THREE.Vector3();
+  for (let i = 0; i < visTris.length; i += 3) {
+    const i0 = visTris[i], i1 = visTris[i + 1], i2 = visTris[i + 2];
+    e1.subVectors(weldedPos[i1], weldedPos[i0]);
+    e2.subVectors(weldedPos[i2], weldedPos[i0]);
+    cr.crossVectors(e1, e2);
+    const area2 = cr.length();
+    if (area2 < 1e-8) continue;
+    cr.multiplyScalar(area2); // unitNormal * area2^2
+    wNormals[i0].add(cr);
+    wNormals[i1].add(cr);
+    wNormals[i2].add(cr);
+  }
+  for (const n of wNormals) {
+    if (n.lengthSq() > 1e-8) n.normalize();
+  }
+
+  const posArr = new Float32Array(weldedPos.length * 3);
+  const normArr = new Float32Array(weldedPos.length * 3);
+  for (let i = 0; i < weldedPos.length; i++) {
+    posArr[i * 3] = weldedPos[i].x;
+    posArr[i * 3 + 1] = weldedPos[i].y;
+    posArr[i * 3 + 2] = weldedPos[i].z;
+    normArr[i * 3] = wNormals[i].x;
+    normArr[i * 3 + 1] = wNormals[i].y;
+    normArr[i * 3 + 2] = wNormals[i].z;
+  }
+  const idxArr = new Uint32Array(visTris);
   const physPosArr = new Float32Array(physPositions);
   const physIdxArr = new Uint32Array(physIndices);
 
-  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal!)
+  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal with smooth welded C-bevels!)
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  trackGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
   trackGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
-  trackGeo.computeVertexNormals();
 
   const trackMat = new THREE.MeshStandardMaterial({
     color: 0xee4818, // 经典风火轮橙红色
