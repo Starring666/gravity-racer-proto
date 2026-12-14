@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=94';
+import { WHEELS, MODS } from './parts.js?v=95';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -868,14 +868,18 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
     );
   }
 
-  // 2) Auto-derive 2 centerline underbody nose/tail skid-plate points (z = centerZ -> pure pitch lift,
-  //    ZERO lateral roll lever arm so washboard troughs can NEVER spin-launch the car in a spiral!)
+  // 2) Auto-derive 5-point cross (+) underbody skid-plate (nose, tail, center, left rocker, right rocker):
+  //    Protects bottoming-out in ALL orientations (0°, 45°, or 90° sideways at high-G 360° loop exits!)
   const skidY = minY + 0.09;
   const frontSkidX = maxX - Math.min(0.22, length * 0.07);
   const rearSkidX = minX + Math.min(0.18, length * 0.06);
+  const sideSkidOff = Math.max(0.25, halfW - 0.12);
   const skidPts = [
     { x: frontSkidX, y: skidY, z: centerZ },
     { x: rearSkidX,  y: skidY, z: centerZ },
+    { x: centerX,    y: skidY, z: centerZ },
+    { x: centerX,    y: skidY, z: centerZ - sideSkidOff },
+    { x: centerX,    y: skidY, z: centerZ + sideSkidOff },
   ];
 
   // 3) Auto-derive full-hull smooth capsule collider for ANY 3D car model:
@@ -1689,8 +1693,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
 
               const hS = relS.dot(sFr.U);
-              if (hS > -0.15 && hS < 0.03) {
-                const pen = Math.max(0, 0.02 - hS);
+              if (hS > -0.18 && hS < 0.055) {
+                const pen = Math.max(0, 0.045 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
                   maxSkidUp = sFr.U;
@@ -1701,17 +1705,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 if (vInto > 0.001) {
                   const rCrossN = new THREE.Vector3().crossVectors(rSkid, sFr.U).dot(sFr.R);
                   const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
-                  const jn = Math.min(mass * 32, mEff * vInto);
+                  const jn = Math.min(mass * 36, mEff * vInto);
                   const vTan = ptVel.dot(sFr.T);
                   const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
 
-                  body.applyImpulseAtPoint(
+                  // 精确分解为纯法向/切向线冲量 + 沿赛道横向轴 sFr.R 的纯俯仰角冲量（零侧翻力矩！横车过 360° 环底也绝不翻滚弹飞）
+                  body.applyImpulse(
                     {
                       x: sFr.U.x * jn + sFr.T.x * jt,
                       y: sFr.U.y * jn + sFr.T.y * jt,
                       z: sFr.U.z * jn + sFr.T.z * jt,
                     },
-                    { x: sWorld.x, y: sWorld.y, z: sWorld.z },
+                    true
+                  );
+                  const pitchImpulse = rCrossN * jn;
+                  body.applyTorqueImpulse(
+                    {
+                      x: sFr.R.x * pitchImpulse,
+                      y: sFr.R.y * pitchImpulse,
+                      z: sFr.R.z * pitchImpulse,
+                    },
                     true
                   );
 
@@ -1724,8 +1737,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          if (maxSkidPen > 0.005 && maxSkidUp) {
-            const lift = Math.min(0.06, maxSkidPen * 0.45);
+          if (maxSkidPen > 0.004 && maxSkidUp) {
+            const lift = Math.min(0.07, maxSkidPen * 0.55);
             pThree.addScaledVector(maxSkidUp, lift);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
