@@ -764,17 +764,184 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
 }
 
 /**
+ * Universal Car-Model Normalizer:
+ * Scales & centers ANY imported 3D car model (GLB / OBJ / photo-to-3D mesh) to standard Hot Wheels scale
+ * (length ~3.4m, bottom skirt resting at y = -0.16m) so it drops straight into the physics engine!
+ */
+export function normalizeCarMesh(rootGroup, targetLength = 3.44, targetBottomY = -0.16) {
+  rootGroup.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(rootGroup);
+  if (box.isEmpty()) return rootGroup;
+
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const curLen = Math.max(0.01, size.x);
+  const scale = targetLength / curLen;
+  rootGroup.scale.multiplyScalar(scale);
+  rootGroup.position.set(
+    -center.x * scale,
+    targetBottomY - box.min.y * scale,
+    -center.z * scale
+  );
+  rootGroup.updateMatrixWorld(true);
+  return rootGroup;
+}
+
+/**
+ * Universal Physics Profile Auto-Extractor:
+ * Automatically derives ALL physics dimensions directly from ANY 3D car mesh's real vertices:
+ * - Full-hull rounded capsule collider (mainCol & cabinCol)
+ * - 8 widest perimeter points for zero-clipping curved guardrail contact (cornerOffsets)
+ * - 4 bottom nose/tail skid-plate points for smooth 360° loop bottoming (skidPts)
+ * - 4 wheel arch anchor positions tucked cleanly inside body width (wheelAnchors)
+ * - Physically accurate yaw moment of inertia (baseIy)
+ */
+export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
+  rootGroup.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  const allPts = [];
+
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+
+  rootGroup.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+    const posAttr = obj.geometry.attributes.position;
+    const toLocal = new THREE.Matrix4().multiplyMatrices(invRoot, obj.matrixWorld);
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(toLocal);
+      allPts.push(v.x, v.y, v.z);
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+      if (v.z < minZ) minZ = v.z;
+      if (v.z > maxZ) maxZ = v.z;
+    }
+  });
+
+  // Fallback defaults if mesh is somehow empty
+  if (!isFinite(minX)) {
+    minX = -1.66; maxX = 1.78; minY = -0.16; maxY = 0.68; minZ = -0.78; maxZ = 0.78;
+  }
+
+  const length = Math.max(1.2, maxX - minX);
+  const height = Math.max(0.35, maxY - minY);
+  const width = Math.max(0.6, maxZ - minZ);
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+  const halfL = length * 0.5;
+  const halfW = width * 0.5;
+
+  // 1) Auto-sample 8 widest outer perimeter points across 4 longitudinal bands (tail -> rear -> front -> nose)
+  const bandCount = 4;
+  const bands = Array.from({ length: bandCount }, (_, bi) => ({
+    minZ: Infinity, maxZ: -Infinity,
+    minZX: minX + ((bi + 0.5) / bandCount) * length,
+    maxZX: minX + ((bi + 0.5) / bandCount) * length,
+  }));
+
+  for (let i = 0; i < allPts.length; i += 3) {
+    const px = allPts[i], pz = allPts[i + 2];
+    const bi = Math.min(bandCount - 1, Math.max(0, Math.floor(((px - minX) / length) * bandCount)));
+    if (pz < bands[bi].minZ) { bands[bi].minZ = pz; bands[bi].minZX = px; }
+    if (pz > bands[bi].maxZ) { bands[bi].maxZ = pz; bands[bi].maxZX = px; }
+  }
+
+  const cornerOffsets = [];
+  for (const b of bands) {
+    if (isFinite(b.minZ) && isFinite(b.maxZ)) {
+      cornerOffsets.push({ x: b.minZX, z: b.minZ - 0.02 });
+      cornerOffsets.push({ x: b.maxZX, z: b.maxZ + 0.02 });
+    }
+  }
+  if (cornerOffsets.length === 0) {
+    cornerOffsets.push(
+      { x: maxX - 0.15, z: minZ }, { x: maxX - 0.15, z: maxZ },
+      { x: minX + 0.15, z: minZ }, { x: minX + 0.15, z: maxZ }
+    );
+  }
+
+  // 2) Auto-derive 4 underbody nose/tail skid-plate points (sits 9cm above minY -> clear on flat, catches smooth on 360° loops!)
+  const skidY = minY + 0.09;
+  const frontSkidX = maxX - Math.min(0.22, length * 0.07);
+  const rearSkidX = minX + Math.min(0.18, length * 0.06);
+  const skidHalfZ = Math.max(0.25, halfW * 0.62);
+  const skidPts = [
+    { x: frontSkidX, y: skidY, z: centerZ - skidHalfZ },
+    { x: frontSkidX, y: skidY, z: centerZ + skidHalfZ },
+    { x: rearSkidX,  y: skidY, z: centerZ - skidHalfZ },
+    { x: rearSkidX,  y: skidY, z: centerZ + skidHalfZ },
+  ];
+
+  // 3) Auto-derive full-hull rounded capsule collider (mainCol) + overlapping upper cabin collider (cabinCol)
+  const borderR = Math.min(0.16, halfW * 0.22);
+  const mainHalfX = Math.max(0.25, halfL - borderR - 0.14);
+  const mainHalfZ = Math.max(0.20, halfW - borderR - 0.02);
+  const mainHalfY = 0.04;
+  const mainY = minY + 0.15 + borderR + mainHalfY; // bottom sits 15cm above minY so concave loops use smooth skidPts
+
+  const cabinHalfX = Math.max(0.22, halfL * 0.28);
+  const cabinHalfZ = Math.max(0.18, halfW * 0.44);
+  const cabinHalfY = Math.max(0.08, height * 0.17);
+  const cabinY = minY + height * 0.60;
+
+  // 4) Auto-derive 4 wheel anchor positions (tucked cleanly inside real body half-width)
+  const wheelBaseHalf = Math.max(0.45, halfL * 0.56);
+  const wheelZ = Math.max(0.24, (halfW - 0.14) - wheelSpec.width * 0.5);
+  const wheelAnchorY = minY + 0.18;
+  const wheelAnchors = [
+    new THREE.Vector3(centerX + wheelBaseHalf, wheelAnchorY, centerZ - wheelZ), // FL
+    new THREE.Vector3(centerX + wheelBaseHalf, wheelAnchorY, centerZ + wheelZ), // FR
+    new THREE.Vector3(centerX - wheelBaseHalf, wheelAnchorY, centerZ - wheelZ), // RL
+    new THREE.Vector3(centerX - wheelBaseHalf, wheelAnchorY, centerZ + wheelZ), // RR
+  ];
+
+  // 5) Physically scaled yaw moment of inertia
+  const baseIy = Math.max(1.2, (3.6 / 12) * (length * length + width * width) * 0.45);
+
+  return {
+    length, width, height, centerX, centerZ, minY, maxY,
+    cornerOffsets,
+    skidPts,
+    wheelAnchors,
+    baseIy,
+    mainColSpec: { hx: mainHalfX, hy: mainHalfY, hz: mainHalfZ, r: borderR, x: centerX, y: mainY, z: centerZ },
+    cabinColSpec: { hx: cabinHalfX, hy: cabinHalfY, hz: cabinHalfZ, r: Math.min(0.10, cabinHalfZ * 0.3), x: centerX - halfL * 0.10, y: cabinY, z: centerZ },
+  };
+}
+
+/**
  * Builds the full 6-DOF Rapier3D Rigid-Body Car with:
- * - Continuous Collision Detection (CCD)
+ * - Universal Auto-Adapted Physics Profile (works with ANY 3D car model / GLB / photo-to-3D mesh!)
  * - Arbitrary 3D Center-of-Mass (X, Y, Z) movable weight block
- * - 4-Wheel Independent Raycast Suspension
- * - 48-Segment Perfectly Round 3D Wheels
+ * - 4-Wheel Smooth Analytical Suspension + Inelastic Split-Impulse Guardrail & Skid-Plate
  */
 export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
   const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const modSpec = MODS[config.mod] || MODS.none;
   const paintColor = options.paintColor !== undefined ? options.paintColor : 0xc80e0c;
   const lateralOffset = options.lateralOffset || 0;
+
+  // --- THREE.JS VISUALS (built FIRST so physics colliders & contact hulls auto-adapt to ANY 3D model!) ---
+  let rootGroup, paintMat, carbonMat;
+  if (options.customModelGroup) {
+    rootGroup = normalizeCarMesh(options.customModelGroup);
+    paintMat = new THREE.MeshPhysicalMaterial({ color: paintColor, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 });
+    carbonMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, roughness: 0.16, metalness: 0.45, clearcoat: 0.9 });
+  } else {
+    const built = createSupercarVisual(false, paintColor);
+    rootGroup = built.group;
+    paintMat = built.paintMat;
+    carbonMat = built.carbonMat;
+  }
+  const profile = extractCarPhysicsProfile(rootGroup, wheelSpec);
+  const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
 
   const isSoap = !!modSpec.soapSlide;
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
@@ -800,11 +967,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
-  // Smooth Capsule-Like Full-Hull Chassis Collider (16cm big rounded corners, exact 1.52m × 3.12m outer hull,
-  // bottom at -0.01m so concave 360° loop bottoming is handled 100% by the smooth analytical skid-plate below!)
+  // Auto-Adapted Full-Hull Capsule Collider (derived 100% from real 3D mesh Box3!)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(1.40, 0.04, 0.60, 0.16)
-      .setTranslation(0.02, 0.19, 0)
+    RAPIER.ColliderDesc.roundCuboid(mainColSpec.hx, mainColSpec.hy, mainColSpec.hz, mainColSpec.r)
+      .setTranslation(mainColSpec.x, mainColSpec.y, mainColSpec.z)
       .setMass(3.6)
       .setFriction(chassisFriction)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
@@ -813,10 +979,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body
   );
 
-  // Rounded Roof/Cabin Collider (overlaps mainCol vertically so no thin surface can ever get sandwiched between them!)
+  // Auto-Adapted Upper Cabin Collider (overlaps mainCol vertically so no thin surface can ever get sandwiched!)
   const cabinCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(0.46, 0.14, 0.34, 0.10)
-      .setTranslation(-0.18, 0.34, 0)
+    RAPIER.ColliderDesc.roundCuboid(cabinColSpec.hx, cabinColSpec.hy, cabinColSpec.hz, cabinColSpec.r)
+      .setTranslation(cabinColSpec.x, cabinColSpec.y, cabinColSpec.z)
       .setMass(0.8)
       .setFriction(chassisFriction)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
@@ -849,8 +1015,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     );
   }
 
-  // --- THREE.JS VISUALS ---
-  const { group: rootGroup, paintMat, carbonMat } = createSupercarVisual(false, paintColor);
+  // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
 
   // Helper: rounded C-bevel box geometry for machined special mods
@@ -950,15 +1115,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   scene.add(rootGroup);
 
-  // --- 4 Perfectly Round 48-Segment Slammed Wheels (60% size, tucked deep INSIDE body!) ---
+  // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
   const wheelMeshes = [];
-  const wheelZ = 0.64 - wheelSpec.width * 0.5; // 外胎壁深度内收在 0.64m 内，绝不超出车身！
-  const wheelAnchors = [
-    new THREE.Vector3( 0.96, 0.02, -wheelZ), // FL
-    new THREE.Vector3( 0.96, 0.02,  wheelZ), // FR
-    new THREE.Vector3(-0.96, 0.02, -wheelZ), // RL
-    new THREE.Vector3(-0.96, 0.02,  wheelZ), // RR
-  ];
 
   // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）
   const tireMat = new THREE.MeshStandardMaterial({
@@ -1272,23 +1430,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
       if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35) {
-        // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0，绝非弹性弹簧！）：
-        // 1. 每个车身外轮廓点都投影到自身所在位置的真实弧形护栏法线（不再用车身中心直切线近似！）
-        // 2. 撞墙时施加精确冲量把该点向外法向速度（含线速度 + 角速度）归零而不是反弹 -> 前后侧自然一起贴墙滑行，彻底消除后轮反复弹起循环！
-        const cornerOffsets = [
-          { x:  1.50, z: -0.60 }, // 车头左
-          { x:  1.50, z:  0.60 }, // 车头右
-          { x:  0.80, z: -0.78 }, // 前翼子板左
-          { x:  0.80, z:  0.78 }, // 前翼子板右
-          { x: -0.82, z: -0.80 }, // 最宽后轮眉左
-          { x: -0.82, z:  0.80 }, // 最宽后轮眉右
-          { x: -1.56, z: -0.68 }, // 车尾左
-          { x: -1.56, z:  0.68 }, // 车尾右
-        ];
-
+        // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0）：
+        // 直接使用 extractCarPhysicsProfile 自动从任意 3D 模型提取的 8 个最宽外轮廓点 cornerOffsets 与真实惯量 baseIy！
         const invMass = 1.0 / Math.max(0.5, mass);
-        // 真实车身绕车顶轴的转动惯量 I_y（主底盘 ~1.9 + 配重块偏移 m*x²），绝不高估 mEff 防止冲量过冲弹飞！
-        const trueIy = 1.85 + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
+        const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
         const invInertiaY = 1.0 / Math.max(1.2, trueIy);
         const contacts = [];
         let maxPen = 0;
@@ -1383,18 +1528,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
 
-        // --- 解析平滑车头/车底护板接触（与侧墙相同的非弹性 Split-Impulse 摩擦滑行！）---
-        // 在车头/车尾高速冲入 360° 凹面大圆环压底时，提前在光滑样条路面上产生零反弹托举 + 抬头力矩 + 平滑摩擦，
-        // 彻底避免车头硬铲多边形 Trimesh 三角接缝而崩飞！
+        // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy）---
         if (trackSpline) {
-          const skidPts = [
-            { x:  1.56, y: -0.07, z: -0.46 }, // 车头底左
-            { x:  1.56, y: -0.07, z:  0.46 }, // 车头底右
-            { x: -1.50, y: -0.07, z: -0.50 }, // 车尾底左
-            { x: -1.50, y: -0.07, z:  0.50 }, // 车尾底右
-          ];
           const skidInvMass = 1.0 / Math.max(0.5, mass);
-          const skidInvPitchI = 1.0 / Math.max(1.2, 1.85 + config.weightMass * config.comX * config.comX);
+          const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + config.weightMass * config.comX * config.comX);
           const skidMu = isSoap ? 0.002 : 0.015;
           let maxSkidPen = 0;
           let maxSkidUp = null;
