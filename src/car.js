@@ -1443,13 +1443,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (groundedCount > 0) {
       const fwdSpeed = vLin.dot(fwdW);
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
+    }
 
-      // 临界阻尼赛车防倾杆（ζ ≈ 0.90，右手定则 +rollSin 回复、-rollRate 阻尼）：
-      // 足以扛住双车贴墙满载挤兑力矩，保持四轮稳稳贴地而不翻立，同时不振荡！
-      if (trackFrame && !trackFrame.isGap && upW.dot(trackFrame.U) > 0.35) {
+    // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
+    // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
+    if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
+      const relC = pThree.clone().sub(trackFrame.pos);
+      const hDeck = relC.dot(trackFrame.U);
+      const latC = Math.abs(relC.dot(trackFrame.R));
+      if (hDeck > -0.1 && hDeck < 0.85 && latC < trackHalfWidth + 0.25 && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
-        const arbTorque = THREE.MathUtils.clamp(rollSin * 110.0 - rollRate * 14.0, -120, 120);
+        const arbTorque = THREE.MathUtils.clamp(rollSin * 135.0 - rollRate * 16.0, -160, 160);
         body.addTorque(
           { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
           true
