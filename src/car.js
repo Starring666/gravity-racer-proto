@@ -1687,8 +1687,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     if (speed > 0.05) {
-      // 腾空时车体迎风面积增大（2.2× 气动阻力），防止飞起后失控加速；着地时保持低风阻
-      const airGroundMult = groundedCount === 0 ? 2.2 : 1.0;
+      // 腾空渐进式高速风阻：速度越快、滞空空气阻力呈高次幂暴增（着地时严格为 1.0 不受影响），
+      // 低速短跳依然轻盈，180+ km/h 高速起跳不再恐怖滞空飞超远！
+      const airGroundMult = groundedCount === 0
+        ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
+        : 1.0;
       const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0) * airGroundMult;
       // 强力尾流减阻（最高降低 90% 空气阻力）+ 强劲低压弹弓吸力前推（明显追近反超！）
       const dragMult = 1.0 - 0.90 * draftFactor;
