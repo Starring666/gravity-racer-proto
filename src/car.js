@@ -867,16 +867,14 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec) {
     );
   }
 
-  // 2) Auto-derive 4 underbody nose/tail skid-plate points (sits 9cm above minY -> clear on flat, catches smooth on 360° loops!)
+  // 2) Auto-derive 2 centerline underbody nose/tail skid-plate points (z = centerZ -> pure pitch lift,
+  //    ZERO lateral roll lever arm so washboard troughs can NEVER spin-launch the car in a spiral!)
   const skidY = minY + 0.09;
   const frontSkidX = maxX - Math.min(0.22, length * 0.07);
   const rearSkidX = minX + Math.min(0.18, length * 0.06);
-  const skidHalfZ = Math.max(0.25, halfW * 0.62);
   const skidPts = [
-    { x: frontSkidX, y: skidY, z: centerZ - skidHalfZ },
-    { x: frontSkidX, y: skidY, z: centerZ + skidHalfZ },
-    { x: rearSkidX,  y: skidY, z: centerZ - skidHalfZ },
-    { x: rearSkidX,  y: skidY, z: centerZ + skidHalfZ },
+    { x: frontSkidX, y: skidY, z: centerZ },
+    { x: rearSkidX,  y: skidY, z: centerZ },
   ];
 
   // 3) Auto-derive full-hull collider with crisp 5cm door bevel (flat vertical doors prevent two cars wedging
@@ -1672,7 +1670,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (draftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 32, (mass * 12.0 + 0.018 * speed * speed) * draftFactor);
+        const draftBoostF = Math.min(mass * 16, (mass * 6.0 + 0.009 * speed * speed) * draftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
