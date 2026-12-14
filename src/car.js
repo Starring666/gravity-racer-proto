@@ -1454,7 +1454,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (hDeck > -0.1 && hDeck < 0.85 && latC < trackHalfWidth + 0.25 && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
-        const arbTorque = THREE.MathUtils.clamp(rollSin * 135.0 - rollRate * 16.0, -160, 160);
+        const arbTorque = THREE.MathUtils.clamp(rollSin * 75.0 - rollRate * 8.5, -70, 70);
         body.addTorque(
           { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
           true
@@ -1563,11 +1563,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          // 2) 纯位置防穿模修正（车身在轨道内时允许最高 15cm 归位，迅速把横插的尾端推回护栏内壁）
+          // 2) 纯位置防穿模修正：严格沿车身质心所在截面的平行路面方向 trackFrame.R 推回（绝不沿车尾倾斜法线把底盘硬按进路面 Trimesh 炸飞！）
           if (maxPen > 0.002 && maxPenNormal) {
             const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
-            const push = Math.min(0.15, rawPush);
-            pThree.addScaledVector(maxPenNormal, push);
+            const push = Math.min(0.06, rawPush);
+            const pushDir = Math.sign(maxPenNormal.dot(trackFrame.R)) || 1;
+            pThree.addScaledVector(trackFrame.R, pushDir * push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
         }
