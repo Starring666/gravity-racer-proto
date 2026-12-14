@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=50';
-import { buildRapierCar } from './car.js?v=50';
-import { GhostSystem } from './ghost.js?v=50';
-import { drawAttitudeHUD } from './hud.js?v=50';
-import { LATEST_BUILD } from './changelog.js?v=50';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=51';
+import { buildRapierCar } from './car.js?v=51';
+import { GhostSystem } from './ghost.js?v=51';
+import { drawAttitudeHUD } from './hud.js?v=51';
+import { LATEST_BUILD } from './changelog.js?v=51';
 
 // --- App State ---
 const state = {
@@ -527,10 +527,10 @@ function animate(now) {
       steps++;
     }
 
-    // 亚帧平滑插值（完全消除 60Hz/120Hz 屏幕与固定物理步长不同步导致的微小抽搐！）
+    // 亚帧平滑插值 + 视觉车身防抖解耦（本车与所有对手车统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
-    currentCar.syncPose(interpAlpha);
-    if (secondCar) secondCar.syncPose(interpAlpha);
+    currentCar.syncPose(interpAlpha, dt);
+    if (secondCar) secondCar.syncPose(interpAlpha, dt);
 
     // 相机与 HUD 统一使用插值后的平滑视觉坐标
     const renderPos = currentCar.rootGroup.position;

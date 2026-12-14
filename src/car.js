@@ -1024,13 +1024,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   ];
   let wheelSpin = 0;
 
-  // Sub-frame interpolation state (eliminates fixed-timestep micro-jitter completely!)
+  // Sub-frame interpolation + AAA visual anti-jitter decoupling state (works for player car AND all opponent cars!)
   const prevPos = startPos.clone();
   const prevQuat = startQuat.clone();
   const currPos = startPos.clone();
   const currQuat = startQuat.clone();
   const interpPos = startPos.clone();
   const interpQuat = startQuat.clone();
+  const visualPos = startPos.clone();
+  const visualQuat = startQuat.clone();
+  const visErr = new THREE.Vector3();
 
   function capturePrevPose() {
     const t = body.translation();
@@ -1063,20 +1066,39 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const rightProj = new THREE.Vector3();
   const totalForce = new THREE.Vector3();
 
-  function syncPose(alpha = 1.0) {
+  function syncPose(alpha = 1.0, dt = 1 / 60) {
     interpPos.lerpVectors(prevPos, currPos, alpha);
     interpQuat.slerpQuaternions(prevQuat, currQuat, alpha);
 
-    rootGroup.position.copy(interpPos);
-    rootGroup.quaternion.copy(interpQuat);
+    // 视觉车身防抖解耦（3A 多人赛车标准方案）：
+    // - 沿车头前进方向 100% 零滞后直锁（绝不拖尾、绝不前后错位）
+    // - 仅对横向/垂向高频微抽与姿态微振做极速滤波（~40ms），彻底消除本车与所有对手车的视觉抽搐！
+    const smLat = 1 - Math.exp(-22.0 * dt);
+    const smRot = 1 - Math.exp(-18.0 * dt);
 
-    upW.set(0, 1, 0).applyQuaternion(interpQuat);
+    fwdW.set(1, 0, 0).applyQuaternion(interpQuat);
+    visErr.subVectors(interpPos, visualPos);
+    if (visErr.lengthSq() > 4.0) {
+      visualPos.copy(interpPos);
+      visualQuat.copy(interpQuat);
+    } else {
+      const fwdErr = visErr.dot(fwdW);
+      visualPos.addScaledVector(fwdW, fwdErr);
+      visErr.addScaledVector(fwdW, -fwdErr);
+      visualPos.addScaledVector(visErr, smLat);
+      visualQuat.slerp(interpQuat, smRot);
+    }
+
+    rootGroup.position.copy(visualPos);
+    rootGroup.quaternion.copy(visualQuat);
+
+    upW.set(0, 1, 0).applyQuaternion(visualQuat);
 
     for (let i = 0; i < 4; i++) {
       wheelState[i].smoothDist += (wheelState[i].dist - wheelState[i].smoothDist) * 0.45;
-      anchorW.copy(wheelAnchors[i]).applyQuaternion(interpQuat).add(interpPos);
+      anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
       wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist);
-      wheelMeshes[i].quaternion.copy(interpQuat);
+      wheelMeshes[i].quaternion.copy(visualQuat);
       wheelMeshes[i].rotateZ(-wheelSpin);
     }
   }
