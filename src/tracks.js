@@ -23,18 +23,43 @@ export const TRACK_META = {
     name: '2km终极过山车',
     desc: '8 大不重复风火轮立体过山车（2000m 无断桥，全段 C¹ 缓坡防起飞 + 平滑压弯，2.5 倍宽零重叠）：4 座 360° 回环 + 270° 全景弯 + 非对称 S 弯 + 8 字立体交叉环 + 双 540° 螺旋塔！',
   },
+  f1circuit: {
+    name: 'F1五圈正赛环道',
+    desc: '600m 首尾相连 F1 立体大奖赛环道（5 圈正赛制！）：起点加速带 → 360° 大回环 → 宽窄渐变发夹弯与 S 弯 → 11m 上坡断崖飞跃 → 爬坡加速回环，跑满 5 圈自动减速停稳！',
+  },
 };
 
 export function buildTrackSpline(id) {
-  const finishS = id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
-  const parkLen = 34; // 终点线后 34m 平直缓冲停车区（带终点方格线与末端阻尼缓冲挡墙）
+  const isLoop = id === 'f1circuit';
+  const totalLaps = isLoop ? 5 : 1;
+  const finishS = isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
-  const n = Math.floor(length / ds) + 1;
+  const n = Math.floor(length / ds);
   const pts = [];
 
-  let x = 0, y = id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = isLoop ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
+
+  const smoothC = (e0, e1, v) => {
+    const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    return 0.5 * (1 - Math.cos(Math.PI * t));
+  };
+
+  // F1 环道动态宽度变化函数（0.82× 狭窄技术 S 弯 ~ 1.42× 宽阔超车发夹区）
+  const getF1WidthMult = (s) => {
+    let w = 1.18;
+    // 360° 大回环段保持标准 1.00×
+    w -= 0.18 * (smoothC(66, 82, s) - smoothC(142, 154, s));
+    // Turn 1 180° 大发夹超车区拓宽至 1.42×
+    w += 0.24 * (smoothC(150, 174, s) - smoothC(216, 232, s));
+    // 技术 S 弯收窄至 0.82× 考验贴身走线
+    w -= 0.36 * (smoothC(228, 246, s) - smoothC(296, 314, s));
+    // 断崖飞跃与落地区拓宽至 1.35×
+    w += 0.17 * (smoothC(314, 330, s) - smoothC(384, 404, s));
+    return w;
+  };
 
   for (let i = 0; i <= n; i++) {
     const s = i * ds;
@@ -44,8 +69,45 @@ export function buildTrackSpline(id) {
     let loopLatStep = 0;
     let bank = 0;
     let isGap = false;
+    let widthMult = 1.0;
 
-    if (s >= finishS) {
+    if (isLoop) {
+      widthMult = getF1WidthMult(s);
+      if (s >= 82 && s <= 142) {
+        const u = (s - 82) / 60;
+        pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
+        loopLatStep = (5.6 / 60) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+        bank = 0;
+      } else {
+        if (s < 142) slope = 0.0;
+        else if (s < 224) slope = -0.05 * Math.sin((Math.PI * (s - 142)) / 82);
+        else if (s < 312) slope = -0.03;
+        else if (s < 332) slope = -0.03 + 0.27 * smoothC(312, 332, s); // +14° 上坡起跳台
+        else if (s <= 343) { isGap = true; slope = -0.14; }             // 11m 断崖飞跃
+        else if (s < 382) slope = -0.14 * (1 - smoothC(343, 376, s));
+        else if (s < 456) slope = 0.0;
+        else if (s < 556) slope = 0.06 * Math.sin((Math.PI * (s - 456)) / 100);
+        else slope = 0.0;
+
+        // 5 组弯道总偏航角严格 = 2π（360° 闭环！）
+        const f1Turns = [
+          { a: 152, b: 224, ang:  1.00 * Math.PI }, // 180° 右大发夹弯
+          { a: 230, b: 266, ang: -0.35 * Math.PI }, // -63° 左技术 S 弯
+          { a: 270, b: 306, ang:  0.35 * Math.PI }, // +63° 右技术 S 弯
+          { a: 398, b: 456, ang:  0.55 * Math.PI }, // +99° 右急发夹弯
+          { a: 468, b: 526, ang:  0.45 * Math.PI }, // +81° 右最终高速弯入直道
+        ];
+        for (const t of f1Turns) {
+          if (s >= t.a && s <= t.b) {
+            const len = t.b - t.a;
+            const u = (s - t.a) / len;
+            curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+            break;
+          }
+        }
+        bank = isGap ? 0 : 0.68 * Math.tanh(-curvature * 8.2);
+      }
+    } else if (s >= finishS) {
       // 终点线后平直缓冲停车区：水平直道、零倾角，稳稳接住所有完赛车辆
       slope = 0;
       curvature = 0;
@@ -281,6 +343,7 @@ export function buildTrackSpline(id) {
       curvature,
       bank,
       isGap,
+      widthMult,
       T,
       R,
       U,
@@ -292,15 +355,63 @@ export function buildTrackSpline(id) {
     yaw += curvature * ds;
   }
 
+  // Exact C² 3D Closed-Loop Closure for f1circuit (0.000m seam error at s=600 -> s=0!)
+  if (isLoop) {
+    const dxErr = pts[n].pos.x - pts[0].pos.x;
+    const dyErr = pts[n].pos.y - pts[0].pos.y;
+    const dzErr = pts[n].pos.z - pts[0].pos.z;
+    const wArr = new Float64Array(n + 1);
+    let acc = 0;
+    for (let i = 1; i <= n; i++) {
+      const s = i * ds;
+      if ((s >= 148 && s <= 308) || (s >= 350 && s <= 592)) {
+        const u = (s - 148) / (592 - 148);
+        const sw = Math.sin(Math.PI * u);
+        acc += sw * sw;
+      }
+      wArr[i] = acc;
+    }
+    const totW = Math.max(1e-6, wArr[n]);
+    for (let i = 0; i <= n; i++) {
+      const f = wArr[i] / totW;
+      pts[i].pos.x -= dxErr * f;
+      pts[i].pos.y -= dyErr * f;
+      pts[i].pos.z -= dzErr * f;
+    }
+    // Recompute exact orthonormal (T, R, U) outside the 360° vertical loop so seam is 100% C¹ continuous!
+    for (let i = 0; i <= n; i++) {
+      const s = i * ds;
+      if (s >= 82 && s <= 142) continue;
+      const iPrev = (i - 1 + n) % n;
+      const iNext = (i + 1) % n;
+      const Tnew = pts[iNext].pos.clone().sub(pts[iPrev].pos).normalize();
+      const upRef = new THREE.Vector3(0, 1, 0);
+      const r0 = new THREE.Vector3().crossVectors(Tnew, upRef).normalize();
+      const u0 = new THREE.Vector3().crossVectors(r0, Tnew).normalize();
+      const cb = Math.cos(pts[i].bank);
+      const sb = Math.sin(pts[i].bank);
+      pts[i].T = Tnew;
+      pts[i].R = r0.clone().multiplyScalar(cb).addScaledVector(u0, sb).normalize();
+      pts[i].U = r0.clone().multiplyScalar(-sb).addScaledVector(u0, cb).normalize();
+      pts[i].slope = Tnew.y;
+    }
+    pts[n].pos.copy(pts[0].pos);
+    pts[n].T.copy(pts[0].T);
+    pts[n].R.copy(pts[0].R);
+    pts[n].U.copy(pts[0].U);
+  }
+
   let minY = Infinity;
   for (const p of pts) if (p.pos.y < minY) minY = p.pos.y;
 
   function sample(s) {
-    const clamped = Math.max(0, Math.min(length - 0.001, s));
-    const idx = Math.floor(clamped / ds);
+    const clamped = isLoop
+      ? (((s % length) + length) % length)
+      : Math.max(0, Math.min(length - 0.001, s));
+    const idx = Math.floor(clamped / ds) % n;
     const u = (clamped - idx * ds) / ds;
     const a = pts[idx];
-    const b = pts[Math.min(n, idx + 1)];
+    const b = pts[idx + 1];
     return {
       s: clamped,
       pos: a.pos.clone().lerp(b.pos, u),
@@ -309,22 +420,32 @@ export function buildTrackSpline(id) {
       curvature: a.curvature + (b.curvature - a.curvature) * u,
       bank: a.bank + (b.bank - a.bank) * u,
       isGap: a.isGap || b.isGap,
+      widthMult: a.widthMult + (b.widthMult - a.widthMult) * u,
       T: a.T.clone().lerp(b.T, u).normalize(),
       R: a.R.clone().lerp(b.R, u).normalize(),
       U: a.U.clone().lerp(b.U, u).normalize(),
     };
   }
 
-  // Project any 3D world point onto EXACT continuous spline s (eliminates 1m discrete stair-stepping jitter!)
+  // Project any 3D world point onto EXACT continuous spline s (with seamless modulo wrap on closed loops!)
   const _ab = new THREE.Vector3();
   const _ap = new THREE.Vector3();
   const _proj = new THREE.Vector3();
   function findNearestS(worldPos, hintS) {
-    const startIdx = Math.max(0, Math.floor((hintS - 12) / ds));
-    const endIdx = Math.min(n, Math.ceil((hintS + 20) / ds));
-    let bestIdx = Math.max(startIdx, Math.min(endIdx, Math.round(hintS / ds)));
+    const hS = isLoop ? (((hintS % length) + length) % length) : hintS;
+    const startOff = -Math.ceil(14 / ds);
+    const endOff = Math.ceil(22 / ds);
+    const centerIdx = Math.round(hS / ds);
+    let bestIdx = isLoop ? ((centerIdx % n) + n) % n : Math.max(0, Math.min(n, centerIdx));
     let bestD2 = Infinity;
-    for (let i = startIdx; i <= endIdx; i++) {
+
+    for (let off = startOff; off <= endOff; off++) {
+      let i = centerIdx + off;
+      if (isLoop) {
+        i = ((i % n) + n) % n;
+      } else {
+        if (i < 0 || i > n) continue;
+      }
       const d2 = pts[i].pos.distanceToSquared(worldPos);
       if (d2 < bestD2) {
         bestD2 = d2;
@@ -332,7 +453,6 @@ export function buildTrackSpline(id) {
       }
     }
 
-    // Refine to exact continuous sub-segment projection on [bestIdx-1, bestIdx] and [bestIdx, bestIdx+1]
     let bestS = pts[bestIdx].s;
     let minSegD2 = bestD2;
     const checkSeg = (i0, i1) => {
@@ -348,14 +468,28 @@ export function buildTrackSpline(id) {
       if (d2 < minSegD2) {
         minSegD2 = d2;
         bestS = pts[i0].s + t * ds;
+        if (isLoop) bestS = ((bestS % length) + length) % length;
       }
     };
-    if (bestIdx > 0) checkSeg(bestIdx - 1, bestIdx);
-    if (bestIdx < n) checkSeg(bestIdx, bestIdx + 1);
+    if (isLoop) {
+      checkSeg((bestIdx - 1 + n) % n, bestIdx);
+      checkSeg(bestIdx, (bestIdx + 1) % n);
+    } else {
+      if (bestIdx > 0) checkSeg(bestIdx - 1, bestIdx);
+      if (bestIdx < n) checkSeg(bestIdx, bestIdx + 1);
+    }
     return bestS;
   }
 
-  return { id, length, startS: 5, finishS, pts, ds, sample, findNearestS, minY };
+  const boostZones = isLoop
+    ? [
+        { a: 2,   b: 54,  targetSpeed: 58.0, accel: 58.0 }, // 起点发车 & 冲环强力加速带 (~208 km/h)
+        { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
+        { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
+      ]
+    : [];
+
+  return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pts, ds, sample, findNearestS, minY };
 }
 
 /**
@@ -405,44 +539,50 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     physIndices.push(i0, i1, i2, i0, i2, i3);
   }
 
-  // 自适应细分：在 360° 垂直回环区段用 0.5m 高密细分保证圆环无折角，2km 长图常规段用 1.0m 兼顾高帧率！
+  // 自适应细分：在 360° 垂直回环区段用 0.5m 高密细分保证圆环无折角，常规段用 1.0m 兼顾高帧率；支持动态宽度 widthMult 与闭环无缝衔接！
   let s = 0;
-  while (s < spline.length - 0.5) {
+  while (s < spline.length - (spline.isLoop ? 0.01 : 0.5)) {
     const a = spline.sample(s);
-    const segStep = (trackId === 'coaster' || a.U.y < 0.72) ? 0.5 : 1.0;
-    const nextS = Math.min(spline.length - 0.001, s + segStep);
+    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || a.U.y < 0.72) ? 0.5 : 1.0;
+    const rawNext = s + segStep;
+    const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
+    const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
     const b = spline.sample(nextS);
-    const prevS = Math.max(0, s - segStep);
-    s = nextS;
+    const prevS = spline.isLoop ? ((s - segStep + spline.length) % spline.length) : Math.max(0, s - segStep);
+    s = isLastLoopSeg ? spline.length : nextS;
     if (a.isGap || b.isGap) continue;
+
+    const hwA = hw * (a.widthMult || 1.0);
+    const hwB = hw * (b.widthMult || 1.0);
+    const outHWA = hwA + railThick;
+    const outHWB = hwB + railThick;
 
     const pt = (fr, rOff, uOff) =>
       fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
 
-    // 8 cross-section points of the thick U-channel at a and b
-    const aInL = pt(a, -hw, 0),          bInL = pt(b, -hw, 0);
-    const aInR = pt(a,  hw, 0),          bInR = pt(b,  hw, 0);
-    const aInLT = pt(a, -hw, railH),     bInLT = pt(b, -hw, railH);
-    const aInRT = pt(a,  hw, railH),     bInRT = pt(b,  hw, railH);
-    const aOutLT = pt(a, -outHW, railH), bOutLT = pt(b, -outHW, railH);
-    const aOutRT = pt(a,  outHW, railH), bOutRT = pt(b,  outHW, railH);
-    const aBotL = pt(a, -outHW, -deckThick), bBotL = pt(b, -outHW, -deckThick);
-    const aBotR = pt(a,  outHW, -deckThick), bBotR = pt(b,  outHW, -deckThick);
+    // 8 cross-section points of the thick U-channel at a and b (with dynamic width!)
+    const aInL = pt(a, -hwA, 0),          bInL = pt(b, -hwB, 0);
+    const aInR = pt(a,  hwA, 0),          bInR = pt(b,  hwB, 0);
+    const aInLT = pt(a, -hwA, railH),     bInLT = pt(b, -hwB, railH);
+    const aInRT = pt(a,  hwA, railH),     bInRT = pt(b,  hwB, railH);
+    const aOutLT = pt(a, -outHWA, railH), bOutLT = pt(b, -outHWB, railH);
+    const aOutRT = pt(a,  outHWA, railH), bOutRT = pt(b,  outHWB, railH);
+    const aBotL = pt(a, -outHWA, -deckThick), bBotL = pt(b, -outHWB, -deckThick);
+    const aBotR = pt(a,  outHWA, -deckThick), bBotR = pt(b,  outHWB, -deckThick);
 
     // Visual Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls, NO blurry half-pipe shading!)
     const fB = Math.min(0.025, railH * 0.16); // 极细 2.5cm 内角小圆角过渡
-    const aInLF = pt(a, -hw + fB, 0), bInLF = pt(b, -hw + fB, 0);
-    const aInRF = pt(a,  hw - fB, 0), bInRF = pt(b,  hw - fB, 0);
-    const aInLW = pt(a, -hw, fB),     bInLW = pt(b, -hw, fB);
-    const aInRW = pt(a,  hw, fB),     bInRW = pt(b,  hw, fB);
+    const aInLF = pt(a, -hwA + fB, 0), bInLF = pt(b, -hwB + fB, 0);
+    const aInRF = pt(a,  hwA - fB, 0), bInRF = pt(b,  hwB - fB, 0);
+    const aInLW = pt(a, -hwA, fB),     bInLW = pt(b, -hwB, fB);
+    const aInRW = pt(a,  hwA, fB),     bInRW = pt(b,  hwB, fB);
 
     pushQuad(aInLF, aInRF, bInRF, bInLF); // Crisp flat road deck
     pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
 
     // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
-    // Solid thickness prevents cars that fall short on jumps from clipping through a paper-thin sheet and getting skewered!
-    const aDeckL = pt(a, -outHW, 0), bDeckL = pt(b, -outHW, 0);
-    const aDeckR = pt(a,  outHW, 0), bDeckR = pt(b,  outHW, 0);
+    const aDeckL = pt(a, -outHWA, 0), bDeckL = pt(b, -outHWB, 0);
+    const aDeckR = pt(a,  outHWA, 0), bDeckR = pt(b,  outHWB, 0);
     pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface
     pushPhysQuad(aBotR, aBotL, bBotL, bBotR);     // Bottom surface
     pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
@@ -450,10 +590,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
     const cB = Math.min(0.028, railH * 0.22);
-    const aInLT0 = pt(a, -hw, railH - cB),            bInLT0 = pt(b, -hw, railH - cB);
-    const aInLT1 = pt(a, -hw - cB, railH),            bInLT1 = pt(b, -hw - cB, railH);
-    const aOutLT1 = pt(a, -outHW + cB, railH),        bOutLT1 = pt(b, -outHW + cB, railH);
-    const aOutLT0 = pt(a, -outHW, railH - cB),        bOutLT0 = pt(b, -outHW, railH - cB);
+    const aInLT0 = pt(a, -hwA, railH - cB),            bInLT0 = pt(b, -hwB, railH - cB);
+    const aInLT1 = pt(a, -hwA - cB, railH),            bInLT1 = pt(b, -hwB - cB, railH);
+    const aOutLT1 = pt(a, -outHWA + cB, railH),        bOutLT1 = pt(b, -outHWB + cB, railH);
+    const aOutLT0 = pt(a, -outHWA, railH - cB),        bOutLT0 = pt(b, -outHWB, railH - cB);
     pushQuad(aInLW, aInLF, bInLF, bInLW);   // 2.5cm inner corner fillet
     pushQuad(aInLT0, aInLW, bInLW, bInLT0); // Crisp vertical inner wall
     pushQuad(aInLT1, aInLT0, bInLT0, bInLT1);
@@ -462,10 +602,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
     // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
-    const aInRT0 = pt(a, hw, railH - cB),             bInRT0 = pt(b, hw, railH - cB);
-    const aInRT1 = pt(a, hw + cB, railH),             bInRT1 = pt(b, hw + cB, railH);
-    const aOutRT1 = pt(a, outHW - cB, railH),         bOutRT1 = pt(b, outHW - cB, railH);
-    const aOutRT0 = pt(a, outHW, railH - cB),         bOutRT0 = pt(b, outHW, railH - cB);
+    const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
+    const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
+    const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
+    const aOutRT0 = pt(a, outHWA, railH - cB),         bOutRT0 = pt(b, outHWB, railH - cB);
     pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
     pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
     pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
@@ -474,8 +614,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
 
     // Solid end-caps at start, finish, and gap boundaries
-    const prevGap = prevS === 0 || spline.sample(prevS).isGap;
-    const nextGap = nextS >= spline.length - 0.6 || spline.sample(Math.min(spline.length - 0.1, nextS + segStep * 0.6)).isGap;
+    const prevGap = (!spline.isLoop && prevS === 0) || spline.sample(prevS).isGap;
+    const nextGap = (!spline.isLoop && nextS >= spline.length - 0.6) || spline.sample(spline.isLoop ? ((nextS + segStep * 0.6) % spline.length) : Math.min(spline.length - 0.1, nextS + segStep * 0.6)).isGap;
     if (prevGap) {
       pushQuad(aBotL, aBotR, aInR, aInL);
       pushQuad(aBotL, aInL, aInLT, aOutLT);
@@ -576,6 +716,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   function addGateArch(s, isFinish) {
     const fr = spline.sample(s);
+    const locOutHW = hw * (fr.widthMult || 1.0) + railThick;
     const gateH = isFinish ? 4.4 : 3.6;
     const postR = isFinish ? 0.24 : 0.16;
     const gateGroup = new THREE.Group();
@@ -586,12 +727,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     for (const side of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(postR * 2, gateH, postR * 2), archDarkMat);
-      post.position.set(0, gateH * 0.5, side * (outHW + postR));
+      post.position.set(0, gateH * 0.5, side * (locOutHW + postR));
       post.castShadow = true;
       gateGroup.add(post);
     }
     const beam = new THREE.Mesh(
-      new THREE.BoxGeometry(isFinish ? 0.55 : 0.32, isFinish ? 0.72 : 0.32, (outHW + postR * 2) * 2),
+      new THREE.BoxGeometry(isFinish ? 0.55 : 0.32, isFinish ? 0.72 : 0.32, (locOutHW + postR * 2) * 2),
       archRedMat
     );
     beam.position.set(0, gateH, 0);
@@ -605,15 +746,56 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const fr = spline.sample(s);
     if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
-  addGateArch(spline.finishS, true);
+  addGateArch(spline.isLoop ? 0 : spline.finishS, true);
 
-  // --- Finish Line Checkered Strip + Rubberized Arrestor Parking Zone + End Foam Barrier Wall ---
+  // --- Speed Booster Chevron Pads for Closed-Loop F1 Circuit ---
+  if (spline.boostZones && spline.boostZones.length > 0) {
+    const boostC = document.createElement('canvas');
+    boostC.width = 256; boostC.height = 128;
+    const bCtx = boostC.getContext('2d');
+    bCtx.fillStyle = '#141822';
+    bCtx.fillRect(0, 0, 256, 128);
+    bCtx.fillStyle = '#00e5ff';
+    for (let cx = 24; cx < 256; cx += 64) {
+      bCtx.beginPath();
+      bCtx.moveTo(cx, 16); bCtx.lineTo(cx + 28, 64); bCtx.lineTo(cx, 112);
+      bCtx.lineTo(cx + 22, 112); bCtx.lineTo(cx + 50, 64); bCtx.lineTo(cx + 22, 16);
+      bCtx.closePath(); bCtx.fill();
+    }
+    const boostTex = new THREE.CanvasTexture(boostC);
+    boostTex.wrapS = THREE.RepeatWrapping;
+    boostTex.wrapT = THREE.RepeatWrapping;
+    const boostMat = new THREE.MeshStandardMaterial({
+      map: boostTex,
+      emissive: 0x00b8d4,
+      emissiveIntensity: 0.65,
+      roughness: 0.35,
+      metalness: 0.2,
+    });
+    for (const bz of spline.boostZones) {
+      const segs = Math.max(4, Math.round((bz.b - bz.a) / 4));
+      const dSeg = (bz.b - bz.a) / segs;
+      for (let k = 0; k < segs; k++) {
+        const sMid = bz.a + (k + 0.5) * dSeg;
+        const fr = spline.sample(sMid);
+        const locHW = hw * (fr.widthMult || 1.0);
+        const bBasis = new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R);
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(dSeg * 0.96, 0.022, locHW * 1.45), boostMat);
+        pad.position.copy(fr.pos).addScaledVector(fr.U, 0.015);
+        pad.quaternion.setFromRotationMatrix(bBasis);
+        group.add(pad);
+      }
+    }
+  }
+
+  // --- Finish Line Checkered Strip (+ Rubberized Arrestor Parking Zone & End Wall for Point-to-Point Tracks) ---
   {
-    const finFr = spline.sample(spline.finishS);
+    const finFr = spline.sample(spline.isLoop ? 0 : spline.finishS);
+    const finHW = hw * (finFr.widthMult || 1.0);
     const basis = new THREE.Matrix4().makeBasis(finFr.T, finFr.U, finFr.R);
     const finQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
 
-    // 1) Checkered finish line strip on road deck
+    // 1) Checkered start/finish line strip on road deck
     const chkC = document.createElement('canvas');
     chkC.width = 128; chkC.height = 256;
     const chkCtx = chkC.getContext('2d');
@@ -627,59 +809,61 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const chkTex = new THREE.CanvasTexture(chkC);
     chkTex.wrapS = THREE.RepeatWrapping;
     chkTex.wrapT = THREE.RepeatWrapping;
-    chkTex.repeat.set(1, Math.max(2, Math.round((hw * 2) / 1.2)));
+    chkTex.repeat.set(1, Math.max(2, Math.round((finHW * 2) / 1.2)));
     const chkMat = new THREE.MeshStandardMaterial({ map: chkTex, roughness: 0.72, metalness: 0.05 });
-    const chkMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.025, hw * 1.96), chkMat);
-    chkMesh.position.copy(finFr.pos).addScaledVector(finFr.U, 0.015);
+    const chkMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.026, finHW * 1.96), chkMat);
+    chkMesh.position.copy(finFr.pos).addScaledVector(finFr.U, 0.016);
     chkMesh.quaternion.copy(finQuat);
     chkMesh.receiveShadow = true;
     group.add(chkMesh);
 
-    // 2) Dark rubberized arrestor parking bay floor (finishS + 1.0m -> finishS + 32.5m)
-    const bayLen = 31.5;
-    const bayMid = spline.sample(spline.finishS + 1.0 + bayLen * 0.5);
-    const bayMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.92, metalness: 0.05 });
-    const bayMesh = new THREE.Mesh(new THREE.BoxGeometry(bayLen, 0.02, hw * 1.94), bayMat);
-    bayMesh.position.copy(bayMid.pos).addScaledVector(bayMid.U, 0.012);
-    bayMesh.quaternion.copy(finQuat);
-    bayMesh.receiveShadow = true;
-    group.add(bayMesh);
+    if (!spline.isLoop) {
+      // 2) Dark rubberized arrestor parking bay floor (finishS + 1.0m -> finishS + 32.5m)
+      const bayLen = 31.5;
+      const bayMid = spline.sample(spline.finishS + 1.0 + bayLen * 0.5);
+      const bayMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.92, metalness: 0.05 });
+      const bayMesh = new THREE.Mesh(new THREE.BoxGeometry(bayLen, 0.02, finHW * 1.94), bayMat);
+      bayMesh.position.copy(bayMid.pos).addScaledVector(bayMid.U, 0.012);
+      bayMesh.quaternion.copy(finQuat);
+      bayMesh.receiveShadow = true;
+      group.add(bayMesh);
 
-    // 3) Padded hazard arrestor end-wall (visual + Rapier3D solid zero-bounce collider!)
-    const endFr = spline.sample(spline.length - 1.2);
-    const wallH = Math.max(1.5, railH + 0.95);
-    const wallThick = 1.4;
-    const hazC = document.createElement('canvas');
-    hazC.width = 256; hazC.height = 128;
-    const hazCtx = hazC.getContext('2d');
-    hazCtx.fillStyle = '#f5b82e';
-    hazCtx.fillRect(0, 0, 256, 128);
-    hazCtx.fillStyle = '#1b1d24';
-    for (let x = -128; x < 384; x += 48) {
-      hazCtx.beginPath();
-      hazCtx.moveTo(x, 128); hazCtx.lineTo(x + 24, 128);
-      hazCtx.lineTo(x + 72, 0); hazCtx.lineTo(x + 48, 0);
-      hazCtx.closePath(); hazCtx.fill();
+      // 3) Padded hazard arrestor end-wall (visual + Rapier3D solid zero-bounce collider!)
+      const endFr = spline.sample(spline.length - 1.2);
+      const wallH = Math.max(1.5, railH + 0.95);
+      const wallThick = 1.4;
+      const hazC = document.createElement('canvas');
+      hazC.width = 256; hazC.height = 128;
+      const hazCtx = hazC.getContext('2d');
+      hazCtx.fillStyle = '#f5b82e';
+      hazCtx.fillRect(0, 0, 256, 128);
+      hazCtx.fillStyle = '#1b1d24';
+      for (let x = -128; x < 384; x += 48) {
+        hazCtx.beginPath();
+        hazCtx.moveTo(x, 128); hazCtx.lineTo(x + 24, 128);
+        hazCtx.lineTo(x + 72, 0); hazCtx.lineTo(x + 48, 0);
+        hazCtx.closePath(); hazCtx.fill();
+      }
+      const hazTex = new THREE.CanvasTexture(hazC);
+      hazTex.wrapS = THREE.RepeatWrapping;
+      const endWallMat = new THREE.MeshStandardMaterial({ map: hazTex, roughness: 0.78, metalness: 0.08 });
+      const endWallMesh = new THREE.Mesh(new THREE.BoxGeometry(wallThick, wallH, outHW * 2), endWallMat);
+      const endWallPos = endFr.pos.clone().addScaledVector(endFr.U, wallH * 0.5 - 0.05);
+      endWallMesh.position.copy(endWallPos);
+      endWallMesh.quaternion.copy(finQuat);
+      endWallMesh.castShadow = true;
+      endWallMesh.receiveShadow = true;
+      group.add(endWallMesh);
+
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(wallThick * 0.5, wallH * 0.5, outHW)
+          .setTranslation(endWallPos.x, endWallPos.y, endWallPos.z)
+          .setRotation({ x: finQuat.x, y: finQuat.y, z: finQuat.z, w: finQuat.w })
+          .setFriction(0.85)
+          .setRestitution(0.0),
+        fixedBody
+      );
     }
-    const hazTex = new THREE.CanvasTexture(hazC);
-    hazTex.wrapS = THREE.RepeatWrapping;
-    const endWallMat = new THREE.MeshStandardMaterial({ map: hazTex, roughness: 0.78, metalness: 0.08 });
-    const endWallMesh = new THREE.Mesh(new THREE.BoxGeometry(wallThick, wallH, outHW * 2), endWallMat);
-    const endWallPos = endFr.pos.clone().addScaledVector(endFr.U, wallH * 0.5 - 0.05);
-    endWallMesh.position.copy(endWallPos);
-    endWallMesh.quaternion.copy(finQuat);
-    endWallMesh.castShadow = true;
-    endWallMesh.receiveShadow = true;
-    group.add(endWallMesh);
-
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(wallThick * 0.5, wallH * 0.5, outHW)
-        .setTranslation(endWallPos.x, endWallPos.y, endWallPos.z)
-        .setRotation({ x: finQuat.x, y: finQuat.y, z: finQuat.z, w: finQuat.w })
-        .setFriction(0.85)
-        .setRestitution(0.0),
-      fixedBody
-    );
   }
 
   scene.add(group);

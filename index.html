@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=100" />
+  <link rel="stylesheet" href="./style.css?v=101" />
   <script type="importmap">
     {
       "imports": {
@@ -60,11 +60,13 @@
   <!-- Top Race Status Banner (replaces blocking finish modal!) -->
   <div id="race-banner" class="race-banner hidden"></div>
 
-  <!-- F1 Broadcast Live Leaderboard (Left) -->
+  <!-- Authentic F1 Broadcast Live Timing Tower (Left) -->
   <div id="f1-board" class="f1-board">
+    <div class="f1-topbar"></div>
     <div class="f1-header">
+      <span class="f1-logo">F1</span>
+      <span id="f1-title">RACE</span>
       <span class="f1-live-dot" id="f1-live-dot"></span>
-      <span id="f1-title">LIVE TIMING</span>
     </div>
     <div id="f1-rows" class="f1-rows"></div>
   </div>
@@ -102,6 +104,7 @@
         <button data-track="spiral">螺旋断桥</button>
         <button data-track="serpent">折叠搓衣板</button>
         <button data-track="mega2k" style="grid-column: span 2;">2km 终极过山车巨塔</button>
+        <button data-track="f1circuit" style="grid-column: span 2;">F1 五圈正赛环道 (600m×5)</button>
       </div>
       <p class="hint" id="track-desc">经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！</p>
 
@@ -245,6 +248,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=100"></script>
+  <script type="module" src="./src/main.js?v=101"></script>
 </body>
 </html>

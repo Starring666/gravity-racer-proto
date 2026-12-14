@@ -341,109 +341,143 @@ body.panel-collapsed .hud-top {
   display: none;
 }
 
-/* F1 Broadcast Live Leaderboard (Left) */
+/* Authentic F1 World Feed Live Timing Tower (Sharp Broadcast Geometry + Smooth Sliding Overtakes!) */
 .f1-board {
   position: fixed;
-  top: 78px;
+  top: 76px;
   left: 16px;
   z-index: 12;
-  width: 204px;
-  background: rgba(16, 18, 24, 0.80);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
+  width: 214px;
+  background: rgba(19, 20, 28, 0.93);
+  border-radius: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 2px solid #e10600;
   overflow: hidden;
-  color: #f4f6fa;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.f1-topbar {
+  height: 3px;
+  background: #e10600;
 }
 
 .f1-header {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.06);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 10px;
+  background: #15151e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
-  color: rgba(255, 255, 255, 0.78);
+  color: #f3f4f8;
+}
+
+.f1-logo {
+  font-style: italic;
+  font-weight: 900;
+  font-size: 12px;
+  color: #e10600;
+  letter-spacing: -0.02em;
 }
 
 .f1-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #e8442a;
-  box-shadow: 0 0 8px rgba(232, 68, 42, 0.85);
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
+  background: #e10600;
+  box-shadow: 0 0 8px rgba(225, 6, 0, 0.9);
 }
 
 .f1-live-dot.done {
-  background: #38c172;
-  box-shadow: 0 0 8px rgba(56, 193, 114, 0.85);
+  background: #00d27a;
+  box-shadow: 0 0 8px rgba(0, 210, 122, 0.9);
 }
 
 .f1-rows {
-  display: flex;
-  flex-direction: column;
+  position: relative;
+  width: 100%;
+  transition: height 0.25s ease;
 }
 
 .f1-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 0 10px 0 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(21, 21, 30, 0.92);
   font-size: 12px;
   cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.f1-row:last-child {
-  border-bottom: none;
+  transform: translateY(calc(var(--rank, 0) * 32px));
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+  will-change: transform;
 }
 
 .f1-row:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(42, 44, 58, 0.95);
 }
 
 .f1-row.focused {
-  background: rgba(255, 255, 255, 0.13);
+  background: rgba(54, 57, 74, 0.96);
+}
+
+.f1-row.overtake-flash {
+  background: rgba(0, 210, 122, 0.28);
 }
 
 .f1-row.dnf {
-  opacity: 0.62;
+  opacity: 0.58;
 }
 
 .f1-pos {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14);
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 11.5px;
+  font-weight: 900;
   flex-shrink: 0;
 }
 
-.f1-row:first-child .f1-pos {
-  background: #e8442a;
-  color: #fff;
+.f1-row.is-p1 .f1-pos {
+  background: #ffffff;
+  color: #15151e;
 }
 
 .f1-bar {
-  width: 3.5px;
-  height: 16px;
-  border-radius: 2px;
+  width: 4px;
+  height: 18px;
+  border-radius: 0;
   flex-shrink: 0;
 }
 
-.f1-name {
-  font-weight: 700;
+.f1-code {
+  font-weight: 900;
   font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+}
+
+.f1-name {
+  font-weight: 600;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
   flex: 1;
   white-space: nowrap;
 }
@@ -452,25 +486,30 @@ body.panel-collapsed .hud-top {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(255, 255, 255, 0.9);
   text-align: right;
   white-space: nowrap;
 }
 
 .f1-gap.leader {
-  color: #ffd166;
+  color: #ffffff;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  opacity: 0.78;
 }
 
 .f1-gap.finished {
-  color: #6ee7b7;
+  color: #00e68a;
 }
 
 .f1-gap.out {
-  color: #ff6b6b;
-  background: rgba(255, 107, 107, 0.16);
+  color: #ffffff;
+  background: #e10600;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 /* Status badges (moved neatly below F1 leaderboard) */

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=100';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=100';
-import { GhostSystem } from './ghost.js?v=100';
-import { drawAttitudeHUD } from './hud.js?v=100';
-import { LATEST_BUILD } from './changelog.js?v=100';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=101';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=101';
+import { GhostSystem } from './ghost.js?v=101';
+import { drawAttitudeHUD } from './hud.js?v=101';
+import { LATEST_BUILD } from './changelog.js?v=101';
 
 function makeDefaultCarConfig() {
   return {
@@ -212,15 +212,16 @@ const thirdSpringRef = { fired: false };
 const MATCHA_GREEN = 0x7c9473; // 低饱和度抹茶绿
 const PEARL_WHITE = 0xf0f2f5;  // 极简珍珠白
 const CAR_META = [
-  { idx: 0, name: '红车', colorCss: '#d92b24' },
-  { idx: 1, name: '抹茶绿', colorCss: '#7c9473' },
-  { idx: 2, name: '珍珠白', colorCss: '#eef1f6' },
+  { idx: 0, code: 'RED', name: '红车', colorCss: '#e10600' },
+  { idx: 1, code: 'MTC', name: '抹茶绿', colorCss: '#7c9473' },
+  { idx: 2, code: 'WHT', name: '珍珠白', colorCss: '#f0f2f5' },
 ];
 const carRaceStates = [
-  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
-  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
-  { status: 'ready', finishTime: null, stallTimer: 0, telemetry: null },
+  { status: 'ready', lap: 1, prevS: 5, finishTime: null, stallTimer: 0, telemetry: null, prevRank: 0 },
+  { status: 'ready', lap: 1, prevS: 5, finishTime: null, stallTimer: 0, telemetry: null, prevRank: 1 },
+  { status: 'ready', lap: 1, prevS: 5, finishTime: null, stallTimer: 0, telemetry: null, prevRank: 2 },
 ];
+const f1RowNodes = new Map();
 let raceComplete = false;
 const ghost = new GhostSystem(scene);
 
@@ -360,70 +361,129 @@ function getCarEntityByIdx(idx) {
   return idx === 2 ? thirdCar : idx === 1 ? secondCar : currentCar;
 }
 
+function getCarTotalDist(idx) {
+  const s = getCarSByIdx(idx);
+  if (!currentTrack || !currentTrack.spline.isLoop) return s;
+  const rs = carRaceStates[idx];
+  const lapLen = currentTrack.spline.length;
+  if (rs.status === 'finished') return currentTrack.spline.totalLaps * lapLen;
+  return (rs.lap - 1) * lapLen + s;
+}
+
+function ensureF1RowNode(idx) {
+  if (f1RowNodes.has(idx)) return f1RowNodes.get(idx);
+  const meta = CAR_META[idx];
+  const row = document.createElement('div');
+  row.className = 'f1-row';
+  row.dataset.focusCar = String(idx);
+  row.innerHTML = `
+    <span class="f1-pos">1</span>
+    <span class="f1-bar" style="background:${meta.colorCss}"></span>
+    <span class="f1-code">${meta.code}</span>
+    <span class="f1-name">${meta.name}</span>
+    <span class="f1-gap">P1</span>
+  `;
+  f1RowsEl.appendChild(row);
+  f1RowNodes.set(idx, row);
+  return row;
+}
+
 function updateF1Leaderboard() {
-  if (!f1RowsEl) return;
+  if (!f1RowsEl || !currentTrack) return;
   const active = getActiveCarIndices();
+  const isLoop = !!currentTrack.spline.isLoop;
+  const totalLaps = currentTrack.spline.totalLaps || 1;
+  const totalGoal = isLoop ? totalLaps * currentTrack.spline.length : currentTrack.spline.finishS;
+
   const entries = active.map((idx) => ({
     idx,
     name: CAR_META[idx].name,
-    colorCss: CAR_META[idx].colorCss,
     status: carRaceStates[idx].status,
+    lap: carRaceStates[idx].lap,
     finishTime: carRaceStates[idx].finishTime,
-    s: getCarSByIdx(idx),
+    dist: getCarTotalDist(idx),
     speedKmh: getCarSpeedByIdx(idx),
   }));
 
-  // F1 排序规则：已完赛（按完赛用时升序） > 比赛中（按赛道进度 s 降序） > 退赛 OUT
+  // F1 排序规则：已完赛（按完赛用时升序） > 比赛中（按总里程降序） > 退赛 OUT
   const rankOrder = { finished: 0, racing: 1, ready: 1, dnf: 2 };
   entries.sort((a, b) => {
     const oa = rankOrder[a.status] ?? 1;
     const ob = rankOrder[b.status] ?? 1;
     if (oa !== ob) return oa - ob;
     if (a.status === 'finished' && b.status === 'finished') return a.finishTime - b.finishTime;
-    return b.s - a.s;
+    return b.dist - a.dist;
   });
 
   const leader = entries[0];
   const viewIdx = (state.focusCar === 2 && thirdCar) ? 2 : (state.focusCar === 1 && secondCar) ? 1 : 0;
 
   if (f1TitleEl) {
-    f1TitleEl.textContent = raceComplete ? 'FINAL CLASSIFICATION' : state.mode === 'racing' ? 'LIVE TIMING' : 'STARTING GRID';
+    if (raceComplete) {
+      f1TitleEl.textContent = 'FINAL';
+    } else if (isLoop && state.mode === 'racing') {
+      f1TitleEl.textContent = `LAP ${Math.min(totalLaps, leader.lap)}/${totalLaps}`;
+    } else if (state.mode === 'racing') {
+      f1TitleEl.textContent = 'RACE LIVE';
+    } else {
+      f1TitleEl.textContent = isLoop ? `GRID · ${totalLaps} LAPS` : 'STARTING GRID';
+    }
   }
   if (f1LiveDotEl) {
     f1LiveDotEl.classList.toggle('done', raceComplete);
   }
 
-  f1RowsEl.innerHTML = entries.map((e, rank) => {
-    let gapHtml = '';
+  // Hide inactive car rows; keep active rows persistent so CSS transform slides smoothly on overtakes!
+  f1RowsEl.style.height = `${active.length * 32}px`;
+  for (const [idx, node] of f1RowNodes.entries()) {
+    if (!active.includes(idx)) node.style.display = 'none';
+  }
+
+  entries.forEach((e, rank) => {
+    const row = ensureF1RowNode(e.idx);
+    row.style.display = 'flex';
+    row.style.setProperty('--rank', String(rank));
+    row.classList.toggle('focused', e.idx === viewIdx);
+    row.classList.toggle('dnf', e.status === 'dnf');
+    row.classList.toggle('is-p1', rank === 0);
+
+    // 超越瞬间触发绿色脉冲高亮动画！
+    const rs = carRaceStates[e.idx];
+    if (state.mode === 'racing' && rs.prevRank !== undefined && rank < rs.prevRank) {
+      row.classList.add('overtake-flash');
+      clearTimeout(row._flashTimer);
+      row._flashTimer = setTimeout(() => row.classList.remove('overtake-flash'), 480);
+    }
+    rs.prevRank = rank;
+
+    row.querySelector('.f1-pos').textContent = String(rank + 1);
+    const gapEl = row.querySelector('.f1-gap');
+    gapEl.className = 'f1-gap';
     if (e.status === 'dnf') {
-      gapHtml = `<span class="f1-gap out">OUT</span>`;
+      gapEl.classList.add('out');
+      gapEl.textContent = 'OUT';
     } else if (e.status === 'finished') {
+      gapEl.classList.add('finished');
       if (rank === 0) {
-        gapHtml = `<span class="f1-gap finished">${e.finishTime.toFixed(2)}s 🏁</span>`;
+        gapEl.textContent = `${e.finishTime.toFixed(2)}s 🏁`;
       } else {
         const diff = Math.max(0, e.finishTime - leader.finishTime);
-        gapHtml = `<span class="f1-gap finished">+${diff.toFixed(2)}s 🏁</span>`;
+        gapEl.textContent = `+${diff.toFixed(2)}s 🏁`;
       }
     } else if (state.mode !== 'racing') {
-      gapHtml = `<span class="f1-gap">P${rank + 1}</span>`;
+      gapEl.textContent = `P${rank + 1}`;
     } else if (rank === 0) {
-      gapHtml = `<span class="f1-gap leader">LEADER</span>`;
+      gapEl.classList.add('leader');
+      gapEl.textContent = 'INTERVAL';
     } else {
       const avgSpdMs = Math.max(12, ((leader.speedKmh + e.speedKmh) * 0.5) / 3.6);
-      const distGap = Math.max(0, (leader.status === 'finished' ? currentTrack.spline.finishS : leader.s) - e.s);
+      const distGap = Math.max(0, (leader.status === 'finished' ? totalGoal : leader.dist) - e.dist);
       const estSec = leader.status === 'finished'
         ? Math.max(0.01, state.raceTime - leader.finishTime + distGap / avgSpdMs)
         : distGap / avgSpdMs;
-      gapHtml = `<span class="f1-gap">+${estSec.toFixed(2)}s</span>`;
+      gapEl.textContent = `+${estSec.toFixed(2)}s`;
     }
-    const cls = `f1-row${e.idx === viewIdx ? ' focused' : ''}${e.status === 'dnf' ? ' dnf' : ''}`;
-    return `<div class="${cls}" data-focus-car="${e.idx}">
-      <span class="f1-pos">${rank + 1}</span>
-      <span class="f1-bar" style="background:${e.colorCss}"></span>
-      <span class="f1-name">${e.name}</span>
-      ${gapHtml}
-    </div>`;
-  }).join('');
+  });
 }
 
 if (f1RowsEl) {
@@ -453,11 +513,16 @@ function resetToGarage() {
   state.wasFlipped = false;
   state.stallTimer = 0;
   raceComplete = false;
-  for (const rs of carRaceStates) {
+  const startS0 = currentTrack ? currentTrack.spline.startS : 5;
+  for (let i = 0; i < carRaceStates.length; i++) {
+    const rs = carRaceStates[i];
     rs.status = 'ready';
+    rs.lap = 1;
+    rs.prevS = startS0;
     rs.finishTime = null;
     rs.stallTimer = 0;
     rs.telemetry = null;
+    rs.prevRank = i;
   }
 
   if (raceBanner) raceBanner.classList.add('hidden');
@@ -466,9 +531,13 @@ function resetToGarage() {
   hudSpeed.innerHTML = `0<small>km/h</small>`;
   progressFill.style.width = '0%';
   progressGhost.style.opacity = '0';
-  if (hudProgressCar) hudProgressCar.textContent = CAR_META[state.focusCar]?.name || '红车';
+  if (hudProgressCar) {
+    const cName = CAR_META[state.focusCar]?.name || '红车';
+    hudProgressCar.textContent = currentTrack.spline.isLoop ? `${cName} · LAP 1/${currentTrack.spline.totalLaps}` : cName;
+  }
   if (hudProgressPct) hudProgressPct.textContent = '0%';
-  hudDist.textContent = `0m / ${currentTrack.spline.finishS}m`;
+  const goalDist = currentTrack.spline.isLoop ? currentTrack.spline.totalLaps * currentTrack.spline.length : currentTrack.spline.finishS;
+  hudDist.textContent = `0m / ${goalDist}m`;
   btnLaunch.textContent = '释放赛车 (Space)';
 
   ghost.hide();
@@ -701,7 +770,7 @@ function animate(now) {
 
       state.currentS = currentTrack.spline.findNearestS(car1Vec, state.currentS);
       const trackFr = currentTrack.spline.sample(state.currentS);
-      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline, others1);
+      telemetry = currentCar.applyForces(FIXED_DT, state.raceTime, state.springRef, trackFr, currentTrack.hw, currentTrack.railH, currentTrack.spline, others1, carRaceStates[0].status === 'finished');
       if (telemetry) {
         state.lastSpeedKmh = telemetry.speedKmh;
         carRaceStates[0].telemetry = telemetry;
@@ -712,7 +781,7 @@ function animate(now) {
         if (car3Vec) others2.push(car3Vec);
         secondCarS = currentTrack.spline.findNearestS(car2Vec, secondCarS);
         const trackFr2 = currentTrack.spline.sample(secondCarS);
-        const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline, others2);
+        const tel2 = secondCar.applyForces(FIXED_DT, state.raceTime, secondSpringRef, trackFr2, currentTrack.hw, currentTrack.railH, currentTrack.spline, others2, carRaceStates[1].status === 'finished');
         if (tel2) {
           secondCarSpeedKmh = tel2.speedKmh;
           carRaceStates[1].telemetry = tel2;
@@ -724,7 +793,7 @@ function animate(now) {
         if (car2Vec) others3.push(car2Vec);
         thirdCarS = currentTrack.spline.findNearestS(car3Vec, thirdCarS);
         const trackFr3 = currentTrack.spline.sample(thirdCarS);
-        const tel3 = thirdCar.applyForces(FIXED_DT, state.raceTime, thirdSpringRef, trackFr3, currentTrack.hw, currentTrack.railH, currentTrack.spline, others3);
+        const tel3 = thirdCar.applyForces(FIXED_DT, state.raceTime, thirdSpringRef, trackFr3, currentTrack.hw, currentTrack.railH, currentTrack.spline, others3, carRaceStates[2].status === 'finished');
         if (tel3) {
           thirdCarSpeedKmh = tel3.speedKmh;
           carRaceStates[2].telemetry = tel3;
@@ -757,30 +826,53 @@ function animate(now) {
     if (secondCar) secondCar.syncPose(interpAlpha, dt);
     if (thirdCar) thirdCar.syncPose(interpAlpha, dt);
 
-    // 所有活跃车辆平等判定冲线与出界/卡停（无主车次车之分！）
+    // 所有活跃车辆平等判定圈数、冲线与出界/卡停（支持 F1 五圈闭环正赛制与单程赛道！）
+    const isLoop = !!currentTrack.spline.isLoop;
+    const totalLaps = currentTrack.spline.totalLaps || 1;
+    const lapLen = currentTrack.spline.length;
     const finS = currentTrack.spline.finishS;
     const activeIndices = getActiveCarIndices();
     for (const idx of activeIndices) {
       const rs = carRaceStates[idx];
       const tel = rs.telemetry;
       if (!tel) continue;
-      if (idx === 0) {
-        ghost.recordFrame(state.raceTime, state.currentS, tel.pos, tel.quat);
-      }
-      if (rs.status !== 'racing') continue;
       const carS = getCarSByIdx(idx);
+      if (idx === 0) {
+        ghost.recordFrame(state.raceTime, isLoop ? getCarTotalDist(0) : state.currentS, tel.pos, tel.quat);
+      }
+      if (rs.status !== 'racing') {
+        rs.prevS = carS;
+        continue;
+      }
       const trackYHere = currentTrack.spline.sample(carS).pos.y;
       const fellIntoVoid = tel.pos.y < currentTrack.floorY + 0.8 || tel.pos.y < trackYHere - 14;
-      if (!fellIntoVoid && carS >= finS) {
-        onCarFinished(idx);
-      } else if (fellIntoVoid) {
+      if (fellIntoVoid) {
         onCarDNF(idx);
+      } else if (isLoop) {
+        // 检测正向跨越 s = 600m -> 0m 终点线（防止起步倒退误计圈）
+        if (rs.prevS > lapLen * 0.72 && carS < lapLen * 0.28) {
+          rs.lap++;
+          if (rs.lap > totalLaps) {
+            onCarFinished(idx);
+          } else if (raceBanner && !raceComplete) {
+            raceBanner.textContent = `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
+            raceBanner.classList.remove('hidden');
+          }
+        } else if (state.raceTime > 3.5 && tel.speedKmh < 1.8) {
+          rs.stallTimer += dt;
+          if (rs.stallTimer > 2.4) onCarDNF(idx);
+        } else {
+          rs.stallTimer = 0;
+        }
+      } else if (carS >= finS) {
+        onCarFinished(idx);
       } else if (state.raceTime > 3.2 && tel.speedKmh < 1.8) {
         rs.stallTimer += dt;
         if (rs.stallTimer > 2.2) onCarDNF(idx);
       } else {
         rs.stallTimer = 0;
       }
+      rs.prevS = carS;
     }
 
     const ghostS = ghost.updatePlayback(state.raceTime);
@@ -798,15 +890,22 @@ function animate(now) {
     hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
     hudSpeed.innerHTML = `${Math.round(viewSpeed)}<small>km/h</small>`;
 
-    const totalD = finS - currentTrack.spline.startS;
-    const pct = Math.min(100, Math.max(0, ((viewS - currentTrack.spline.startS) / totalD) * 100));
+    const goalTotal = isLoop ? totalLaps * lapLen : finS;
+    const startOffset = isLoop ? 0 : currentTrack.spline.startS;
+    const totalD = Math.max(1, goalTotal - startOffset);
+    const viewDist = isLoop ? getCarTotalDist(viewIdx) : viewS;
+    const pct = Math.min(100, Math.max(0, ((viewDist - startOffset) / totalD) * 100));
     progressFill.style.width = `${pct}%`;
-    if (hudProgressCar) hudProgressCar.textContent = CAR_META[viewIdx].name;
+    if (hudProgressCar) {
+      const cName = CAR_META[viewIdx].name;
+      const curLap = Math.min(totalLaps, carRaceStates[viewIdx].lap);
+      hudProgressCar.textContent = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
+    }
     if (hudProgressPct) hudProgressPct.textContent = `${Math.round(pct)}%`;
-    hudDist.textContent = `${Math.min(finS, Math.max(0, Math.round(viewS)))}m / ${finS}m`;
+    hudDist.textContent = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
 
     if (ghostS !== null) {
-      const gPct = Math.min(100, Math.max(0, ((ghostS - currentTrack.spline.startS) / totalD) * 100));
+      const gPct = Math.min(100, Math.max(0, ((ghostS - startOffset) / totalD) * 100));
       progressGhost.style.left = `${gPct}%`;
       progressGhost.style.opacity = '1';
     } else {
@@ -819,6 +918,7 @@ function animate(now) {
       const focusMods = focusCfg.mods || [];
       const focusSpring = viewIdx === 2 ? thirdSpringRef : viewIdx === 1 ? secondSpringRef : state.springRef;
       const pills = [];
+      if (viewTel.boostActive) pills.push('⚡ 赛道加速带冲刺!');
       if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(viewTel.iceRemain * 100)}%`);
       if (focusMods.includes('spring')) {
         pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);

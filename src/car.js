@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=100';
+import { WHEELS, MODS } from './parts.js?v=101';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1340,8 +1340,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPositions = null) {
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPositions = null, isFinished = false) {
     const otherList = !otherCarPositions ? [] : (Array.isArray(otherCarPositions) ? otherCarPositions : [otherCarPositions]);
+    const effTrackHW = trackHalfWidth ? trackHalfWidth * (trackFrame?.widthMult || 1.0) : 0;
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
@@ -1413,7 +1414,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const latW = relW.dot(wFr.R);
           const hW = relW.dot(wFr.U);
           const cosTilt = upW.dot(wFr.U);
-          if (Math.abs(latW) <= trackHalfWidth + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
+          const wHW = trackHalfWidth * (wFr.widthMult || 1.0);
+          if (Math.abs(latW) <= wHW + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
             const dRay = hW / cosTilt;
             if (dRay > 0.005 && dRay <= maxRay) {
               hasHit = true;
@@ -1507,11 +1509,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
     // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
-    if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
+    if (trackFrame && !trackFrame.isGap && effTrackHW) {
       const relC = pThree.clone().sub(trackFrame.pos);
       const hDeck = relC.dot(trackFrame.U);
       const latC = Math.abs(relC.dot(trackFrame.R));
-      if (hDeck > -0.1 && hDeck < 0.85 && latC < trackHalfWidth + 0.25 && upW.dot(trackFrame.U) > 0.20) {
+      if (hDeck > -0.1 && hDeck < 0.85 && latC < effTrackHW + 0.25 && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
         const arbTorque = THREE.MathUtils.clamp(rollSin * 75.0 - rollRate * 8.5, -70, 70);
@@ -1524,15 +1526,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     let rubbingWall = 0;
-    if (trackFrame && !trackFrame.isGap && trackHalfWidth) {
+    if (trackFrame && !trackFrame.isGap && effTrackHW) {
       const relCenter = pThree.clone().sub(trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
       const latCenterAbs = Math.abs(relCenter.dot(trackFrame.R));
       // 仅当车身质心真正处于赛道通道内部（未飞出赛道外）且在护栏高度范围内，才执行护栏与护板接触！
-      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenterAbs < trackHalfWidth + 0.35) {
-        // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0）：
-        // 直接使用 extractCarPhysicsProfile 自动从任意 3D 模型提取的 8 个最宽外轮廓点 cornerOffsets 与真实惯量 baseIy！
+      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenterAbs < effTrackHW + 0.35) {
         const invMass = 1.0 / Math.max(0.5, mass);
         const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
         const invInertiaY = 1.0 / Math.max(1.2, trueIy);
@@ -1540,26 +1540,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         let maxPen = 0;
         let maxPenNormal = null;
 
-        // 1.5cm 连续接触预测层（同 PhysX contactOffset / Rapier predictionDistance）：
-        // 在真正穿透视觉护栏前提前持续消除向外速度；由于上方已判定质心在赛道通道内（latCenterAbs < hw + 0.35），
-        // 即使车身横过来 90° 导致车尾伸出墙外 1.6m，也必须继续施加向内冲量把车尾推回并自然回正，绝不让车尾插墙卡住！
-        const contactStart = Math.max(0.10, trackHalfWidth - 0.025);
-        const contactMaxLat = trackHalfWidth + 2.2;
-
         for (const c of cornerOffsets) {
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
-          // 对每个角点单独采样其真实所在的弯道护栏截面，精准贴合 180° 弧形外墙！
+          // 对每个角点单独采样其真实所在的弯道护栏截面与动态局部宽度 cHW！
           const cFr = trackSpline
             ? trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s))
             : trackFrame;
           if (cFr.isGap) continue;
+          const cHW = trackHalfWidth * (cFr.widthMult || 1.0);
+          const contactStart = Math.max(0.10, cHW - 0.025);
+          const contactMaxLat = cHW + 2.2;
 
           const latC = cWorld.clone().sub(cFr.pos).dot(cFr.R);
           const absLat = Math.abs(latC);
           if (absLat > contactStart && absLat < contactMaxLat) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
-            const pen = Math.max(0, absLat - trackHalfWidth);
+            const pen = Math.max(0, absLat - cHW);
             const normal = cFr.R.clone().multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
 
             // 施力点垂直对齐质心，保留完整水平力臂 r 用于真实偏航冲量 τ = r × J
@@ -1992,10 +1989,34 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 8. Finish Parking / Arrestor Bay Braking (冲过终点线进入停车缓冲带后平滑强力减速停稳)
-    if (trackFrame && trackSpline && trackFrame.s > trackSpline.finishS && speed > 0.05) {
-      const bayDepth = Math.min(1.0, (trackFrame.s - trackSpline.finishS) / 6.0);
-      const brakeAcc = (18.0 + speed * 2.2) * (0.45 + 0.55 * bayDepth);
+    // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛时激活加速带；跑满 5 圈完赛后自动关闭并平滑减速停稳！)
+    let boostActive = false;
+    if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && groundedCount >= 2) {
+      for (const bz of trackSpline.boostZones) {
+        if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
+          const vAlongT = vLin.dot(trackFrame.T);
+          if (vAlongT < bz.targetSpeed) {
+            boostActive = true;
+            const deficit = Math.min(1.0, (bz.targetSpeed - vAlongT) / 14.0);
+            const fBoost = mass * bz.accel * (0.45 + 0.55 * deficit);
+            body.addForce(
+              {
+                x: trackFrame.T.x * fBoost,
+                y: trackFrame.T.y * fBoost,
+                z: trackFrame.T.z * fBoost,
+              },
+              true
+            );
+          }
+          break;
+        }
+      }
+    }
+
+    // 9. Finish Braking (单程赛道冲线进停车区 OR F1 环道跑满 5 圈完赛后，平滑强力减速直至完全停稳)
+    const shouldBrake = isFinished || (trackFrame && trackSpline && !trackSpline.isLoop && trackFrame.s > trackSpline.finishS);
+    if (shouldBrake && speed > 0.05) {
+      const brakeAcc = isFinished ? (15.0 + speed * 1.45) : (18.0 + speed * 2.2);
       const fBrake = Math.min(mass * 140, mass * brakeAcc);
       body.addForce(
         {
@@ -2013,7 +2034,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
     const isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
-    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, doorActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, doorActive, boostActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
   syncPose(1.0);
@@ -2112,8 +2133,9 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   // 2) Guardrail-aware Split-Impulse position separation (never pushes either car through its guardrail!)
   const latA = _sepPosA.clone().sub(fr.pos).dot(fr.R);
   const latB = _sepPosB.clone().sub(fr.pos).dot(fr.R);
-  const wallLimitA = Math.max(0, trackHw - halfWA);
-  const wallLimitB = Math.max(0, trackHw - halfWB);
+  const effHw = trackHw * (fr.widthMult || 1.0);
+  const wallLimitA = Math.max(0, effHw - halfWA);
+  const wallLimitB = Math.max(0, effHw - halfWB);
   // Available room for A to move along -dirR, and for B to move along +dirR
   const availA = Math.max(0, dirR > 0 ? (latA + wallLimitA) : (wallLimitA - latA));
   const availB = Math.max(0, dirR > 0 ? (wallLimitB - latB) : (latB + wallLimitB));
