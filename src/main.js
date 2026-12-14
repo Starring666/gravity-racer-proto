@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=86';
-import { buildRapierCar } from './car.js?v=86';
-import { GhostSystem } from './ghost.js?v=86';
-import { drawAttitudeHUD } from './hud.js?v=86';
-import { LATEST_BUILD } from './changelog.js?v=86';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=87';
+import { buildRapierCar } from './car.js?v=87';
+import { GhostSystem } from './ghost.js?v=87';
+import { drawAttitudeHUD } from './hud.js?v=87';
+import { LATEST_BUILD } from './changelog.js?v=87';
 
 function makeDefaultCarConfig() {
   return {
@@ -589,6 +589,7 @@ function animate(now) {
         pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
       }
       if (magnetActive) pills.push('磁力吸轨激活');
+      if (telemetry.doorActive) pills.push('弹射超车门展开 · 变道超车!');
       if (telemetry.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(telemetry.draftFactor * 100)}%`);
       if (telemetry.rubbingWall !== 0) pills.push(focusCfg.mod === 'soap' ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
       if (focusCfg.mod === 'spoiler' && groundedCount === 0) pills.push('晶体尾翼空中稳姿');

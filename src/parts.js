@@ -89,4 +89,12 @@ export const MODS = {
     downforce: 0,
     magForce: 42,
   },
+  doors: {
+    id: 'doors',
+    name: '弹射超车门',
+    extraMass: 0.45,
+    airMult: 1.0,
+    downforce: 0,
+    doorCooldown: 1.8,
+  },
 };

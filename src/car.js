@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js';
+import { WHEELS, MODS } from './parts.js?v=87';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1114,6 +1114,24 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const bar = new THREE.Mesh(makeBeveledBox(0.92, 0.10, 0.90, 0.022), magMat);
     bar.position.set(0, -0.19, 0);
     rootGroup.add(bar);
+  } else if (config.mod === 'doors') {
+    // 两侧前铰链式弹射超车门：平时紧贴车身，追尾前车时双侧同步弹开再收回完成变道超车！
+    const doorGeo = makeBeveledBox(1.16, 0.34, 0.085, 0.018);
+    const trimGeo = makeBeveledBox(1.10, 0.055, 0.095, 0.012);
+    const doorPivots = [];
+    for (const side of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0.54, 0.19, side * 0.72);
+      const panel = new THREE.Mesh(doorGeo, paintMat);
+      panel.position.set(-0.56, 0, side * 0.02);
+      panel.castShadow = true;
+      const trim = new THREE.Mesh(trimGeo, carbonMat);
+      trim.position.set(-0.56, -0.10, side * 0.03);
+      pivot.add(panel, trim);
+      rootGroup.add(pivot);
+      doorPivots.push({ pivot, side });
+    }
+    modVisuals.doorPivots = doorPivots;
   }
 
   // Minimalist translucent slipstream airflow ribbons (visible ONLY when drafting inside another car's wake!)
@@ -1223,6 +1241,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     prevPos.copy(currPos);
     prevQuat.copy(currQuat);
   }
+
+  let doorTimer = 0;       // 0..0.55s 弹射超车门展开/收回动画与变道计时器
+  let doorCooldown = 0;    // 冷却计时器
+  let doorOvertakeDir = 1; // +1 向右变道 / -1 向左变道
 
   function captureCurrPose() {
     const t = body.translation();
@@ -1590,6 +1612,39 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             pThree.addScaledVector(trackFrame.R, pushDir * push);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
+
+          // 3) 垂直顶墙自解脱回正力矩：当车头几乎垂直顶住护栏（fwdW·T < 0.72）时，两侧前角力臂对称抵消容易卡死，
+          // 施加顺坡向前的回正偏航力矩 + 轻微离墙推力，让车头自然顺着赛道方向滑出回正！
+          const fwdDotT = fwdW.dot(trackFrame.T);
+          if (fwdDotT < 0.72) {
+            const noseSide = fwdW.dot(trackFrame.R); // >0 车头偏右，右手系 +U 力矩转向左回到 +T
+            const alignSign = Math.abs(noseSide) > 0.08 ? Math.sign(noseSide) : (rubbingWall || 1);
+            const wedgeFactor = THREE.MathUtils.clamp((0.72 - fwdDotT) / 0.72, 0.15, 1.0);
+            const yawRateU = vAng.dot(trackFrame.U);
+            const unwedgeTorque = THREE.MathUtils.clamp(
+              (alignSign * 42.0 * wedgeFactor - yawRateU * 5.0) * mass,
+              -mass * 45,
+              mass * 45
+            );
+            body.addTorque(
+              {
+                x: trackFrame.U.x * unwedgeTorque,
+                y: trackFrame.U.y * unwedgeTorque,
+                z: trackFrame.U.z * unwedgeTorque,
+              },
+              true
+            );
+            // 轻微向赛道内侧与前进方向解脱，避免车头死顶在护栏角点上
+            const awayWall = -(rubbingWall || alignSign);
+            body.addForce(
+              {
+                x: (trackFrame.R.x * awayWall * 8.0 + trackFrame.T.x * 10.0) * mass * wedgeFactor,
+                y: (trackFrame.R.y * awayWall * 8.0 + trackFrame.T.y * 10.0) * mass * wedgeFactor,
+                z: (trackFrame.R.z * awayWall * 8.0 + trackFrame.T.z * 10.0) * mass * wedgeFactor,
+              },
+              true
+            );
+          }
         }
 
         // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy）---
@@ -1801,9 +1856,89 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    // 7. Pop-Out Overtake Doors (弹射超车门：追尾前车时双侧车门同步弹开再收回，实现顺滑变道超车！)
+    let doorActive = false;
+    if (config.mod === 'doors') {
+      const DOOR_DUR = 0.55;
+      if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
+
+      if (doorTimer <= 0 && doorCooldown <= 0 && otherCarPos && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 6.0) {
+        const toLead = otherCarPos.clone().sub(pThree);
+        const distAhead = toLead.dot(trackFrame.T);
+        const latDiff = Math.abs(toLead.dot(trackFrame.R));
+        const vertDiff = Math.abs(toLead.dot(trackFrame.U));
+        if (distAhead > 1.8 && distAhead < 6.4 && latDiff < 1.38 && vertDiff < 1.6) {
+          // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
+          const leadLat = otherCarPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
+          const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
+          const spaceRight = (trackHalfWidth || 2.0) - leadLat;
+          doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
+          doorTimer = DOOR_DUR;
+          doorCooldown = modSpec.doorCooldown || 1.8;
+        }
+      }
+
+      let doorOpenAngle = 0;
+      if (doorTimer > 0) {
+        doorActive = true;
+        const elapsed = DOOR_DUR - doorTimer;
+        doorTimer = Math.max(0, doorTimer - dt);
+
+        // 双侧车门动画：0~0.16s 极速弹开至 65° -> 0.16~0.32s 展开保持 -> 0.32~0.55s 平顺收回
+        if (elapsed < 0.16) {
+          const u = elapsed / 0.16;
+          doorOpenAngle = 1.14 * Math.sin(u * Math.PI * 0.5);
+        } else if (elapsed < 0.32) {
+          doorOpenAngle = 1.14;
+        } else {
+          const u = Math.min(1, (elapsed - 0.32) / 0.23);
+          doorOpenAngle = 1.14 * Math.cos(u * Math.PI * 0.5);
+        }
+
+        if (trackFrame && !trackFrame.isGap) {
+          if (elapsed < 0.28) {
+            // 阶段 1：横向侧移切入空车道 + 强劲前向超车助推（不粘前车车尾！）
+            const latF = doorOvertakeDir * mass * 26.0;
+            const fwdF = mass * 18.0;
+            body.addForce(
+              {
+                x: trackFrame.R.x * latF + trackFrame.T.x * fwdF,
+                y: trackFrame.R.y * latF + trackFrame.T.y * fwdF,
+                z: trackFrame.R.z * latF + trackFrame.T.z * fwdF,
+              },
+              true
+            );
+          } else {
+            // 阶段 2：收回车门同时柔和刹住横向滑移速度，稳稳对齐新车道直行超车！
+            const vLatNow = vLin.dot(trackFrame.R);
+            const dampF = THREE.MathUtils.clamp(-vLatNow * mass * 8.0, -mass * 28, mass * 28);
+            body.addForce(
+              { x: trackFrame.R.x * dampF, y: trackFrame.R.y * dampF, z: trackFrame.R.z * dampF },
+              true
+            );
+          }
+          // 变道期间保持车头顺直对齐赛道切线 T，避免侧移甩尾
+          const yawErrD = fwdW.dot(trackFrame.R);
+          const yawRateD = vAng.dot(trackFrame.U);
+          const stabT = THREE.MathUtils.clamp((yawErrD * 24.0 - yawRateD * 6.0) * mass, -mass * 22, mass * 22);
+          body.addTorque(
+            { x: trackFrame.U.x * stabT, y: trackFrame.U.y * stabT, z: trackFrame.U.z * stabT },
+            true
+          );
+        }
+      }
+
+      if (modVisuals.doorPivots) {
+        for (const dp of modVisuals.doorPivots) {
+          // 左侧车门 (side=-1) 绕 +Y 逆时针向外弹开 (-doorOpenAngle)，右侧车门 (side=+1) 绕 +Y 顺时针向外弹开 (+doorOpenAngle)
+          dp.pivot.rotation.y = dp.side * doorOpenAngle;
+        }
+      }
+    }
+
     // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
     const isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
-    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, doorActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
   }
 
   syncPose(1.0);
