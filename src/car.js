@@ -397,6 +397,14 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
     if (nMid.lengthSq() < 1e-4) nMid.copy(n0);
     else nMid.normalize();
 
+    // 治本修复：之前整条直棱两端的法线完全一致(N0===N0)，导致无穷远环境贴图反光时整条C面一起死亮！
+    // 加入极细微的“沿棱长方向自然法线弧度”（仅在C面中段生效，u=0/1处严格归零，主平面仍100%平直），
+    // 让高光在C面上自然形成有起有落的局部亮点与明暗渐变！
+    const edgeDir = new THREE.Vector3().subVectors(origB, origA);
+    const edgeLen = edgeDir.length();
+    if (edgeLen > 1e-4) edgeDir.divideScalar(edgeLen);
+    const crownAmt = Math.min(0.22, edgeLen * 0.14);
+
     for (let s = 0; s < SEGS; s++) {
       const u0 = s / SEGS;
       const u1 = (s + 1) / SEGS;
@@ -408,11 +416,19 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, bevelWidth = 0.022) {
       const B0 = evalBezier(b0, origB, b1, u0);
       const B1 = evalBezier(b0, origB, b1, u1);
 
-      const N0 = new THREE.Vector3().lerpVectors(n0, n1, w0).normalize();
-      const N1 = new THREE.Vector3().lerpVectors(n0, n1, w1).normalize();
+      const baseN0 = new THREE.Vector3().lerpVectors(n0, n1, w0).normalize();
+      const baseN1 = new THREE.Vector3().lerpVectors(n0, n1, w1).normalize();
+
+      // Bell curve peaking at bevel center (u=0.5), strictly 0 at flat-panel seams (u=0 & u=1)
+      const bell0 = Math.sin(Math.PI * u0);
+      const bell1 = Math.sin(Math.PI * u1);
+      const NA0 = baseN0.clone().addScaledVector(edgeDir, -crownAmt * bell0).normalize();
+      const NB0 = baseN0.clone().addScaledVector(edgeDir,  crownAmt * bell0).normalize();
+      const NA1 = baseN1.clone().addScaledVector(edgeDir, -crownAmt * bell1).normalize();
+      const NB1 = baseN1.clone().addScaledVector(edgeDir,  crownAmt * bell1).normalize();
 
       const matIdx = s < SEGS / 2 ? e0.matIdx : e1.matIdx;
-      pushOrientedQuad(matIdx, A0, B0, B1, A1, N0, N0, N1, N1, nMid);
+      pushOrientedQuad(matIdx, A0, B0, B1, A1, NA0, NB0, NB1, NA1, nMid);
     }
   }
 
@@ -580,35 +596,35 @@ export function createSupercarVisual(isGhost = false) {
       })
     : new THREE.MeshPhysicalMaterial({
         color: 0xc80e0c,
-        roughness: 0.11,
-        metalness: 0.24,
+        roughness: 0.06,
+        metalness: 0.32,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.045, // 自然清漆过渡，C面高光有局部强弱层次，不再整条过曝发白
-        ior: 1.6,
-        reflectivity: 0.9,
-        envMapIntensity: 1.35,
+        clearcoatRoughness: 0.008,
+        ior: 1.8,
+        reflectivity: 1.0,
+        envMapIntensity: 2.6,
       });
 
   const glassMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x060b14,
-        roughness: 0.05,
-        metalness: 0.15,
+        color: 0x050912,
+        roughness: 0.02,
+        metalness: 0.25,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.025,
-        envMapIntensity: 1.8,
+        clearcoatRoughness: 0.005,
+        envMapIntensity: 3.0,
       });
 
   const carbonMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x1a1e26,
-        roughness: 0.26,
-        metalness: 0.35,
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.1,
+        color: 0x161920,
+        roughness: 0.16,
+        metalness: 0.45,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.8,
       });
 
   // 100% 平直主面板 + 5cm 五次 G2 贝塞尔细倒角 + 同构平滑球面角点补片
