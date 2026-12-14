@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=91';
+import { WHEELS, MODS } from './parts.js?v=92';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1862,13 +1862,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const DOOR_DUR = 0.55;
       if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
 
-      // 仅在真正追尾碰撞前车保险杠（两车质心距 < 3.85m ≈ 车长 3.5m 实际碰触、横向对齐 < 1.25m）时触发弹簧机关！
+      // 严格收紧触发区：仅当本车最前方车头保险杠真正顶到前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发，绝不并排误触！
       if (doorTimer <= 0 && doorCooldown <= 0 && otherCarPos && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
         const toLead = otherCarPos.clone().sub(pThree);
-        const distAhead = toLead.dot(trackFrame.T);
-        const latDiff = Math.abs(toLead.dot(trackFrame.R));
-        const vertDiff = Math.abs(toLead.dot(trackFrame.U));
-        if (distAhead > 1.2 && distAhead < 3.85 && latDiff < 1.25 && vertDiff < 1.1) {
+        const distAhead = toLead.dot(fwdW);
+        const latDiff = Math.abs(toLead.dot(rightW));
+        const vertDiff = Math.abs(toLead.dot(upW));
+        if (distAhead > 2.85 && distAhead < 3.58 && latDiff < 0.82 && vertDiff < 0.65) {
           // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
           const leadLat = otherCarPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
           const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
