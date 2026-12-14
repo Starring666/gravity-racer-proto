@@ -1187,7 +1187,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
       if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35) {
-        // 按真实车身最宽外轮廓（车头/前翼子板/最宽后轮眉 ±0.80m/车尾）进行护栏接触检测，彻底杜绝侧面穿模！
+        // 真实刚体非弹性碰撞（Erin Catto 顺序冲量法 Sequential Impulses，恢复系数 e=0，绝非弹性弹簧！）：
+        // 1. 每个车身外轮廓点都投影到自身所在位置的真实弧形护栏法线（不再用车身中心直切线近似！）
+        // 2. 撞墙时施加精确冲量把该点向外法向速度（含线速度 + 角速度）归零而不是反弹 -> 前后侧自然一起贴墙滑行，彻底消除后轮反复弹起循环！
         const cornerOffsets = [
           { x:  1.50, z: -0.60 }, // 车头左
           { x:  1.50, z:  0.60 }, // 车头右
@@ -1199,62 +1201,95 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           { x: -1.56, z:  0.68 }, // 车尾右
         ];
 
-        // 提前 4cm 启用柔性气垫缓冲，让高速过弯离心力刚好压在护栏内壁表面，不再陷进橙色护栏里面！
-        const wallTouch = Math.max(0.10, trackHalfWidth - 0.04);
-        let maxVisPen = 0;
-        let maxVisSign = 0;
+        const invMass = 1.0 / Math.max(0.5, mass);
+        const invInertiaY = 1.0 / Math.max(0.8, mass * 0.92); // 刚体绕车顶轴真实转动惯量估计
+        const contacts = [];
+        let maxPen = 0;
+        let maxPenNormal = null;
 
         for (const c of cornerOffsets) {
           const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
-          const latC = cWorld.clone().sub(trackFrame.pos).dot(trackFrame.R);
+          // 对每个角点单独采样其真实所在的弯道护栏截面，精准贴合 180° 弧形外墙！
+          const cFr = trackSpline
+            ? trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s))
+            : trackFrame;
+          if (cFr.isGap) continue;
+
+          const latC = cWorld.clone().sub(cFr.pos).dot(cFr.R);
           const absLat = Math.abs(latC);
-          if (absLat > wallTouch) {
+          if (absLat > trackHalfWidth) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
-            const pen = absLat - wallTouch;
+            const pen = absLat - trackHalfWidth;
+            const normal = cFr.R.clone().multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
 
-            // 记录是否真正触及/超出视觉护栏内壁 (trackHalfWidth)
-            if (absLat > trackHalfWidth) {
-              const visPen = absLat - trackHalfWidth;
-              if (visPen > maxVisPen) {
-                maxVisPen = visPen;
-                maxVisSign = wallSign;
-              }
-            }
-
-            // 计算该角点的真实速度 (v_lin + omega × r)
-            rVec.copy(cWorld).sub(comVec);
-            ptVel.copy(vAng).cross(rVec).add(vLin);
-            const vOut = ptVel.dot(trackFrame.R) * wallSign;
-
-            const wallF = Math.min(920, Math.max(0, pen * 560 + pen * pen * 3200 + vOut * 42));
-            const vTan = ptVel.dot(trackFrame.T);
-            const wallDragF = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * (isSoap ? 0.0005 : wheelSpec.rollDrag) * wallF : 0;
-
-            // 施力点在垂直方向对齐质心（保留完整前/后水平力臂 τ = r × F 自然回正，不额外产生压弯侧倾力矩）
+            // 施力点垂直对齐质心，保留完整水平力臂 r 用于真实偏航冲量 τ = r × J
             const cRelCom = cWorld.clone().sub(comVec);
             const cForcePt = cWorld.clone().addScaledVector(upW, -cRelCom.dot(upW));
+            const rHoriz = cForcePt.clone().sub(comVec);
+            const rCrossN = new THREE.Vector3().crossVectors(rHoriz, normal).dot(cFr.U);
+            const mEff = 1.0 / (invMass + rCrossN * rCrossN * invInertiaY);
 
-            body.addForceAtPoint(
-              {
-                x: -wallSign * trackFrame.R.x * wallF + trackFrame.T.x * wallDragF,
-                y: -wallSign * trackFrame.R.y * wallF + trackFrame.T.y * wallDragF,
-                z: -wallSign * trackFrame.R.z * wallF + trackFrame.T.z * wallDragF,
-              },
-              { x: cForcePt.x, y: cForcePt.y, z: cForcePt.z },
-              true
-            );
+            contacts.push({
+              cForcePt,
+              rHoriz,
+              normal,
+              tangent: cFr.T,
+              pen,
+              mEff,
+            });
+
+            if (pen > maxPen) {
+              maxPen = pen;
+              maxPenNormal = normal;
+            }
           }
         }
 
-        // 零穿模硬防线：任何外轮廓点都不允许穿入橙色视觉护栏内壁！
-        if (maxVisPen > 0) {
-          pThree.addScaledVector(trackFrame.R, -maxVisSign * maxVisPen);
-          body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
-          const vOutC = vLin.dot(trackFrame.R) * maxVisSign;
-          if (vOutC > 0) {
-            vLin.addScaledVector(trackFrame.R, -maxVisSign * vOutC);
-            body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
+        // 3 次 Gauss-Seidel 顺序冲量迭代：前后多点同时触墙时互相收敛，法向速度精准归零（零反弹、零抽搐！）
+        if (contacts.length > 0) {
+          const muWall = isSoap ? 0.0005 : wheelSpec.rollDrag;
+          for (let iter = 0; iter < 3; iter++) {
+            const curLv = body.linvel();
+            const curAv = body.angvel();
+            vLin.set(curLv.x, curLv.y, curLv.z);
+            vAng.set(curAv.x, curAv.y, curAv.z);
+
+            for (const ct of contacts) {
+              ptVel.copy(vAng).cross(ct.rHoriz).add(vLin);
+              const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
+              // 温和 Baumgarte 穿透修正（仅在第 0 轮加入，5mm 容差避免微抖）
+              const vBias = iter === 0 ? (0.16 / dt) * Math.max(0, ct.pen - 0.005) : 0;
+              const vNeed = vInto + vBias;
+              if (vNeed > 0) {
+                const jn = ct.mEff * vNeed;
+                const vTan = ptVel.dot(ct.tangent);
+                const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
+
+                body.applyImpulseAtPoint(
+                  {
+                    x: ct.normal.x * jn + ct.tangent.x * jt,
+                    y: ct.normal.y * jn + ct.tangent.y * jt,
+                    z: ct.normal.z * jn + ct.tangent.z * jt,
+                  },
+                  { x: ct.cForcePt.x, y: ct.cForcePt.y, z: ct.cForcePt.z },
+                  true
+                );
+
+                // 立即刷新速度供同轮后续接触点使用（Gauss-Seidel 相互收敛）
+                const nLv = body.linvel();
+                const nAv = body.angvel();
+                vLin.set(nLv.x, nLv.y, nLv.z);
+                vAng.set(nAv.x, nAv.y, nAv.z);
+              }
+            }
+          }
+
+          // 极端高速撞击时的柔和防穿模兜底（仅当穿透 > 3cm 时轻柔推回，正常贴墙滑行不会触发）
+          if (maxPen > 0.03 && maxPenNormal) {
+            const push = (maxPen - 0.025) * 0.5;
+            pThree.addScaledVector(maxPenNormal, push);
+            body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
         }
       }
