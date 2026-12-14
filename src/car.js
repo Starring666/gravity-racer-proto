@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=96';
+import { WHEELS, MODS } from './parts.js?v=97';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2047,16 +2047,20 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   const halfLA = carA.halfL || 1.72;
   const halfLB = carB.halfL || 1.72;
 
-  // Only resolve when overlapping vertically & longitudinally (side-by-side squeeze!)
+  // Only resolve TRUE side-by-side squeezes (Minimum Translation Vector must be lateral: penR < penT)!
+  // Prevents rear-end bumper collisions (small penT, huge penR ~1.5m) from teleporting cars sideways like a fake lane-change!
   if (Math.abs(dU) > 0.76) return;
-  const minLong = halfLA + halfLB - 0.14;
-  if (Math.abs(dT) >= minLong) return;
+  const minLong = halfLA + halfLB - 0.10;
+  const absT = Math.abs(dT);
+  if (absT >= minLong) return;
 
   const minLat = halfWA + halfWB + 0.04;
   const absR = Math.abs(dR);
   if (absR >= minLat) return;
 
+  const penT = minLong - absT;
   const penR = minLat - absR;
+  if (penR >= penT || penR > 0.65) return;
   const dirR = dR >= 0 ? 1 : -1; // direction from A to B along fr.R
 
   const mA = Math.max(0.5, carA.body.mass());
