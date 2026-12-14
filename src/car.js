@@ -980,13 +980,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body
   );
 
-  // Auto-Adapted Upper Cabin Collider (overlaps mainCol vertically so no thin surface can ever get sandwiched!)
+  // Auto-Adapted Upper Cabin/Roof Collider (real high scraping friction 0.42 when flipped upside down,
+  // unless Soap Coating mod is equipped! Separated from mainCol's low side-door rubbing friction!)
+  const roofFriction = isSoap ? 0.003 : 0.42;
   const cabinCol = world.createCollider(
     RAPIER.ColliderDesc.roundCuboid(cabinColSpec.hx, cabinColSpec.hy, cabinColSpec.hz, cabinColSpec.r)
       .setTranslation(cabinColSpec.x, cabinColSpec.y, cabinColSpec.z)
       .setMass(0.8)
-      .setFriction(chassisFriction)
-      .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+      .setFriction(roofFriction)
+      .setFrictionCombineRule(isSoap ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max)
       .setRestitution(0.0)
       .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
     body
@@ -1395,8 +1397,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ptVel.copy(vAng).cross(rVec).add(vLin);
 
         const vn = ptVel.dot(hitN);
-        const maxWheelFn = mass * 65; // 足够扛住 360° 大环 4~5G 离心力，又绝不会 1250N 把轻车弹飞！
-        const Fn = Math.min(maxWheelFn, Math.max(0, wheelSpec.stiffness * compression - wheelSpec.damping * vn));
+        // 真实赛车非对称避震阻尼：落地压缩时全阻尼吸震不崩飞，回弹时降低至 35% 阻尼，保留清脆自然的落地回弹呼吸感！
+        const effDamp = vn < 0 ? wheelSpec.damping : wheelSpec.damping * 0.35;
+        const maxWheelFn = mass * 65;
+        const Fn = Math.min(maxWheelFn, Math.max(0, wheelSpec.stiffness * compression - effDamp * vn));
 
         // Apply spring-damper normal force at the strut mount (anchorW) for crisp, stable pitch & roll!
         body.addForceAtPoint(
