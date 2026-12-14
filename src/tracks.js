@@ -71,18 +71,32 @@ export function buildTrackSpline(id) {
         if (s < 58) slope = -0.68;
         else if (s < 72) slope = -0.68 * Math.cos(((s - 58) / 14) * Math.PI * 0.5);
         else if (s >= 142 && s < 156) slope = -0.22 * ((s - 142) / 14);
-        // 短距安全断崖 #1（14m 短缝，落地坡显著低于起跳台，轻松飞跃不卡边）
-        else if (s >= 472 && s < 498) slope = -0.45;
-        else if (s >= 498 && s < 512) slope = 0.16 * Math.sin(((s - 498) / 14) * Math.PI);
-        else if (s >= 512 && s <= 526) { isGap = true; slope = -0.36; }
+        // 短距上坡起跳断崖 #1：先减速上坡起跳（坡度平滑抬至 +0.26 上坡），越过 12m 短缝后平顺落到同高接驳坡，可控不飞超远！
+        else if (s >= 472 && s < 494) slope = -0.24;
+        else if (s >= 494 && s < 512) {
+          const u = (s - 494) / 18;
+          slope = -0.24 + 0.50 * Math.sin(u * Math.PI * 0.5); // 平滑抬至 +0.26 上坡起跳台！
+        }
+        else if (s >= 512 && s <= 524) { isGap = true; slope = 0.08; } // 12m 短距上坡断崖
+        else if (s > 524 && s < 540) {
+          const u = (s - 524) / 16;
+          slope = -0.10 - 0.35 * u; // 落地坡顺势下倾承接，再转入回环 #2 蓄速
+        }
         // 回环 #2 蓄速段
         else if (s >= 540 && s < 612) slope = -0.58;
         else if (s >= 612 && s < 626) slope = -0.58 * Math.cos(((s - 612) / 14) * Math.PI * 0.5);
         else if (s >= 696 && s < 710) slope = -0.22 * ((s - 696) / 14);
-        // 短距安全断崖 #2（14m 短缝）
-        else if (s >= 1090 && s < 1116) slope = -0.45;
-        else if (s >= 1116 && s < 1130) slope = 0.16 * Math.sin(((s - 1116) / 14) * Math.PI);
-        else if (s >= 1130 && s <= 1144) { isGap = true; slope = -0.36; }
+        // 短距上坡起跳断崖 #2（同样采用可控上坡起跳 + 12m 短缝）
+        else if (s >= 1090 && s < 1112) slope = -0.24;
+        else if (s >= 1112 && s < 1130) {
+          const u = (s - 1112) / 18;
+          slope = -0.24 + 0.50 * Math.sin(u * Math.PI * 0.5); // 平滑抬至 +0.26 上坡起跳台！
+        }
+        else if (s >= 1130 && s <= 1142) { isGap = true; slope = 0.08; } // 12m 短距上坡断崖
+        else if (s > 1142 && s < 1170) {
+          const u = (s - 1142) / 28;
+          slope = -0.10 - 0.45 * u;
+        }
         // 回环 #3 蓄速段
         else if (s >= 1170 && s < 1246) slope = -0.58;
         else if (s >= 1246 && s < 1260) slope = -0.58 * Math.cos(((s - 1246) / 14) * Math.PI * 0.5);

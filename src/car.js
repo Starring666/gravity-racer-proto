@@ -1660,18 +1660,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应!) & High-Speed Weathervane Stability
     let draftFactor = 0;
-    if (otherCarPos && speed > 5.0) {
+    // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
+    if (otherCarPos && speed > 5.0 && groundedCount >= 3) {
       const toLead = otherCarPos.clone().sub(pThree);
       const distAhead = toLead.dot(fwdW);
       const latGap = Math.abs(toLead.dot(rightW));
       const vertGap = Math.abs(toLead.dot(upW));
-      // 宽容尾流锥区：前车位于前方 1.5m ~ 32.0m、横向偏离 < 2.6m、垂向偏离 < 4.5m 均可吃到尾流！
-      if (distAhead > 1.5 && distAhead < 32.0 && latGap < 2.6 && vertGap < 4.5) {
-        const longF = distAhead < 4.5
-          ? THREE.MathUtils.clamp((distAhead - 1.5) / 3.0, 0.25, 1)
-          : distAhead < 14.0
+      if (distAhead > 3.8 && distAhead < 32.0 && latGap < 2.6 && vertGap < 2.0) {
+        const longF = distAhead < 6.5
+          ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.25, 1)
+          : distAhead < 15.0
             ? 1.0
-            : THREE.MathUtils.clamp(1.0 - (distAhead - 14.0) / 18.0, 0, 1);
+            : THREE.MathUtils.clamp(1.0 - (distAhead - 15.0) / 17.0, 0, 1);
         const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
         draftFactor = longF * Math.pow(latF, 0.75);
       }
