@@ -54,11 +54,11 @@ export function buildTrackSpline(id) {
     } else if (id === 'spiral') {
       // Compact 270° Spiral Left Descent -> Launch Ramp -> Gap Jump -> 180° Right U-Turn -> Finish!
       if (s < 88) slope = -0.36;
-      else if (s < 108) slope = 0.20 * Math.sin((Math.PI * (s - 88)) / 20);
+      else if (s < 108) slope = 0.22 * Math.sin((Math.PI * (s - 88)) / 20);
       else if (s >= 108 && s <= 128) {
         isGap = true;
-        slope = -0.14;
-      } else if (s < 162) slope = -0.30;
+        slope = -0.34; // 落地坡低于起跳台，高速可顺滑飞跃，低速则会撞上实体断崖端面坠落
+      } else if (s < 162) slope = -0.32;
       else slope = -0.14;
 
       if (s >= 12 && s <= 86) {
@@ -221,12 +221,14 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aInL, aInR, bInR, bInL);
     pushQuad(aBotR, aBotL, bBotL, bBotR);
 
-    // Physics Trimesh: ONLY smooth road deck (slightly wider than hw so wheels near the rail never drop off)!
-    // Side guardrail containment is handled analytically along the smooth 3D spline (AAA racing game wall-slide!),
-    // completely eliminating triangle-seam snags and Baumgarte bounce kicks!
+    // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
+    // Solid thickness prevents cars that fall short on jumps from clipping through a paper-thin sheet and getting skewered!
     const aDeckL = pt(a, -outHW, 0), bDeckL = pt(b, -outHW, 0);
     const aDeckR = pt(a,  outHW, 0), bDeckR = pt(b,  outHW, 0);
-    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL);
+    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface
+    pushPhysQuad(aBotR, aBotL, bBotL, bBotR);     // Bottom surface
+    pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
+    pushPhysQuad(aDeckR, aBotR, bBotR, bDeckR);   // Right deck edge
 
     // Visual Left Rail with curved C-bevel top lip (带弧度的小 C 面护栏顶沿，还原真实注塑风火轮质感！)
     const cB = Math.min(0.045, railH * 0.25);
@@ -258,11 +260,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       pushQuad(aBotL, aBotR, aInR, aInL);
       pushQuad(aBotL, aInL, aInLT, aOutLT);
       pushQuad(aInR, aBotR, aOutRT, aInRT);
+      pushPhysQuad(aBotL, aBotR, aDeckR, aDeckL); // Solid front physics end-cap at landing lip!
     }
     if (nextGap) {
       pushQuad(bInL, bInR, bBotR, bBotL);
       pushQuad(bOutLT, bInLT, bInL, bBotL);
       pushQuad(bInRT, bOutRT, bBotR, bInR);
+      pushPhysQuad(bDeckL, bDeckR, bBotR, bBotL); // Solid back physics end-cap at takeoff lip!
     }
   }
 

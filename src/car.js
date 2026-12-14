@@ -753,10 +753,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body
   );
 
-  // Rounded Roof/Cabin Collider
+  // Rounded Roof/Cabin Collider (overlaps mainCol vertically so no thin surface can ever get sandwiched between them!)
   const cabinCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(0.46, 0.12, 0.34, 0.12)
-      .setTranslation(-0.18, 0.44, 0)
+    RAPIER.ColliderDesc.roundCuboid(0.46, 0.14, 0.34, 0.10)
+      .setTranslation(-0.18, 0.34, 0)
       .setMass(0.8)
       .setFriction(chassisFriction)
       .setRestitution(0.0),
@@ -1164,7 +1164,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const relCenter = pThree.clone().sub(trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
-      if (heightAboveDeck > -0.45 && heightAboveDeck < trackRailH + 0.35) {
+      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35) {
         // 检测车身四个外角（左前轮、右前轮、左后轮、右后轮）相对风火轮左右护栏的真实穿透
         const cornerOffsets = [
           { x:  1.15, z: -0.74 }, // 前左
