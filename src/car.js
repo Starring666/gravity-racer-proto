@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=97';
+import { WHEELS, MODS } from './parts.js?v=98';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1299,20 +1299,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     interpQuat.slerpQuaternions(prevQuat, currQuat, alpha);
 
     // 视觉车身防抖解耦（3A 多人赛车标准方案）：
-    // - 沿车头前进方向 100% 零滞后直锁（绝不拖尾、绝不前后错位）
-    // - 仅对横向/垂向高频微抽与姿态微振做极速滤波（~40ms），彻底消除本车与所有对手车的视觉抽搐！
+    // - 沿真实运动速度方向 velDir（而非车头朝向 fwdW！）100% 零滞后直锁：
+    //   无论正开、侧滑漂移还是 90° 横着高速疾驰，都绝不会产生速度方向滞后而反复触发 2m 瞬移回弹抽搐！
+    // - 仅对垂直于运动方向的高频微抽与姿态微振做极速滤波（~40ms）
     const smLat = 1 - Math.exp(-22.0 * dt);
     const smRot = 1 - Math.exp(-18.0 * dt);
 
-    fwdW.set(1, 0, 0).applyQuaternion(interpQuat);
+    fwdW.subVectors(currPos, prevPos);
+    if (fwdW.lengthSq() > 1e-6) {
+      fwdW.normalize();
+    } else {
+      fwdW.set(1, 0, 0).applyQuaternion(interpQuat);
+    }
     visErr.subVectors(interpPos, visualPos);
     if (visErr.lengthSq() > 4.0) {
       visualPos.copy(interpPos);
       visualQuat.copy(interpQuat);
     } else {
-      const fwdErr = visErr.dot(fwdW);
-      visualPos.addScaledVector(fwdW, fwdErr);
-      visErr.addScaledVector(fwdW, -fwdErr);
+      const velErr = visErr.dot(fwdW);
+      visualPos.addScaledVector(fwdW, velErr);
+      visErr.addScaledVector(fwdW, -velErr);
       visualPos.addScaledVector(visErr, smLat);
       visualQuat.slerp(interpQuat, smRot);
     }
