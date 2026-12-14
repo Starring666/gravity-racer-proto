@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=101';
+import { WHEELS, MODS } from './parts.js?v=102';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -557,7 +557,7 @@ function buildFlatPanelG2BevelCar(baseVerts, baseFaces, maxBevelWidth = 0.04) {
 /**
  * Builds the EXACT original flat-panel Lamborghini wedge supercar with fine G2 edge bevels!
  */
-export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
+export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, livery = null) {
   const group = new THREE.Group();
 
   const vertNames = [
@@ -743,6 +743,40 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c) {
   }
 
   group.add(paintMesh, glassMesh, carbonMesh);
+
+  // 2027 Mercedes-AMG W17 Silver-Grey & Petronas Teal-Green Alternating Livery!
+  if (!isGhost && livery === 'w17') {
+    const tealMat = new THREE.MeshPhysicalMaterial({
+      color: 0x00d2be, // 梅赛德斯马石油标志性青绿
+      roughness: 0.12,
+      metalness: 0.25,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 0.85,
+    });
+    // 两侧车身灰绿交替马石油空气动力学饰条 + 车头与车顶青绿交替拉花
+    for (const side of [-1, 1]) {
+      const sideMain = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.075, 0.04), tealMat);
+      sideMain.position.set(-0.08, 0.08, side * 0.725);
+      sideMain.rotation.z = -0.04;
+      const sideUpper = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.05, 0.04), tealMat);
+      sideUpper.position.set(-0.48, 0.25, side * 0.69);
+      sideUpper.rotation.z = 0.05;
+      const noseChev = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.032, 0.14), tealMat);
+      noseChev.position.set(1.06, 0.165, side * 0.28);
+      noseChev.rotation.z = -0.17;
+      noseChev.rotation.y = -side * 0.16;
+      group.add(sideMain, sideUpper, noseChev);
+    }
+    // 车头中脊与车尾青绿交替块
+    const hoodCenter = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.025, 0.18), tealMat);
+    hoodCenter.position.set(0.88, 0.215, 0);
+    hoodCenter.rotation.z = -0.14;
+    const rearBand = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.025, 0.88), tealMat);
+    rearBand.position.set(-1.12, 0.37, 0);
+    rearBand.rotation.z = 0.15;
+    group.add(hoodCenter, rearBand);
+  }
 
   // Glowing Y-Blade LED Taillights
   if (!isGhost) {
@@ -946,7 +980,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     paintMat = new THREE.MeshPhysicalMaterial({ color: paintColor, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 });
     carbonMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, roughness: 0.16, metalness: 0.45, clearcoat: 0.9 });
   } else {
-    const built = createSupercarVisual(false, paintColor);
+    const built = createSupercarVisual(false, paintColor, options.livery || null);
     rootGroup = built.group;
     paintMat = built.paintMat;
     carbonMat = built.carbonMat;

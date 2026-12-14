@@ -47,8 +47,10 @@
       <div id="toolbar-buttons" class="cam-controls">
         <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
         <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
-        <button id="btn-car2" class="chip-btn" title="加入/移除低饱和抹茶绿第二辆车">+ 第二辆车</button>
-        <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白第三辆车（三车同发时领跑最前方）">+ 第三辆车(白)</button>
+        <button id="btn-car2" class="chip-btn" title="加入/移除抹茶绿 2 号车">+2绿</button>
+        <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白 3 号车（3+车时杆位领跑）">+3白</button>
+        <button id="btn-car4" class="chip-btn" title="加入/移除暗夜黑 4 号车">+4黑</button>
+        <button id="btn-car5" class="chip-btn" title="加入/移除梅赛德斯 W17 银灰青绿 5 号车">+5W17</button>
         <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
         <button id="btn-lights" class="chip-btn active" title="显示/隐藏天顶与太阳光源模型">光源: 显示</button>
       </div>
@@ -105,6 +107,7 @@
         <button data-track="serpent">折叠搓衣板</button>
         <button data-track="mega2k" style="grid-column: span 2;">2km 终极过山车巨塔</button>
         <button data-track="f1circuit" style="grid-column: span 2;">F1 五圈正赛环道 (600m×5)</button>
+        <button data-track="f1gravity" style="grid-column: span 2;">F1 重力五圈环道 (无断崖 · 600m×5)</button>
       </div>
       <p class="hint" id="track-desc">经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！</p>
 
@@ -113,7 +116,7 @@
           <span>赛道宽度 (相对车宽)</span>
           <strong id="val-width">1.32× 贴身风火轮</strong>
         </div>
-        <input type="range" id="slider-width" min="1.15" max="3.6" step="0.05" value="1.32" />
+        <input type="range" id="slider-width" min="1.15" max="4.0" step="0.05" value="1.32" />
       </div>
 
       <div class="slider-row">
@@ -136,9 +139,11 @@
     <div id="car-tune-bar" class="panel-section hidden">
       <h2>调校目标车辆 TARGET CAR</h2>
       <div class="segmented" id="car-tune-selector">
-        <button data-car="0" class="active">红车 (1号)</button>
-        <button data-car="1" class="hidden">抹茶绿 (2号)</button>
-        <button data-car="2" class="hidden">珍珠白 (3号)</button>
+        <button data-car="0" class="active">红车</button>
+        <button data-car="1" class="hidden">抹茶绿</button>
+        <button data-car="2" class="hidden">珍珠白</button>
+        <button data-car="3" class="hidden">暗夜黑</button>
+        <button data-car="4" class="hidden">银箭W17</button>
       </div>
     </div>
 
@@ -248,6 +253,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=101"></script>
+  <script type="module" src="./src/main.js?v=102"></script>
 </body>
 </html>

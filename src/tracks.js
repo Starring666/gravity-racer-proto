@@ -27,10 +27,14 @@ export const TRACK_META = {
     name: 'F1五圈正赛环道',
     desc: '600m 首尾相连 F1 立体大奖赛环道（5 圈正赛制！）：起点加速带 → 360° 大回环 → 宽窄渐变发夹弯与 S 弯 → 11m 上坡断崖飞跃 → 爬坡加速回环，跑满 5 圈自动减速停稳！',
   },
+  f1gravity: {
+    name: 'F1重力五圈环道',
+    desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
+  },
 };
 
 export function buildTrackSpline(id) {
-  const isLoop = id === 'f1circuit';
+  const isLoop = id === 'f1circuit' || id === 'f1gravity';
   const totalLaps = isLoop ? 5 : 1;
   const finishS = isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
@@ -39,7 +43,7 @@ export function buildTrackSpline(id) {
   const n = Math.floor(length / ds);
   const pts = [];
 
-  let x = 0, y = isLoop ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = id === 'f1gravity' ? 68 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -56,7 +60,7 @@ export function buildTrackSpline(id) {
     w += 0.24 * (smoothC(150, 174, s) - smoothC(216, 232, s));
     // 技术 S 弯收窄至 0.82× 考验贴身走线
     w -= 0.36 * (smoothC(228, 246, s) - smoothC(296, 314, s));
-    // 断崖飞跃与落地区拓宽至 1.35×
+    // 后直道拓宽至 1.35×
     w += 0.17 * (smoothC(314, 330, s) - smoothC(384, 404, s));
     return w;
   };
@@ -71,7 +75,53 @@ export function buildTrackSpline(id) {
     let isGap = false;
     let widthMult = 1.0;
 
-    if (isLoop) {
+    if (id === 'f1gravity') {
+      // 600m 重力主导 5 圈闭环（无断崖！60m 落差，70% 赛段纯重力下坡 + 46m C¹ 平缓谷底/山顶过渡 + 上坡加速带）
+      widthMult = getF1WidthMult(s);
+      if (s >= 84 && s <= 144) {
+        const u = (s - 84) / 60;
+        pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
+        loopLatStep = (6.6 / 60) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+        bank = 0;
+      } else {
+        if (s < 84) {
+          // 48m 长缓和坡顶入俯冲（坡度绝不骤增，140+ km/h 牢牢贴地！）-> 平滑拉平入环
+          const up = smoothC(0, 48, s);
+          const dn = 1 - smoothC(62, 84, s);
+          slope = (-0.54 * up) * dn;
+        } else if (s < 174) {
+          slope = -0.15 * smoothC(144, 174, s);
+        } else if (s < 368) {
+          slope = -0.15; // 持续重力下坡段（过 180° 大发夹与 S 弯）
+        } else if (s < 414) {
+          // 46m 平缓谷底过渡（-0.15 下坡 -> +0.34 上坡）
+          const u = smoothC(368, 414, s);
+          slope = -0.15 * (1 - u) + 0.34 * u;
+        } else if (s < 554) {
+          slope = 0.34; // 稳健上坡回程段（配加速带）
+        } else {
+          // 44m 平缓山顶拉平回起点
+          slope = 0.34 * (1 - smoothC(554, 598, s));
+        }
+
+        const fgTurns = [
+          { a: 152, b: 224, ang:  1.00 * Math.PI }, // 180° 右大发夹弯
+          { a: 230, b: 266, ang: -0.35 * Math.PI }, // -63° 左技术 S 弯
+          { a: 270, b: 306, ang:  0.35 * Math.PI }, // +63° 右技术 S 弯
+          { a: 398, b: 456, ang:  0.55 * Math.PI }, // +99° 右谷底急弯
+          { a: 468, b: 526, ang:  0.45 * Math.PI }, // +81° 右爬坡回直道弯
+        ];
+        for (const t of fgTurns) {
+          if (s >= t.a && s <= t.b) {
+            const len = t.b - t.a;
+            const u = (s - t.a) / len;
+            curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+            break;
+          }
+        }
+        bank = 0.68 * Math.tanh(-curvature * 8.2);
+      }
+    } else if (id === 'f1circuit') {
       widthMult = getF1WidthMult(s);
       if (s >= 82 && s <= 142) {
         const u = (s - 82) / 60;
@@ -481,13 +531,18 @@ export function buildTrackSpline(id) {
     return bestS;
   }
 
-  const boostZones = isLoop
+  const boostZones = id === 'f1circuit'
     ? [
         { a: 2,   b: 54,  targetSpeed: 58.0, accel: 58.0 }, // 起点发车 & 冲环强力加速带 (~208 km/h)
         { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
         { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
       ]
-    : [];
+    : id === 'f1gravity'
+      ? [
+          { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
+          { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
+        ]
+      : [];
 
   return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pts, ds, sample, findNearestS, minY };
 }
@@ -543,7 +598,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   let s = 0;
   while (s < spline.length - (spline.isLoop ? 0.01 : 0.5)) {
     const a = spline.sample(s);
-    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || a.U.y < 0.72) ? 0.5 : 1.0;
+    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || a.U.y < 0.72) ? 0.5 : 1.0;
     const rawNext = s + segStep;
     const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
     const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
