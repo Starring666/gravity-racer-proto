@@ -1186,14 +1186,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             ptVel.copy(vAng).cross(rVec).add(vLin);
             const vOut = ptVel.dot(trackFrame.R) * wallSign;
 
-            // 在该触墙角点施加向内法向力（弹性 + 阻尼）：
-            // 前轮先蹭到墙时，r 在质心前方，τ = r × F 会纯物理地把车头自然推回直道，绝不靠作弊改旋转！
-            const wallF = Math.min(320, Math.max(0, pen * 420 + Math.max(0, vOut) * 28));
+            // 连续平滑的非线性弹簧-阻尼护栏力（无阶跃、无硬瞬移，彻底消除蹭墙高频抽搐！）
+            // 前轮先蹭到墙时，r 在质心前方，τ = r × F 会纯物理地把车头自然推回直道
+            const wallF = Math.min(520, Math.max(0, pen * 340 + pen * pen * 1800 + vOut * 30));
+            const vTan = ptVel.dot(trackFrame.T);
+            const wallDragF = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * (isSoap ? 0.0005 : wheelSpec.rollDrag) * wallF : 0;
+
             body.addForceAtPoint(
               {
-                x: -wallSign * trackFrame.R.x * wallF,
-                y: -wallSign * trackFrame.R.y * wallF,
-                z: -wallSign * trackFrame.R.z * wallF,
+                x: -wallSign * trackFrame.R.x * wallF + trackFrame.T.x * wallDragF,
+                y: -wallSign * trackFrame.R.y * wallF + trackFrame.T.y * wallDragF,
+                z: -wallSign * trackFrame.R.z * wallF + trackFrame.T.z * wallDragF,
               },
               { x: cWorld.x, y: cWorld.y, z: cWorld.z },
               true
@@ -1201,28 +1204,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
 
-        // 兜底硬边界：防止极高速下车身质心穿透出护栏外侧，同时保持弯道动能守恒
+        // 仅在极端高速穿墙危机时触发的柔和安全兜底（正常蹭墙完全由上面连续物理力平滑处理，不再硬拉瞬移！）
         const latCenter = relCenter.dot(trackFrame.R);
-        const maxCenterLat = Math.max(0.06, trackHalfWidth - 0.68);
-        if (Math.abs(latCenter) > maxCenterLat) {
+        const emergencyLat = Math.max(0.18, trackHalfWidth - 0.42);
+        if (Math.abs(latCenter) > emergencyLat) {
           const wallSign = Math.sign(latCenter);
           rubbingWall = wallSign;
-          const excess = Math.abs(latCenter) - maxCenterLat;
-          pThree.addScaledVector(trackFrame.R, -wallSign * excess);
+          const excess = Math.abs(latCenter) - emergencyLat;
+          pThree.addScaledVector(trackFrame.R, -wallSign * excess * 0.5);
           body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
-
-          const vT = vLin.dot(trackFrame.T);
-          const vR = vLin.dot(trackFrame.R);
-          const vU = vLin.dot(trackFrame.U);
-          if (vR * wallSign > 0) {
-            const planarSpeed = Math.hypot(Math.max(0, vT), vR);
-            const wallDecel = (isSoap ? 0.0005 : wheelSpec.rollDrag) * 22.0;
-            const keptSpeed = Math.max(0, planarSpeed - wallDecel * dt);
-            vLin.set(0, 0, 0)
-              .addScaledVector(trackFrame.T, keptSpeed)
-              .addScaledVector(trackFrame.U, vU);
-            body.setLinvel({ x: vLin.x, y: vLin.y, z: vLin.z }, true);
-          }
         }
       }
     }

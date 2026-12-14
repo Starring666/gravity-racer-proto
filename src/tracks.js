@@ -140,19 +140,43 @@ export function buildTrackSpline(id) {
     };
   }
 
-  // Project any 3D world point onto nearest spline s (for progress bar & finish line!)
+  // Project any 3D world point onto EXACT continuous spline s (eliminates 1m discrete stair-stepping jitter!)
+  const _ab = new THREE.Vector3();
+  const _ap = new THREE.Vector3();
+  const _proj = new THREE.Vector3();
   function findNearestS(worldPos, hintS) {
     const startIdx = Math.max(0, Math.floor((hintS - 12) / ds));
     const endIdx = Math.min(n, Math.ceil((hintS + 20) / ds));
-    let bestS = hintS;
+    let bestIdx = Math.max(startIdx, Math.min(endIdx, Math.round(hintS / ds)));
     let bestD2 = Infinity;
     for (let i = startIdx; i <= endIdx; i++) {
       const d2 = pts[i].pos.distanceToSquared(worldPos);
       if (d2 < bestD2) {
         bestD2 = d2;
-        bestS = pts[i].s;
+        bestIdx = i;
       }
     }
+
+    // Refine to exact continuous sub-segment projection on [bestIdx-1, bestIdx] and [bestIdx, bestIdx+1]
+    let bestS = pts[bestIdx].s;
+    let minSegD2 = bestD2;
+    const checkSeg = (i0, i1) => {
+      const a = pts[i0].pos;
+      const b = pts[i1].pos;
+      _ab.subVectors(b, a);
+      const lenSq = _ab.lengthSq();
+      if (lenSq < 1e-8) return;
+      _ap.subVectors(worldPos, a);
+      const t = Math.max(0, Math.min(1, _ap.dot(_ab) / lenSq));
+      _proj.copy(a).addScaledVector(_ab, t);
+      const d2 = _proj.distanceToSquared(worldPos);
+      if (d2 < minSegD2) {
+        minSegD2 = d2;
+        bestS = pts[i0].s + t * ds;
+      }
+    };
+    if (bestIdx > 0) checkSeg(bestIdx - 1, bestIdx);
+    if (bestIdx < n) checkSeg(bestIdx, bestIdx + 1);
     return bestS;
   }
 
