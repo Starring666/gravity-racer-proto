@@ -676,6 +676,25 @@ export function createSupercarVisual(isGhost = false) {
         envMapIntensity: 1.8,
       });
 
+  // 隔离赛道照明点光源：车漆/玻璃/碳纤只吃纯净展厅 HDRI 环境镜面反射与主太阳光，不受照赛道的 6 盏 PointLight 干扰！
+  if (!isGhost) {
+    const ignoreTrackPointLights = (mat) => {
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <lights_fragment_begin>',
+          THREE.ShaderChunk.lights_fragment_begin.replace(
+            'getPointLightInfo( pointLight, geometryPosition, directLight );',
+            'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
+          )
+        );
+      };
+      mat.customProgramCacheKey = () => 'car-ignore-track-pointlights';
+    };
+    ignoreTrackPointLights(paintMat);
+    ignoreTrackPointLights(glassMat);
+    ignoreTrackPointLights(carbonMat);
+  }
+
   // 100% 平直主面板 + 按二面角自适应 C 面倒角（最大 4cm）+ 全四边形角点补片
   const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.01 : 0.04);
 
