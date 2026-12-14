@@ -1687,7 +1687,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     if (speed > 0.05) {
-      const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0);
+      // 腾空时车体迎风面积增大（2.2× 气动阻力），防止飞起后失控加速；着地时保持低风阻
+      const airGroundMult = groundedCount === 0 ? 2.2 : 1.0;
+      const cAir = 0.0055 * wheelSpec.airMult * (modSpec.airMult || 1.0) * airGroundMult;
       // 强力尾流减阻（最高降低 90% 空气阻力）+ 强劲低压弹弓吸力前推（明显追近反超！）
       const dragMult = 1.0 - 0.90 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
@@ -1721,9 +1723,20 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 5. Spoiler Downforce & Mid-Air Stabilization
-    if (config.mod === 'spoiler') {
-      const df = modSpec.downforce * speed * speed;
-      body.addForce({ x: -upW.x * df, y: -upW.y * df, z: -upW.z * df }, true);
+    // 严格遵守空气动力学定律：下压力方向必须垂直于速度向量 vLin（绝不做正功！彻底根治腾空抬头时尾翼变“火箭推进器”越飞越快的严重 Bug！）
+    if (config.mod === 'spoiler' && speed > 1.0) {
+      const vAirFwd = Math.max(0, vLin.dot(fwdW));
+      const df = Math.min(mass * 38, modSpec.downforce * vAirFwd * vAirFwd);
+      if (df > 0.1) {
+        const vHat = vLin.clone().divideScalar(speed);
+        const dfDir = upW.clone().negate();
+        // 剥离任何沿速度方向的分量，保证下压力严格垂直于气流、永远不会凭空加速！
+        dfDir.addScaledVector(vHat, -dfDir.dot(vHat));
+        if (dfDir.lengthSq() > 1e-4) {
+          dfDir.normalize();
+          body.addForce({ x: dfDir.x * df, y: dfDir.y * df, z: dfDir.z * df }, true);
+        }
+      }
       if (groundedCount === 0) {
         body.setAngvel(
           {
