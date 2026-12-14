@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=25';
-import { buildRapierCar } from './car.js?v=25';
-import { GhostSystem } from './ghost.js?v=25';
-import { drawAttitudeHUD } from './hud.js?v=25';
-import { LATEST_BUILD } from './changelog.js?v=25';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=26';
+import { buildRapierCar } from './car.js?v=26';
+import { GhostSystem } from './ghost.js?v=26';
+import { drawAttitudeHUD } from './hud.js?v=26';
+import { LATEST_BUILD } from './changelog.js?v=26';
 
 // --- App State ---
 const state = {
@@ -45,7 +45,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 0.86; // 整体亮度压低至原来的 75%
 container.appendChild(renderer.domElement);
 
 function resizeHud() {
@@ -132,7 +132,7 @@ for (let x = -40; x <= 320; x += 28) {
 // Driving straight under each ceiling lightbox genuinely sweeps real specular reflections from nose to tail!
 const activeCeilingLights = [];
 for (let i = 0; i < 4; i++) {
-  const pl = new THREE.PointLight(0xf6f9ff, 1800, 120, 1.8);
+  const pl = new THREE.PointLight(0xf6f9ff, 1200, 120, 1.8);
   scene.add(pl);
   activeCeilingLights.push(pl);
 }
