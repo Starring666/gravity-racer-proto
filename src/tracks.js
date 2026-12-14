@@ -40,45 +40,46 @@ export function buildTrackSpline(id) {
     let isGap = false;
 
     if (id === 'coaster') {
-      // 无断崖极限过山车：72m 大俯冲 -> 360° 垂直立体回环(R=8.5m, 侧移7.5m防自交) -> 180°右U弯 -> 270°左螺旋 -> 180°右U弯 -> 180°左U弯 -> 冲刺！
+      // 无断崖极限过山车：72m 大俯冲 -> 真实水滴形克洛索缓和 360° 垂直大回环(入环半径17.1m防铲底、顶环8.2m 2.6G稳吸) -> 180°右U弯 -> 270°左螺旋 -> 双U弯！
       const loopStart = 72;
-      const loopLen = 54; // 2π * 8.6m ≈ 54m
+      const loopLen = 70; // 真实过山车水滴形缓和回环（高 ~19.2m，侧移 8.5m 绝不相交）
       const loopEnd = loopStart + loopLen;
 
       if (s < loopStart) {
-        // 平滑过渡到水平入环（末端 10m 渐平，防止入环底端瞬间折角）
-        if (s < 60) slope = -0.68;
+        // 末端 14m 平滑拉平入环
+        if (s < 58) slope = -0.68;
         else {
-          const u = (s - 60) / 12;
+          const u = (s - 58) / 14;
           slope = -0.68 * Math.cos(u * Math.PI * 0.5);
         }
       } else if (s <= loopEnd) {
-        // 360° 垂直过山车回环：pitch 从 0 平滑转满 2π，同时沿横向 r0 平滑错开 7.5m 避免轨道相交！
+        // 真实过山车水滴形克洛索环 (Clothoid Teardrop Loop)：
+        // pitch(u) = 2πu - 0.35*sin(2πu) -> 入环/出环半径 17.1m 平缓不铲车头，环顶收紧至 8.2m 保持 2.6G 倒立稳贴！
         const u = (s - loopStart) / loopLen;
-        pitch = u * Math.PI * 2.0;
-        loopLatStep = (7.5 / loopLen) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
+        pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
+        loopLatStep = (8.5 / loopLen) * (1 - Math.cos(u * Math.PI * 2.0)) * ds;
         bank = 0;
       } else {
         // 出环后连续下坡 + 多重 U 弯 + 270° 螺旋下潜
-        if (s < 140) slope = -0.22 * ((s - loopEnd) / 14);
-        else if (s < 200) slope = -0.22;
-        else if (s < 284) slope = -0.24; // 270° 螺旋下潜
-        else if (s < 350) slope = -0.20;
-        else if (s < 412) slope = -0.18;
+        if (s < 156) slope = -0.22 * ((s - loopEnd) / 14);
+        else if (s < 216) slope = -0.22;
+        else if (s < 296) slope = -0.24; // 270° 螺旋下潜
+        else if (s < 358) slope = -0.20;
+        else if (s < 416) slope = -0.18;
         else slope = -0.12;
 
-        if (s >= 136 && s <= 200) {
-          const u = (s - 136) / 64;
+        if (s >= 152 && s <= 216) {
+          const u = (s - 152) / 64;
           curvature = (Math.PI / 64) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 右 U 弯
-        } else if (s >= 204 && s <= 284) {
-          const u = (s - 204) / 80;
-          curvature = -(1.5 * Math.PI / 80) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 270° 左螺旋弯！
-        } else if (s >= 288 && s <= 350) {
-          const u = (s - 288) / 62;
-          curvature = (Math.PI / 62) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 右 U 弯
-        } else if (s >= 354 && s <= 414) {
-          const u = (s - 354) / 60;
-          curvature = -(Math.PI / 60) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 左 U 弯
+        } else if (s >= 220 && s <= 296) {
+          const u = (s - 220) / 76;
+          curvature = -(1.5 * Math.PI / 76) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 270° 左螺旋弯！
+        } else if (s >= 300 && s <= 358) {
+          const u = (s - 300) / 58;
+          curvature = (Math.PI / 58) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 右 U 弯
+        } else if (s >= 362 && s <= 418) {
+          const u = (s - 362) / 56;
+          curvature = -(Math.PI / 56) * (Math.PI * 0.5) * Math.sin(Math.PI * u); // 180° 左 U 弯
         }
         bank = -curvature * 7.2;
       }
