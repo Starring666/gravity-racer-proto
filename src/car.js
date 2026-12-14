@@ -105,7 +105,10 @@ function buildUnifiedBeveledCar(taggedFaces, bevelWidth = 0.022) {
     }
   }
 
-  // 2. Bridge EVERY shared edge (including paint↔glass↔carbon!) with a fine curved C-bevel
+  // 2. Bridge EVERY shared edge with a TRUE G1-continuous CAD Tangent Circular Arc Fillet!
+  // Curvature & radius R are computed dynamically from the exact dihedral angle theta = acos(n0·n1) between the two faces,
+  // guaranteeing P(0)=a0, P(1)=a1 with exact tangent continuity (NEVER sunken in!)
+  const ARC_SEGS = 4;
   for (const list of edgeMap.values()) {
     if (list.length !== 2) continue;
     const e0 = list[0];
@@ -120,14 +123,42 @@ function buildUnifiedBeveledCar(taggedFaces, bevelWidth = 0.022) {
     if (nMid.lengthSq() < 1e-4) nMid.copy(n0);
     else nMid.normalize();
 
-    const gapA = a0.distanceTo(a1);
-    const gapB = b0.distanceTo(b1);
-    const aMid = new THREE.Vector3().addVectors(a0, a1).multiplyScalar(0.5).addScaledVector(nMid, gapA * 0.22);
-    const bMid = new THREE.Vector3().addVectors(b0, b1).multiplyScalar(0.5).addScaledVector(nMid, gapB * 0.22);
+    const cosTheta = THREE.MathUtils.clamp(n0.dot(n1), -0.999, 0.999);
+    const theta = Math.acos(cosTheta);
 
-    // Each half of the C-bevel inherits its own adjacent face's material!
-    pushOrientedQuad(e0.matIdx, a0, b0, bMid, aMid, n0, n0, nMid, nMid, nMid);
-    pushOrientedQuad(e1.matIdx, aMid, bMid, b1, a1, nMid, nMid, n1, n1, nMid);
+    // Helper: sample exact tangent circular arc point & normal at u in [0, 1] between pStart and pEnd
+    const sampleArc = (pStart, pEnd, u) => {
+      const chordVec = new THREE.Vector3().subVectors(pEnd, pStart);
+      const chordLen = chordVec.length();
+      if (theta < 0.04 || chordLen < 1e-5) {
+        return {
+          pt: new THREE.Vector3().lerpVectors(pStart, pEnd, u),
+          n: new THREE.Vector3().lerpVectors(n0, n1, u).normalize(),
+        };
+      }
+      const halfT = theta * 0.5;
+      const R = chordLen / (2 * Math.sin(halfT));
+      const tDir = chordVec.divideScalar(chordLen);
+      const chordMid = new THREE.Vector3().addVectors(pStart, pEnd).multiplyScalar(0.5);
+      // Circle center O sits at chordMid - nMid * R * cos(theta/2)
+      const O = chordMid.clone().addScaledVector(nMid, -R * Math.cos(halfT));
+      const ang = (u - 0.5) * theta;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const pt = O.clone().addScaledVector(nMid, R * ca).addScaledVector(tDir, R * sa);
+      const n = new THREE.Vector3().addScaledVector(nMid, ca).addScaledVector(tDir, sa).normalize();
+      return { pt, n };
+    };
+
+    for (let s = 0; s < ARC_SEGS; s++) {
+      const u0 = s / ARC_SEGS;
+      const u1 = (s + 1) / ARC_SEGS;
+      const A0 = sampleArc(a0, a1, u0);
+      const A1 = sampleArc(a0, a1, u1);
+      const B0 = sampleArc(b0, b1, u0);
+      const B1 = sampleArc(b0, b1, u1);
+      const matIdx = s < ARC_SEGS / 2 ? e0.matIdx : e1.matIdx;
+      pushOrientedQuad(matIdx, A0.pt, B0.pt, B1.pt, A1.pt, A0.n, B0.n, B1.n, A1.n, nMid);
+    }
   }
 
   // 3. Watertight corner caps at every vertex where 3+ faces meet
