@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=107';
+import { WHEELS, MODS } from './parts.js?v=108';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -905,14 +905,14 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const s_chin   = V( 1.60, -0.135, 0.66);
   const s_bumper = V( 1.62, -0.025, 0.67);
   const s_nose   = V( 1.60,  0.075, 0.66);
-  const s_fendF  = V( 1.36,  0.245, 0.69);
-  const s_fendM  = V( 1.00,  0.355, 0.72);
-  const s_fendR  = V( 0.62,  0.310, 0.71);
-  const s_doorF  = V( 0.34,  0.290, 0.71);
-  const s_doorM  = V(-0.10,  0.300, 0.71);
-  const s_haunchF= V(-0.54,  0.370, 0.74);
-  const s_haunchM= V(-0.92,  0.410, 0.77);
-  const s_haunchR= V(-1.32,  0.375, 0.76);
+  const s_fendF  = V( 1.36,  0.265, 0.69);
+  const s_fendM  = V( 1.00,  0.390, 0.72);
+  const s_fendR  = V( 0.62,  0.325, 0.71);
+  const s_doorF  = V( 0.34,  0.295, 0.71);
+  const s_doorM  = V(-0.10,  0.305, 0.71);
+  const s_haunchF= V(-0.54,  0.380, 0.74);
+  const s_haunchM= V(-0.92,  0.435, 0.77);
+  const s_haunchR= V(-1.32,  0.385, 0.76);
   const s_tailO  = V(-1.66,  0.335, 0.72);
 
   const fb_top   = V(-0.43,  0.515, 0.49);
@@ -938,10 +938,10 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const t_outL   = V(-1.67, -0.035, 0.675);
   const t_diffO  = V(-1.58, -0.135, 0.625);
 
-  // 5. TRUE SEMICIRCULAR CRYSTAL WHEEL ARCHES (hugging bold r≈0.34m matte-black tires with ZERO poke-through!)
+  // 5. TRUE SEMICIRCULAR CRYSTAL WHEEL ARCHES (concentric with bold r=0.255..0.295m pure-black concave wheels!)
   const makeArch = (cx, cy, rArch, zLip, zIn, maxTubY) => {
     const lip = [], tub = [];
-    const degs = [-16, 18, 54, 90, 126, 162, 196];
+    const degs = [-38, -6, 36, 90, 144, 186, 218];
     for (const d of degs) {
       const ang = (d * Math.PI) / 180;
       const px = cx + Math.cos(ang) * rArch;
@@ -953,8 +953,8 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
     return [lip, tub];
   };
 
-  const [fLip, fTub] = makeArch(1.00, -0.055, 0.365, 0.750, 0.42, 0.215);
-  const [rLip, rTub] = makeArch(-0.92, -0.045, 0.375, 0.775, 0.42, 0.285);
+  const [fLip, fTub] = makeArch(1.00, 0.065, 0.285, 0.750, 0.42, 0.220);
+  const [rLip, rTub] = makeArch(-0.92, 0.070, 0.295, 0.775, 0.42, 0.295);
 
   // 6. STITCH ALL FEATURE-LINE ZONES INTO OPTICALLY FLAT CRYSTAL TRIANGLES!
   // A. Front Chin Grille, Nose & Sweeping Crystal Hood
@@ -1421,7 +1421,8 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   // 4) Auto-derive 4 wheel anchor positions (tucked cleanly inside real body half-width; F40 sits flush inside open arches while staying >= 4.8cm inside fender & >= 7.3cm inside guardrail hull!)
   const wheelBaseHalf = Math.max(0.45, halfL * 0.56);
   const wheelInset = options.wheelInset !== undefined ? options.wheelInset : 0.14;
-  const wheelZ = Math.max(0.24, (halfW - wheelInset) - wheelSpec.width * 0.5);
+  const effWheelW = options.wheelWidthOverride !== undefined ? options.wheelWidthOverride : wheelSpec.width;
+  const wheelZ = Math.max(0.24, (halfW - wheelInset) - effWheelW * 0.5);
   const wheelAnchorY = minY + 0.18;
   const wheelAnchors = [
     new THREE.Vector3(centerX + wheelBaseHalf, wheelAnchorY, centerZ - wheelZ), // FL
@@ -1479,8 +1480,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     paintMat = built.paintMat;
     carbonMat = built.carbonMat;
   }
+  const isF40 = options.model === 'f40';
+  const f40WheelW = Math.min(0.26, wheelSpec.width * 1.80);
   const profile = extractCarPhysicsProfile(rootGroup, wheelSpec, {
-    wheelInset: options.model === 'f40' ? 0.048 : 0.14,
+    wheelInset: isF40 ? 0.048 : 0.14,
+    wheelWidthOverride: isF40 ? f40WheelW : undefined,
   });
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
 
@@ -1715,12 +1719,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
   const wheelMeshes = [];
 
-  // 磨砂哑光轮胎与磨砂喷砂轮毂（无刺眼反光）
+  // 磨砂哑光轮胎（F40 采用纯正深黑雕塑感材质 + 两段式内凹深碟轮毂，零灰色发白、零杂乱辐条）
   const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x202328,
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.12,
+    color: isF40 ? 0x050608 : 0x202328,
+    roughness: isF40 ? 0.58 : 0.94,
+    metalness: isF40 ? 0.14 : 0.0,
+    envMapIntensity: isF40 ? 0.28 : 0.12,
   });
   const rimMat = new THREE.MeshStandardMaterial({
     color: wheelSpec.rimColor,
@@ -1736,21 +1740,46 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   });
 
   // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
-  const isF40 = options.model === 'f40';
-  const r = isF40 ? wheelSpec.radius * 1.18 : wheelSpec.radius;
+  // F40: bold oversized diameter (standard r=0.255m, monster r=0.299m — bigger than old monster even on standard!)
+  // + 2-stage deep-dish concave monoblock wheel profile: outer tire sidewall -> stepped inward lip -> diagonal concave dish cone!
+  const r = isF40 ? (wheelSpec.radius * 1.10 + 0.079) : wheelSpec.radius;
   const wheelVisualLift = r - wheelSpec.radius;
-  const hw = wheelSpec.width * 0.5;
+  const hw = (isF40 ? f40WheelW : wheelSpec.width) * 0.5;
   const cBev = Math.min(0.055, hw * 0.35);
-  const tireProfile = [
-    new THREE.Vector2(isF40 ? 0.0 : r * 0.56, -hw),
-    new THREE.Vector2(r - cBev, -hw),
-    new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
-    new THREE.Vector2(r, -hw + cBev),
-    new THREE.Vector2(r,  hw - cBev),
-    new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
-    new THREE.Vector2(r - cBev,  hw),
-    new THREE.Vector2(isF40 ? 0.0 : r * 0.56,  hw),
-  ];
+  const stepIn = Math.min(0.042, hw * 0.42);
+  const dishDepth = Math.min(0.095, hw * 0.86);
+  const tireProfile = isF40
+    ? [
+        // Left face (-hw): deep center hub -> diagonal concave dish -> stepped inner lip -> outer tire sidewall
+        new THREE.Vector2(0.001,     -hw + dishDepth),
+        new THREE.Vector2(r * 0.16,  -hw + dishDepth),
+        new THREE.Vector2(r * 0.64,  -hw + stepIn),
+        new THREE.Vector2(r * 0.69,  -hw + stepIn),
+        new THREE.Vector2(r * 0.70,  -hw),
+        new THREE.Vector2(r - cBev,  -hw),
+        new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
+        new THREE.Vector2(r, -hw + cBev),
+        // Tire tread across width
+        new THREE.Vector2(r,  hw - cBev),
+        new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
+        new THREE.Vector2(r - cBev,  hw),
+        // Right face (+hw): outer tire sidewall -> stepped inner lip -> diagonal concave dish -> deep center hub
+        new THREE.Vector2(r * 0.70,   hw),
+        new THREE.Vector2(r * 0.69,   hw - stepIn),
+        new THREE.Vector2(r * 0.64,   hw - stepIn),
+        new THREE.Vector2(r * 0.16,   hw - dishDepth),
+        new THREE.Vector2(0.001,      hw - dishDepth),
+      ]
+    : [
+        new THREE.Vector2(r * 0.56, -hw),
+        new THREE.Vector2(r - cBev, -hw),
+        new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
+        new THREE.Vector2(r, -hw + cBev),
+        new THREE.Vector2(r,  hw - cBev),
+        new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
+        new THREE.Vector2(r - cBev,  hw),
+        new THREE.Vector2(r * 0.56,  hw),
+      ];
   const roundedTireGeo = new THREE.LatheGeometry(tireProfile, 48);
   roundedTireGeo.rotateX(Math.PI / 2);
 
