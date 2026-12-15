@@ -347,22 +347,22 @@ body.panel-collapsed .hud-top {
   top: 76px;
   left: 16px;
   z-index: 12;
-  width: 236px;
-  background: rgba(19, 20, 28, 0.93);
+  width: 214px;
+  background: transparent;
   border-radius: 0;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   border-bottom: 2px solid #e10600;
-  overflow: hidden;
+  overflow: visible;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
 }
 
 .f1-topbar {
   height: 3px;
   background: #e10600;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, calc(100% - 7px) 100%, 0 100%);
 }
 
 .f1-header {
@@ -376,6 +376,7 @@ body.panel-collapsed .hud-top {
   font-weight: 800;
   letter-spacing: 0.1em;
   color: #f3f4f8;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
 }
 
 .f1-logo {
@@ -442,29 +443,30 @@ body.panel-collapsed .hud-top {
 }
 
 .f1-fl-badge {
+  position: absolute;
+  left: 100%;
+  top: 0;
   width: 0;
-  height: 22px;
+  height: 31px;
   background: #a81cff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
   overflow: hidden;
   opacity: 0;
-  margin-left: 0;
-  transition: width 0.22s ease, opacity 0.22s ease, margin-left 0.22s ease;
+  pointer-events: none;
+  transition: width 0.22s ease, opacity 0.22s ease;
 }
 
 .f1-row.has-fl .f1-fl-badge {
-  width: 22px;
+  width: 30px;
   opacity: 1;
-  margin-left: 4px;
-  box-shadow: 0 0 10px rgba(168, 28, 255, 0.65);
+  box-shadow: 2px 0 12px rgba(168, 28, 255, 0.55);
 }
 
 .f1-fl-badge svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   stroke: #ffffff;
   fill: none;
   stroke-width: 1.9;
