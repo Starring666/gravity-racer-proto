@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=109';
+import { WHEELS, MODS } from './parts.js?v=110';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -807,12 +807,14 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, liv
  * - True Ferrari F40 proportions (3.44m × 1.56m × 0.90m, ultra-low width/height = 1.73!)
  * - Pure flat-faceted gemstone shading (`flatShading: true`) + Box-Projected Studio Environment Map reflections so every triangle flashes like a cut ruby!
  */
-export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
+export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, livery = null) {
   const group = new THREE.Group();
+  const isW17 = !isGhost && livery === 'w17';
+  const M_ACC = isW17 ? 7 : 0; // W17 银灰-马石油绿直接融入车身原生三角晶面，零外挂绿条！
 
   const verts = [];
   const tris = []; // { a, b, c, mat }
-  // mat: 0=paint(red ruby crystal), 1=glass(obsidian crystal), 2=carbon(matte dark), 3=whiteLamp, 4=amberLamp, 5=redLamp, 6=chrome
+  // mat: 0=paint, 1=glass, 2=carbon, 3=whiteLamp, 4=amberLamp, 5=redLamp, 6=chrome, 7=w17TealCrystal
 
   const V = (x, y, z) => {
     verts.push([x, y, z]);
@@ -959,12 +961,12 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   // 6. STITCH ALL FEATURE-LINE ZONES INTO OPTICALLY FLAT CRYSTAL TRIANGLES!
   // A. Front Chin Grille, Nose & Sweeping Crystal Hood
   QS(c_chin, i_chin, i_grille, c_grille, 2, 0);
-  QS(i_chin, s_chin, s_bumper, i_grille, 0, 1);
-  QS(c_grille, i_grille, i_nose, c_nose, 0, 0);
+  QS(i_chin, s_chin, s_bumper, i_grille, M_ACC, 1);
+  QS(c_grille, i_grille, i_nose, c_nose, M_ACC, 0);
   QS(i_grille, s_bumper, s_nose, i_nose, 0, 1);
 
   QS(c_nose,  i_nose,  i_hood1, c_hood1, 0, 0,  0.008);
-  QS(c_hood1, i_hood1, i_hood2, c_hood2, 0, 1, -0.012); // recessed NACA valley
+  QS(c_hood1, i_hood1, i_hood2, c_hood2, M_ACC, 1, -0.012); // recessed NACA valley (W17 teal crystal inset!)
   QS(c_hood2, i_hood2, i_cowl,  c_cowl,  0, 0,  0.008);
 
   QS(i_nose,  s_nose,  s_fendF, i_hood1, 0, 0,  0.014);
@@ -990,9 +992,9 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   QS(c_lex1,  i_lex1,  i_lex2, c_lex2, 1, 1, -0.006);
   QS(c_lex2,  i_lex2,  i_tailT, c_tailT, 1, 0);
 
-  QS(i_rrear, fb_top,  fb_mid,  i_lex1,  0, 0, 0.008);
+  QS(i_rrear, fb_top,  fb_mid,  i_lex1,  M_ACC, 0, 0.008);
   QS(i_lex1,  fb_mid,  fb_rear, i_lex2,  0, 1, 0.008);
-  QS(i_lex2,  fb_rear, s_tailO, i_tailT, 0, 0, 0.006);
+  QS(i_lex2,  fb_rear, s_tailO, i_tailT, M_ACC, 0, 0.006);
 
   QS(fb_top,  s_haunchF, s_haunchM, fb_mid,  0, 0, 0.016);
   QS(fb_mid,  s_haunchM, s_haunchR, fb_rear, 0, 1, 0.014);
@@ -1025,8 +1027,8 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   // E. Mid-Body Doors, Pininfarina Waist Crease & Side Intake Scoop
   QS(s_fendR, w_midF, w_midC, s_doorF, 0, 0, 0.012);
   TS(s_doorF, w_midC, s_doorM, 0);
-  QS(s_doorM, w_midC, w_midR, s_haunchF, 0, 1, -0.014);
-  QS(w_midF, k_midF, k_midC, w_midC, 0, 1, 0.008);
+  QS(s_doorM, w_midC, w_midR, s_haunchF, M_ACC, 1, -0.014);
+  QS(w_midF, k_midF, k_midC, w_midC, M_ACC, 1, 0.008);
   QS(w_midC, k_midC, k_midR, w_midR, 0, 0, 0.008);
 
   // F. Radial Rear Wheel Arch Fan & Rear Quarter
@@ -1091,10 +1093,10 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const e3 = V(-1.69, 0.580, 0.715);
   const eO = V(-1.51, 0.470, 0.768);
   const eI = V(-1.51, 0.470, 0.702);
-  for (const [a, b, c] of [
-    [e0, e1, eO], [e1, e3, eO], [e3, e2, eO], [e2, e0, eO],
-    [e1, e0, eI], [e3, e1, eI], [e2, e3, eI], [e0, e2, eI],
-  ]) TS(a, b, c, 0);
+  for (const [a, b, c, m] of [
+    [e0, e1, eO, 0], [e1, e3, eO, M_ACC], [e3, e2, eO, 0], [e2, e0, eO, M_ACC],
+    [e1, e0, eI, 0], [e3, e1, eI, M_ACC], [e2, e3, eI, 0], [e0, e2, eI, M_ACC],
+  ]) TS(a, b, c, m);
 
   const wZ = [0.0, 0.38, 0.725];
   const wRing = wZ.map((z) => {
@@ -1110,7 +1112,8 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
     const a = wRing[s], b = wRing[s + 1];
     for (let k = 0; k < 4; k++) {
       const kn = (k + 1) % 4;
-      QS(a[k], b[k], b[kn], a[kn], 0, (s + k) % 2);
+      const wMat = (k === 1 || k === 3) ? M_ACC : 0;
+      QS(a[k], b[k], b[kn], a[kn], wMat, (s + k) % 2);
     }
   }
 
@@ -1166,7 +1169,7 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   }
 
   // Build crisp non-indexed optically flat crystal BufferGeometries per material!
-  const matCount = 7;
+  const matCount = 8;
   const buckets = Array.from({ length: matCount }, () => []);
   for (const { a, b, c, mat } of tris) {
     const p0 = verts[a], p1 = verts[b], p2 = verts[c];
@@ -1223,6 +1226,18 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xcbd2dc, roughness: 0.20, metalness: 0.92, flatShading: true, side: THREE.DoubleSide,
   });
+  const tealMat = isGhost
+    ? paintMat
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x00d2be, // 2027 梅赛德斯 W17 马石油青绿原生晶面
+        roughness: 0.045,
+        metalness: 0.30,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 1.05,
+        flatShading: true,
+        side: THREE.DoubleSide,
+      });
 
   if (!isGhost) {
     const envBoxMin = new THREE.Vector3(-120, -40, -140);
@@ -1266,16 +1281,17 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
     applyCarReflectionShader(paintMat);
     applyCarReflectionShader(glassMat);
     applyCarReflectionShader(carbonMat);
+    applyCarReflectionShader(tealMat);
   }
 
-  const mats = [paintMat, glassMat, carbonMat, whiteLampMat, amberLampMat, redLampMat, chromeMat];
+  const mats = [paintMat, glassMat, carbonMat, whiteLampMat, amberLampMat, redLampMat, chromeMat, tealMat];
   for (let m = 0; m < matCount; m++) {
     if (buckets[m].length === 0) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(buckets[m], 3));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mats[m]);
-    if (!isGhost && m <= 2) {
+    if (!isGhost && (m <= 2 || m === 7)) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     }
@@ -1470,7 +1486,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     paintMat = new THREE.MeshPhysicalMaterial({ color: paintColor, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 });
     carbonMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, roughness: 0.16, metalness: 0.45, clearcoat: 0.9 });
   } else if (options.model === 'f40') {
-    const built = createFerrariF40Visual(false, paintColor);
+    const built = createFerrariF40Visual(false, paintColor, options.livery || null);
     rootGroup = built.group;
     paintMat = built.paintMat;
     carbonMat = built.carbonMat;

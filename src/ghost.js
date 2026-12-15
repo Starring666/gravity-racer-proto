@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSupercarVisual } from './car.js';
+import { createFerrariF40Visual } from './car.js?v=110';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 
@@ -11,7 +11,7 @@ export class GhostSystem {
     this.lastSampleTime = -1;
     this.bestRun = null;
 
-    const { group } = createSupercarVisual(true);
+    const { group } = createFerrariF40Visual(true);
     this.mesh = group;
     this.mesh.visible = false;
     this.scene.add(this.mesh);

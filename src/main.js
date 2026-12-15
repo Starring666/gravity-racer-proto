@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=109';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=109';
-import { GhostSystem } from './ghost.js?v=109';
-import { drawAttitudeHUD } from './hud.js?v=109';
-import { LATEST_BUILD } from './changelog.js?v=109';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=110';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=110';
+import { GhostSystem } from './ghost.js?v=110';
+import { drawAttitudeHUD } from './hud.js?v=110';
+import { LATEST_BUILD } from './changelog.js?v=110';
 
 function makeDefaultCarConfig() {
   return {
@@ -209,11 +209,11 @@ const floorMesh = createGridFloor();
 let world = null;
 let currentTrack = null;
 const CAR_META = [
-  { idx: 0, code: 'F40', name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null, model: 'f40' },
-  { idx: 1, code: 'MTC', name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null, model: null },
-  { idx: 2, code: 'WHT', name: '珍珠白',  colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null, model: null },
-  { idx: 3, code: 'BLK', name: '暗夜黑',  colorCss: '#2c303a', paintColor: 0x16181e, livery: null, model: null },
-  { idx: 4, code: 'W17', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17', model: null },
+  { idx: 0, code: 'F40', name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null,  model: 'f40' },
+  { idx: 1, code: 'MTC', name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null,  model: 'f40' },
+  { idx: 2, code: 'WHT', name: '珍珠白',  colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null,  model: 'f40' },
+  { idx: 3, code: 'BLK', name: '暗夜黑',  colorCss: '#2c303a', paintColor: 0x16181e, livery: null,  model: 'f40' },
+  { idx: 4, code: 'W17', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17', model: 'f40' },
 ];
 const carEntities = [null, null, null, null, null];
 const carS = [5, 5, 5, 5, 5];
