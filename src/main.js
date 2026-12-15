@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=108';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=108';
-import { GhostSystem } from './ghost.js?v=108';
-import { drawAttitudeHUD } from './hud.js?v=108';
-import { LATEST_BUILD } from './changelog.js?v=108';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=109';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=109';
+import { GhostSystem } from './ghost.js?v=109';
+import { drawAttitudeHUD } from './hud.js?v=109';
+import { LATEST_BUILD } from './changelog.js?v=109';
 
 function makeDefaultCarConfig() {
   return {
@@ -336,6 +336,8 @@ function rebuildCar() {
     carSpeeds[idx] = 0;
     carSpringRefs[idx].fired = false;
     carRaceStates[idx].prevS = slot.s;
+    carRaceStates[idx].maxDist = slot.s;
+    carRaceStates[idx].noProgressTimer = 0;
     carEntities[idx] = buildRapierCar(
       { ...state.config, ...state.carConfigs[idx] },
       fr,
@@ -505,7 +507,7 @@ if (f1RowsEl) {
     const row = e.target.closest('.f1-row');
     if (!row) return;
     const idx = Number(row.dataset.focusCar);
-    if (getActiveCarIndices().includes(idx)) {
+    if (getActiveCarIndices().includes(idx) && carEntities[idx]) {
       state.focusCar = idx;
       updateFocusCarBtn();
       updateF1Leaderboard();
@@ -532,6 +534,8 @@ function resetToGarage() {
     rs.prevS = startS0;
     rs.finishTime = null;
     rs.stallTimer = 0;
+    rs.maxDist = startS0;
+    rs.noProgressTimer = 0;
     rs.telemetry = null;
     rs.prevRank = i;
   }
@@ -593,8 +597,24 @@ function onCarDNF(idx) {
   const rs = carRaceStates[idx];
   if (rs.status !== 'racing') return;
   rs.status = 'dnf';
+  // DNF 后立即将车辆从地图与物理世界中移除，避免残骸堵塞赛道或干扰后续车辆
+  if (carEntities[idx]) {
+    carEntities[idx].dispose();
+    carEntities[idx] = null;
+  }
+  carSpeeds[idx] = 0;
+  // 若镜头正跟拍该 DNF 车辆，自动无缝切换到仍在场上比赛（或已完赛）的下一辆车
+  if (state.focusCar === idx) {
+    const active = getActiveCarIndices();
+    const nextAlive = active.find((i) => carEntities[i] && carRaceStates[i].status === 'racing')
+      ?? active.find((i) => carEntities[i]);
+    if (nextAlive !== undefined) {
+      state.focusCar = nextAlive;
+      updateFocusCarBtn();
+    }
+  }
   if (raceBanner && !raceComplete) {
-    raceBanner.textContent = `⚠️ ${CAR_META[idx].name} 冲出赛道 / 未完赛 (OUT)`;
+    raceBanner.textContent = `⚠️ ${CAR_META[idx].name} 无法继续前进 / 出界淘汰 (OUT)`;
     raceBanner.classList.remove('hidden');
   }
   checkAllCarsResolved();
@@ -757,7 +777,7 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (!carEntities[0] || !currentTrack) return;
+  if (!currentTrack) return;
 
   const activeIndicesNow = getActiveCarIndices();
   if (state.mode === 'racing') {
@@ -856,29 +876,48 @@ function animate(now) {
       const fellIntoVoid = tel.pos.y < currentTrack.floorY + 0.8 || tel.pos.y < trackYHere - 14;
       if (fellIntoVoid) {
         onCarDNF(idx);
-      } else if (isLoop) {
-        // 检测正向跨越 s = 600m -> 0m 终点线（防止起步倒退误计圈）
-        if (rs.prevS > lapLen * 0.72 && carS < lapLen * 0.28) {
-          rs.lap++;
-          if (rs.lap > totalLaps) {
-            onCarFinished(idx);
-          } else if (raceBanner && !raceComplete) {
-            raceBanner.textContent = `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
-            raceBanner.classList.remove('hidden');
-          }
-        } else if (state.raceTime > 3.5 && tel.speedKmh < 1.8) {
-          rs.stallTimer += dt;
-          if (rs.stallTimer > 2.4) onCarDNF(idx);
-        } else {
-          rs.stallTimer = 0;
-        }
-      } else if (carS >= finS) {
-        onCarFinished(idx);
-      } else if (state.raceTime > 3.2 && tel.speedKmh < 1.8) {
-        rs.stallTimer += dt;
-        if (rs.stallTimer > 2.2) onCarDNF(idx);
       } else {
-        rs.stallTimer = 0;
+        // 1) 优先判定是否冲线 / 完圈
+        let justFinished = false;
+        if (isLoop) {
+          // 检测正向跨越 s = 600m -> 0m 终点线（防止起步倒退误计圈）
+          if (rs.prevS > lapLen * 0.72 && carS < lapLen * 0.28) {
+            rs.lap++;
+            if (rs.lap > totalLaps) {
+              onCarFinished(idx);
+              justFinished = true;
+            } else if (raceBanner && !raceComplete) {
+              raceBanner.textContent = `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
+              raceBanner.classList.remove('hidden');
+            }
+          }
+        } else if (carS >= finS) {
+          onCarFinished(idx);
+          justFinished = true;
+        }
+
+        // 2) 若尚未完赛：同时检测「静止卡停 (2.2s)」与「来回滑动/倒溜无有效向前推进 (5.0s)」！
+        if (!justFinished && rs.status === 'racing' && state.raceTime > 3.0) {
+          const curDist = isLoop ? getCarTotalDist(idx) : carS;
+          // 防止环道起点倒溜回绕导致 curDist 虚增
+          const validAdvance = !isLoop || (curDist - rs.maxDist < lapLen * 0.5);
+          if (validAdvance && curDist > rs.maxDist + 0.8) {
+            rs.maxDist = curDist;
+            rs.noProgressTimer = 0;
+          } else {
+            rs.noProgressTimer += dt;
+          }
+
+          if (tel.speedKmh < 1.8) {
+            rs.stallTimer += dt;
+          } else {
+            rs.stallTimer = 0;
+          }
+
+          if (rs.stallTimer > (isLoop ? 2.4 : 2.2) || rs.noProgressTimer > 5.0) {
+            onCarDNF(idx);
+          }
+        }
       }
       rs.prevS = carS;
     }
@@ -886,79 +925,94 @@ function animate(now) {
     const ghostS = ghost.updatePlayback(state.raceTime);
 
     // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一跟随当前跟拍车辆更新 HUD、进度条、状态徽章与相机！
-    const viewIdx = (carEntities[state.focusCar] ? state.focusCar : 0);
-    const viewCar = getCarEntityByIdx(viewIdx);
-    const viewPos = viewCar.rootGroup.position;
-    const viewQuat = viewCar.rootGroup.quaternion;
-    const viewHintS = getCarSByIdx(viewIdx);
-    const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
-    const viewSpeed = getCarSpeedByIdx(viewIdx);
-    const viewTel = carRaceStates[viewIdx].telemetry;
+    const viewIdx = carEntities[state.focusCar]
+      ? state.focusCar
+      : activeIndices.find((i) => carEntities[i]);
+    const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
+    if (viewCar) {
+      const viewPos = viewCar.rootGroup.position;
+      const viewQuat = viewCar.rootGroup.quaternion;
+      const viewHintS = getCarSByIdx(viewIdx);
+      const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
+      const viewSpeed = getCarSpeedByIdx(viewIdx);
+      const viewTel = carRaceStates[viewIdx].telemetry;
 
-    hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-    hudSpeed.innerHTML = `${Math.round(viewSpeed)}<small>km/h</small>`;
+      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
+      hudSpeed.innerHTML = `${Math.round(viewSpeed)}<small>km/h</small>`;
 
-    const goalTotal = isLoop ? totalLaps * lapLen : finS;
-    const startOffset = isLoop ? 0 : currentTrack.spline.startS;
-    const totalD = Math.max(1, goalTotal - startOffset);
-    const viewDist = isLoop ? getCarTotalDist(viewIdx) : viewS;
-    const pct = Math.min(100, Math.max(0, ((viewDist - startOffset) / totalD) * 100));
-    progressFill.style.width = `${pct}%`;
-    if (hudProgressCar) {
-      const cName = CAR_META[viewIdx].name;
-      const curLap = Math.min(totalLaps, carRaceStates[viewIdx].lap);
-      hudProgressCar.textContent = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
-    }
-    if (hudProgressPct) hudProgressPct.textContent = `${Math.round(pct)}%`;
-    hudDist.textContent = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
-
-    if (ghostS !== null) {
-      const gPct = Math.min(100, Math.max(0, ((ghostS - startOffset) / totalD) * 100));
-      progressGhost.style.left = `${gPct}%`;
-      progressGhost.style.opacity = '1';
-    } else {
-      progressGhost.style.opacity = '0';
-    }
-
-    // Status Pills (严格跟随当前跟拍车辆的遥测与配件状态)
-    if (viewTel) {
-      const focusCfg = state.carConfigs[viewIdx];
-      const focusMods = focusCfg.mods || [];
-      const focusSpring = carSpringRefs[viewIdx];
-      const pills = [];
-      if (viewTel.boostActive) pills.push('⚡ 赛道加速带冲刺!');
-      if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(viewTel.iceRemain * 100)}%`);
-      if (focusMods.includes('spring')) {
-        pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
+      const goalTotal = isLoop ? totalLaps * lapLen : finS;
+      const startOffset = isLoop ? 0 : currentTrack.spline.startS;
+      const totalD = Math.max(1, goalTotal - startOffset);
+      const viewDist = isLoop ? getCarTotalDist(viewIdx) : viewS;
+      const pct = Math.min(100, Math.max(0, ((viewDist - startOffset) / totalD) * 100));
+      progressFill.style.width = `${pct}%`;
+      if (hudProgressCar) {
+        const cName = CAR_META[viewIdx].name;
+        const curLap = Math.min(totalLaps, carRaceStates[viewIdx].lap);
+        hudProgressCar.textContent = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
       }
-      if (viewTel.magnetActive) pills.push('磁力吸轨激活');
-      if (viewTel.doorActive) pills.push('弹射超车门展开 · 变道超车!');
-      if (viewTel.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(viewTel.draftFactor * 100)}%`);
-      if (viewTel.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
-      if (focusMods.includes('spoiler') && viewTel.groundedCount === 0) pills.push('晶体尾翼空中稳姿');
-      if (focusMods.includes('soap') && viewTel.isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
-      else if (viewTel.isFlipped) pills.push('车辆翻覆!');
-      statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+      if (hudProgressPct) hudProgressPct.textContent = `${Math.round(pct)}%`;
+      hudDist.textContent = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
+
+      if (ghostS !== null) {
+        const gPct = Math.min(100, Math.max(0, ((ghostS - startOffset) / totalD) * 100));
+        progressGhost.style.left = `${gPct}%`;
+        progressGhost.style.opacity = '1';
+      } else {
+        progressGhost.style.opacity = '0';
+      }
+
+      // Status Pills (严格跟随当前跟拍车辆的遥测与配件状态)
+      if (viewTel) {
+        const focusCfg = state.carConfigs[viewIdx];
+        const focusMods = focusCfg.mods || [];
+        const focusSpring = carSpringRefs[viewIdx];
+        const pills = [];
+        if (viewTel.boostActive) pills.push('⚡ 赛道加速带冲刺!');
+        if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(viewTel.iceRemain * 100)}%`);
+        if (focusMods.includes('spring')) {
+          pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
+        }
+        if (viewTel.magnetActive) pills.push('磁力吸轨激活');
+        if (viewTel.doorActive) pills.push('弹射超车门展开 · 变道超车!');
+        if (viewTel.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(viewTel.draftFactor * 100)}%`);
+        if (viewTel.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
+        if (focusMods.includes('spoiler') && viewTel.groundedCount === 0) pills.push('晶体尾翼空中稳姿');
+        if (focusMods.includes('soap') && viewTel.isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
+        else if (viewTel.isFlipped) pills.push('车辆翻覆!');
+        statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+      }
+
+      updateCamera(dt, viewPos, viewSpeed, viewS);
+      const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(viewQuat);
+      const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(viewQuat);
+      const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(viewQuat);
+      drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
+    } else {
+      // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
+      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
+      hudSpeed.innerHTML = `0<small>km/h</small>`;
+      statusBadges.innerHTML = '';
+      if (state.camMode === 4) updateCamera(dt, new THREE.Vector3(), 0, 0);
     }
 
     updateF1Leaderboard();
-    updateCamera(dt, viewPos, viewSpeed, viewS);
-    const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(viewQuat);
-    const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(viewQuat);
-    const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(viewQuat);
-    drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
   } else {
-    const viewIdx = (carEntities[state.focusCar] ? state.focusCar : 0);
-    const viewCar = getCarEntityByIdx(viewIdx);
-    const pos = viewCar.rootGroup.position;
-    const q = viewCar.rootGroup.quaternion;
-    const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-    const right = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const viewHintS = getCarSByIdx(viewIdx);
-    const viewS = currentTrack.spline.findNearestS(pos, viewHintS);
-    updateCamera(dt, pos, 0, viewS);
-    drawAttitudeHUD(hudCanvas, fwd, right, up, state.camMode !== 4);
+    const viewIdx = carEntities[state.focusCar]
+      ? state.focusCar
+      : activeIndicesNow.find((i) => carEntities[i]);
+    const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
+    if (viewCar) {
+      const pos = viewCar.rootGroup.position;
+      const q = viewCar.rootGroup.quaternion;
+      const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      const right = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const viewHintS = getCarSByIdx(viewIdx);
+      const viewS = currentTrack.spline.findNearestS(pos, viewHintS);
+      updateCamera(dt, pos, 0, viewS);
+      drawAttitudeHUD(hudCanvas, fwd, right, up, state.camMode !== 4);
+    }
   }
 
   renderer.render(scene, camera);
@@ -1170,7 +1224,7 @@ function updateFocusCarBtn() {
 
 if (btnFocusCar) {
   btnFocusCar.addEventListener('click', () => {
-    const active = getActiveCarIndices();
+    const active = getActiveCarIndices().filter((i) => carEntities[i]);
     if (active.length <= 1) return;
     const pos = active.indexOf(state.focusCar);
     state.focusCar = active[(pos + 1) % active.length];
