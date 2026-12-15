@@ -1,9 +1,8 @@
 export const LATEST_BUILD = {
-  version: 'v1.03',
-  time: '2026-12-15 10:48',
-  title: '红车换装法拉利 F40 专属 3D 建模（全自动物理适配）',
+  version: 'v1.04',
+  time: '2026-12-15 10:50',
+  title: '紧急修复法拉利 F40 网格数据结构导致场景未渲染的问题',
   notes: [
-    '为红车（F40）手工打造极简 C 面倒角法拉利 F40 专属车身：标志性一体化高尾翼、宾尼法利纳黑色腰线槽、双 NACA 进气口、跳灯线、百叶透明引擎盖（内藏红色双涡轮 V8 气门室盖）、经典四圆尾灯与中置三出排气管',
-    '依托通用 3D 车型物理自动适配层（extractCarPhysicsProfile），碰撞盒、轮位与 5 点车底护板全自动匹配 F40 真实几何，无需任何额外物理补丁',
+    '修复 createFerrariF40Visual 传给 buildFlatPanelG2BevelCar 的顶点数组与索引格式不匹配（现已严格对齐 indices 格式），法拉利 F40 与全部赛道立刻恢复正常渲染',
   ],
 };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=103';
+import { WHEELS, MODS } from './parts.js?v=104';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -806,40 +806,43 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, liv
 export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const group = new THREE.Group();
 
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const baseVerts = {
-    // Low F40 wedge nose (flatter, wider squared front fascia than modern wedge!)
-    noseTipL:  V( 1.72, -0.02, -0.58),
-    noseTipR:  V( 1.72, -0.02,  0.58),
-    noseTopL:  V( 1.66,  0.14, -0.64),
-    noseTopR:  V( 1.66,  0.14,  0.64),
-    skirtFL:   V( 1.64, -0.15, -0.68),
-    skirtFR:   V( 1.64, -0.15,  0.68),
-    // Front fenders & sloped hood
-    fendFL:    V( 0.78,  0.27, -0.75),
-    fendFR:    V( 0.78,  0.27,  0.75),
-    hoodMid:   V( 0.78,  0.28,  0.00),
-    // Compact rounded-trapezoid F40 greenhouse
-    windTopL:  V( 0.08,  0.66, -0.45),
-    windTopR:  V( 0.08,  0.66,  0.45),
-    roofRL:    V(-0.48,  0.66, -0.44),
-    roofRR:    V(-0.48,  0.66,  0.44),
-    roofMid:   V(-0.48,  0.67,  0.00),
-    // Wide muscular F40 rear haunches (boxy high fenders leading into integrated rear wing!)
-    hipL:      V(-0.56,  0.34, -0.76),
-    hipR:      V(-0.56,  0.34,  0.76),
-    skirtRL:   V(-1.62, -0.15, -0.75),
-    skirtRR:   V(-1.62, -0.15,  0.75),
-    // Tall squared F40 tail deck
-    tailTopL:  V(-1.66,  0.38, -0.72),
-    tailTopR:  V(-1.66,  0.38,  0.72),
-    tailMid:   V(-1.66,  0.37,  0.00),
-    tailBotL:  V(-1.66, -0.02, -0.72),
-    tailBotR:  V(-1.66, -0.02,  0.72),
-    diffMid:   V(-1.66, -0.15,  0.00),
+  const vertNames = [
+    'noseTipL', 'noseTipR', 'noseTopL', 'noseTopR', 'skirtFL', 'skirtFR',
+    'fendFL', 'fendFR', 'hoodMid',
+    'windTopL', 'windTopR', 'roofRL', 'roofRR', 'roofMid',
+    'hipL', 'hipR', 'skirtRL', 'skirtRR',
+    'tailTopL', 'tailTopR', 'tailMid', 'tailBotL', 'tailBotR', 'diffMid',
+  ];
+  const V = {
+    noseTipL:  [ 1.72, -0.02, -0.58],
+    noseTipR:  [ 1.72, -0.02,  0.58],
+    noseTopL:  [ 1.66,  0.14, -0.64],
+    noseTopR:  [ 1.66,  0.14,  0.64],
+    skirtFL:   [ 1.64, -0.15, -0.68],
+    skirtFR:   [ 1.64, -0.15,  0.68],
+    fendFL:    [ 0.78,  0.27, -0.75],
+    fendFR:    [ 0.78,  0.27,  0.75],
+    hoodMid:   [ 0.78,  0.28,  0.00],
+    windTopL:  [ 0.08,  0.66, -0.45],
+    windTopR:  [ 0.08,  0.66,  0.45],
+    roofRL:    [-0.48,  0.66, -0.44],
+    roofRR:    [-0.48,  0.66,  0.44],
+    roofMid:   [-0.48,  0.67,  0.00],
+    hipL:      [-0.56,  0.34, -0.76],
+    hipR:      [-0.56,  0.34,  0.76],
+    skirtRL:   [-1.62, -0.15, -0.75],
+    skirtRR:   [-1.62, -0.15,  0.75],
+    tailTopL:  [-1.66,  0.38, -0.72],
+    tailTopR:  [-1.66,  0.38,  0.72],
+    tailMid:   [-1.66,  0.37,  0.00],
+    tailBotL:  [-1.66, -0.02, -0.72],
+    tailBotR:  [-1.66, -0.02,  0.72],
+    diffMid:   [-1.66, -0.15,  0.00],
   };
 
-  const F = (names, matIdx) => ({ verts: names.map((k) => baseVerts[k]), matIdx });
+  const vIdx = Object.fromEntries(vertNames.map((name, i) => [name, i]));
+  const baseVerts = vertNames.map((name) => V[name]);
+  const F = (names, matIdx) => ({ indices: names.map((n) => vIdx[n]), matIdx });
   const baseFaces = [
     // 0: Rosso Corsa Paint
     F(['noseTopL', 'noseTopR', 'fendFR', 'hoodMid', 'fendFL'], 0),
