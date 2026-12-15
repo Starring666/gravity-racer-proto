@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=102';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=102';
-import { GhostSystem } from './ghost.js?v=102';
-import { drawAttitudeHUD } from './hud.js?v=102';
-import { LATEST_BUILD } from './changelog.js?v=102';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=103';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=103';
+import { GhostSystem } from './ghost.js?v=103';
+import { drawAttitudeHUD } from './hud.js?v=103';
+import { LATEST_BUILD } from './changelog.js?v=103';
 
 function makeDefaultCarConfig() {
   return {
@@ -209,11 +209,11 @@ const floorMesh = createGridFloor();
 let world = null;
 let currentTrack = null;
 const CAR_META = [
-  { idx: 0, code: 'RED', name: '红车',   colorCss: '#e10600', paintColor: 0xc80e0c, livery: null },
-  { idx: 1, code: 'MTC', name: '抹茶绿', colorCss: '#7c9473', paintColor: 0x7c9473, livery: null },
-  { idx: 2, code: 'WHT', name: '珍珠白', colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null },
-  { idx: 3, code: 'BLK', name: '暗夜黑', colorCss: '#2c303a', paintColor: 0x16181e, livery: null },
-  { idx: 4, code: 'W17', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17' },
+  { idx: 0, code: 'F40', name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null, model: 'f40' },
+  { idx: 1, code: 'MTC', name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null, model: null },
+  { idx: 2, code: 'WHT', name: '珍珠白',  colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null, model: null },
+  { idx: 3, code: 'BLK', name: '暗夜黑',  colorCss: '#2c303a', paintColor: 0x16181e, livery: null, model: null },
+  { idx: 4, code: 'W17', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17', model: null },
 ];
 const carEntities = [null, null, null, null, null];
 const carS = [5, 5, 5, 5, 5];
@@ -343,7 +343,7 @@ function rebuildCar() {
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { paintColor: meta.paintColor, livery: meta.livery, lateralOffset: slot.lat }
+      { paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
   }
   state.currentS = carS[0];

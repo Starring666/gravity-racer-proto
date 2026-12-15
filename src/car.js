@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=102';
+import { WHEELS, MODS } from './parts.js?v=103';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -798,6 +798,245 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, liv
 }
 
 /**
+ * Hand-Crafted Minimalist Faceted G2 C-Bevel Ferrari F40 (Rosso Corsa):
+ * Features authentic F40 wedge nose, pop-up headlight housings, black Pininfarina beltline groove,
+ * twin NACA ducts, louvered Lexan V8 engine bay, signature full-width integrated high rear wing,
+ * quad round LED taillights, and iconic triple center exhaust pipes!
+ */
+export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
+  const group = new THREE.Group();
+
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const baseVerts = {
+    // Low F40 wedge nose (flatter, wider squared front fascia than modern wedge!)
+    noseTipL:  V( 1.72, -0.02, -0.58),
+    noseTipR:  V( 1.72, -0.02,  0.58),
+    noseTopL:  V( 1.66,  0.14, -0.64),
+    noseTopR:  V( 1.66,  0.14,  0.64),
+    skirtFL:   V( 1.64, -0.15, -0.68),
+    skirtFR:   V( 1.64, -0.15,  0.68),
+    // Front fenders & sloped hood
+    fendFL:    V( 0.78,  0.27, -0.75),
+    fendFR:    V( 0.78,  0.27,  0.75),
+    hoodMid:   V( 0.78,  0.28,  0.00),
+    // Compact rounded-trapezoid F40 greenhouse
+    windTopL:  V( 0.08,  0.66, -0.45),
+    windTopR:  V( 0.08,  0.66,  0.45),
+    roofRL:    V(-0.48,  0.66, -0.44),
+    roofRR:    V(-0.48,  0.66,  0.44),
+    roofMid:   V(-0.48,  0.67,  0.00),
+    // Wide muscular F40 rear haunches (boxy high fenders leading into integrated rear wing!)
+    hipL:      V(-0.56,  0.34, -0.76),
+    hipR:      V(-0.56,  0.34,  0.76),
+    skirtRL:   V(-1.62, -0.15, -0.75),
+    skirtRR:   V(-1.62, -0.15,  0.75),
+    // Tall squared F40 tail deck
+    tailTopL:  V(-1.66,  0.38, -0.72),
+    tailTopR:  V(-1.66,  0.38,  0.72),
+    tailMid:   V(-1.66,  0.37,  0.00),
+    tailBotL:  V(-1.66, -0.02, -0.72),
+    tailBotR:  V(-1.66, -0.02,  0.72),
+    diffMid:   V(-1.66, -0.15,  0.00),
+  };
+
+  const F = (names, matIdx) => ({ verts: names.map((k) => baseVerts[k]), matIdx });
+  const baseFaces = [
+    // 0: Rosso Corsa Paint
+    F(['noseTopL', 'noseTopR', 'fendFR', 'hoodMid', 'fendFL'], 0),
+    F(['noseTipL', 'noseTipR', 'noseTopR', 'noseTopL'], 0),
+    F(['noseTipL', 'noseTopL', 'fendFL', 'skirtFL'], 0),
+    F(['noseTipR', 'skirtFR', 'fendFR', 'noseTopR'], 0),
+    F(['fendFL', 'hipL', 'skirtRL', 'skirtFL'], 0),
+    F(['fendFR', 'skirtFR', 'skirtRR', 'hipR'], 0),
+    F(['windTopL', 'windTopR', 'roofRR', 'roofMid', 'roofRL'], 0),
+    F(['hipL', 'tailTopL', 'roofRL'], 0),
+    F(['hipR', 'roofRR', 'tailTopR'], 0),
+    F(['hipL', 'skirtRL', 'tailBotL', 'tailTopL'], 0),
+    F(['hipR', 'tailTopR', 'tailBotR', 'skirtRR'], 0),
+    // 1: Dark Glass Canopy & Sloped Rear Lexan Engine Window
+    F(['hoodMid', 'fendFL', 'windTopL'], 1),
+    F(['hoodMid', 'windTopR', 'fendFR'], 1),
+    F(['hoodMid', 'windTopL', 'windTopR'], 1),
+    F(['fendFL', 'hipL', 'windTopL'], 1),
+    F(['windTopL', 'hipL', 'roofRL'], 1),
+    F(['fendFR', 'windTopR', 'hipR'], 1),
+    F(['windTopR', 'roofRR', 'hipR'], 1),
+    F(['roofRL', 'tailTopL', 'tailMid', 'roofMid'], 1), // Sloped F40 Lexan rear engine cover!
+    F(['roofRR', 'roofMid', 'tailMid', 'tailTopR'], 1),
+    // 2: Matte Black Rear Grille, Front Splitter & Flat Underbody
+    F(['tailTopL', 'tailBotL', 'diffMid', 'tailMid'], 2),
+    F(['tailTopR', 'tailMid', 'diffMid', 'tailBotR'], 2),
+    F(['noseTipL', 'skirtFL', 'skirtFR', 'noseTipR'], 2),
+    F(['skirtFL', 'skirtFR', 'skirtRR', 'skirtRL'], 2),
+    F(['skirtRL', 'skirtRR', 'tailBotR', 'diffMid', 'tailBotL'], 2),
+  ];
+
+  const paintMat = isGhost
+    ? new THREE.MeshBasicMaterial({ color: 0x2f7ae5, transparent: true, opacity: 0.24, wireframe: true })
+    : new THREE.MeshPhysicalMaterial({
+        color: paintColor,
+        roughness: 0.08,
+        metalness: 0.22,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 0.90,
+      });
+
+  const glassMat = isGhost
+    ? new THREE.MeshBasicMaterial({ color: 0x2f7ae5, transparent: true, opacity: 0.14 })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x0b0e16,
+        roughness: 0.05,
+        metalness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 0.95,
+      });
+
+  const carbonMat = isGhost
+    ? paintMat
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x15171d,
+        roughness: 0.36,
+        metalness: 0.28,
+        clearcoat: 0.35,
+        envMapIntensity: 0.45,
+      });
+
+  if (!isGhost) {
+    const envBoxMin = new THREE.Vector3(-120, -40, -140);
+    const envBoxMax = new THREE.Vector3(220, 540, 180);
+    const envRoomPos = new THREE.Vector3(45, 36, 0);
+    const applyCarReflectionShader = (mat) => {
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uEnvBoxMin = { value: envBoxMin };
+        shader.uniforms.uEnvBoxMax = { value: envBoxMax };
+        shader.uniforms.uEnvRoomPos = { value: envRoomPos };
+        shader.vertexShader =
+          'varying vec3 vCarWorldPos;\n' +
+          shader.vertexShader.replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>\n  vCarWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`
+          );
+        const patchedEnvChunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+          'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );',
+          `reflectVec = inverseTransformDirection( reflectVec, viewMatrix );
+          {
+            vec3 _sd = sign( reflectVec ) * max( abs( reflectVec ), vec3( 1e-5 ) );
+            vec3 _rbmax = ( uEnvBoxMax - vCarWorldPos ) / _sd;
+            vec3 _rbmin = ( uEnvBoxMin - vCarWorldPos ) / _sd;
+            vec3 _rb = max( _rbmax, _rbmin );
+            float _fa = min( min( _rb.x, _rb.y ), _rb.z );
+            reflectVec = normalize( ( vCarWorldPos + reflectVec * _fa ) - uEnvRoomPos );
+          }`
+        );
+        const patchedLightsChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
+          'getPointLightInfo( pointLight, geometryPosition, directLight );',
+          'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
+        );
+        shader.fragmentShader =
+          `varying vec3 vCarWorldPos;\nuniform vec3 uEnvBoxMin;\nuniform vec3 uEnvBoxMax;\nuniform vec3 uEnvRoomPos;\n` +
+          shader.fragmentShader
+            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk)
+            .replace('#include <lights_fragment_begin>', patchedLightsChunk);
+      };
+      mat.customProgramCacheKey = () => 'car-bpcem-no-track-pointlights-v1';
+    };
+    applyCarReflectionShader(paintMat);
+    applyCarReflectionShader(glassMat);
+    applyCarReflectionShader(carbonMat);
+  }
+
+  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.01 : 0.036);
+  const paintMesh = new THREE.Mesh(paintGeo, paintMat);
+  const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+  const carbonMesh = new THREE.Mesh(carbonGeo, carbonMat);
+  if (!isGhost) {
+    paintMesh.castShadow = true; paintMesh.receiveShadow = true;
+    glassMesh.castShadow = true; carbonMesh.castShadow = true;
+  }
+  group.add(paintMesh, glassMesh, carbonMesh);
+
+  if (!isGhost) {
+    // 1) Iconic F40 Integrated Full-Width High Rear Wing (body-colored endplates rising from rear haunches!)
+    const wingEndGeo = new THREE.BoxGeometry(0.42, 0.36, 0.065);
+    for (const side of [-1, 1]) {
+      const endPlate = new THREE.Mesh(wingEndGeo, paintMat);
+      endPlate.position.set(-1.46, 0.54, side * 0.70);
+      endPlate.castShadow = true;
+      group.add(endPlate);
+    }
+    const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.055, 1.46), paintMat);
+    wingBlade.position.set(-1.47, 0.70, 0);
+    wingBlade.rotation.z = 0.06;
+    wingBlade.castShadow = true;
+    group.add(wingBlade);
+
+    // 2) Signature Pininfarina Black Side Beltline Groove + Side NACA Air Intakes
+    for (const side of [-1, 1]) {
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.035, 0.025), carbonMat);
+      belt.position.set(0.02, 0.07, side * 0.745);
+      const nacaSide = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.10, 0.03), carbonMat);
+      nacaSide.position.set(-0.56, 0.19, side * 0.752);
+      const nacaHood = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 0.14), carbonMat);
+      nacaHood.position.set(1.06, 0.23, side * 0.24);
+      nacaHood.rotation.z = -0.15;
+      // Pop-up headlight seam + lower Lexan driving light lens
+      const popup = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.018, 0.26), carbonMat);
+      popup.position.set(1.36, 0.19, side * 0.48);
+      popup.rotation.z = -0.15;
+      const lensMat = new THREE.MeshStandardMaterial({
+        color: 0xfff8e8, emissive: 0xfff0c8, emissiveIntensity: 0.75, roughness: 0.1,
+      });
+      const frontLens = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.075, 0.28), lensMat);
+      frontLens.position.set(1.70, 0.06, side * 0.44);
+      group.add(belt, nacaSide, nacaHood, popup, frontLens);
+    }
+
+    // 3) Louvered Rear Engine Deck Slats + Red Twin-Turbo V8 Valve Covers peeking through!
+    const v8Mat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35, metalness: 0.45 });
+    for (const side of [-0.18, 0.18]) {
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 0.14), v8Mat);
+      bank.position.set(-0.96, 0.45, side);
+      bank.rotation.z = 0.22;
+      group.add(bank);
+    }
+    for (let k = 0; k < 5; k++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.78 - k * 0.03), carbonMat);
+      slat.position.set(-0.68 - k * 0.16, 0.61 - k * 0.042, 0);
+      group.add(slat);
+    }
+
+    // 4) Iconic F40 Quad Round Glowing Red LED Taillights (2 per side!)
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0xff2a14,
+      emissive: 0xff1e0a,
+      emissiveIntensity: 2.6,
+      roughness: 0.18,
+    });
+    const roundGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.04, 20);
+    roundGeo.rotateZ(Math.PI / 2);
+    for (const zPos of [-0.52, -0.35, 0.35, 0.52]) {
+      const lamp = new THREE.Mesh(roundGeo, ledMat);
+      lamp.position.set(-1.67, 0.19, zPos);
+      group.add(lamp);
+    }
+
+    // 5) Famous F40 Triple Center Exhaust Pipes!
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0xcbd2dc, roughness: 0.25, metalness: 0.88 });
+    const pipeGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.10, 16);
+    pipeGeo.rotateZ(Math.PI / 2);
+    for (const zEx of [-0.095, 0, 0.095]) {
+      const pipe = new THREE.Mesh(pipeGeo, pipeMat);
+      pipe.position.set(-1.68, -0.05, zEx);
+      group.add(pipe);
+    }
+  }
+
+  return { group, paintMat, carbonMat };
+}
+
+/**
  * Universal Car-Model Normalizer:
  * Scales & centers ANY imported 3D car model (GLB / OBJ / photo-to-3D mesh) to standard Hot Wheels scale
  * (length ~3.4m, bottom skirt resting at y = -0.16m) so it drops straight into the physics engine!
@@ -979,6 +1218,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     rootGroup = normalizeCarMesh(options.customModelGroup);
     paintMat = new THREE.MeshPhysicalMaterial({ color: paintColor, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 });
     carbonMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, roughness: 0.16, metalness: 0.45, clearcoat: 0.9 });
+  } else if (options.model === 'f40') {
+    const built = createFerrariF40Visual(false, paintColor);
+    rootGroup = built.group;
+    paintMat = built.paintMat;
+    carbonMat = built.carbonMat;
   } else {
     const built = createSupercarVisual(false, paintColor, options.livery || null);
     rootGroup = built.group;
