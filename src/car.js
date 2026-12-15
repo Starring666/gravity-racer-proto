@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=106';
+import { WHEELS, MODS } from './parts.js?v=107';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -798,152 +798,431 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, liv
 }
 
 /**
- * High-Density Crystal-Carved All-Triangle Ferrari F40 (~750 Pure Triangular Gemstone Facets, ZERO Rectangles!):
- * - 588-triangle watertight 2-manifold ruby-crystal main body (21 sculpted cross-section rings × 14 crystal vertices)
- * - Deeply carved open front & rear wheel arches with dark obsidian inner tubs (wheels exposed flush inside fenders, zero wall rubbing!)
- * - Authentic Ferrari F40 front clear-cover recessed driving lights (warm-white + outer amber) & closed pop-up headlight lid creases
- * - Authentic recessed black rear transom grille with quad 12-faceted round taillights (outer ruby red + inner amber) & triple center exhaust
- * - Multi-station all-triangle crystal-carved integrated F40 high rear wing + 4 recessed crystal NACA ducts
+ * Museum-Grade Feature-Line Sculpted Crystal Ferrari F40 (~540 Pure Optically Flat Crystal Triangles, ZERO Rectangles!):
+ * - Learned from real faceted/crystal automotive art: NO uniform grid ring-loft! Every edge follows real Pininfarina feature lines
+ *   (low wedge nose, recessed central radiator grille, forward-facing lower bumper clear-cover driving/turn lights,
+ *    semicircular 7-point wheel arch flares hugging bold pure-matte-black wheels, horizontal black Pininfarina waist rub-strip,
+ *    muscular flared rear haunches, twin flying buttresses flanking sloped dark Lexan engine deck, roof-height integrated high rear wing,
+ *    and flat recessed black rear transom with quad round faceted taillights & triple center exhaust).
+ * - True Ferrari F40 proportions (3.44m × 1.56m × 0.90m, ultra-low width/height = 1.73!)
+ * - Pure flat-faceted gemstone shading (`flatShading: true`) + Box-Projected Studio Environment Map reflections so every triangle flashes like a cut ruby!
  */
 export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
   const group = new THREE.Group();
 
-  // 21 sculpted longitudinal cross-section rings (14 crystal vertices/ring) + nose apex + recessed tail apex = 296 verts -> 588 pure triangles!
-  // Front axle ~ +1.00m (open arch x ∈ [+0.66, +1.34]), Rear axle ~ -0.92m (open arch x ∈ [-1.26, -0.58])
-  const rings = [
-    // [x, topY, inY, inZ, upY, upZ, lipY, lipZ, lowY, lowZ, skY, skZ, flY, flZ, botY]
-    [ 1.70,  0.02,  0.03, 0.28,  0.04, 0.50, -0.03, 0.62, -0.10, 0.62, -0.145, 0.58, -0.155, 0.34, -0.16], // 0: low nose chin splitter
-    [ 1.60,  0.09,  0.11, 0.32,  0.13, 0.56,  0.04, 0.69, -0.08, 0.68, -0.145, 0.63, -0.155, 0.38, -0.16], // 1: front clear driving-light fascia
-    [ 1.46,  0.14,  0.17, 0.35,  0.20, 0.62,  0.09, 0.74, -0.06, 0.72, -0.145, 0.67, -0.155, 0.40, -0.16], // 2: nose crest / pop-up lamp front
-    [ 1.34,  0.17,  0.20, 0.36,  0.25, 0.66,  0.13, 0.77, -0.05, 0.74, -0.145, 0.69, -0.155, 0.40, -0.16], // 3: front arch leading lip
-    [ 1.20,  0.18,  0.22, 0.36,  0.29, 0.68,  0.22, 0.78,  0.15, 0.42, -0.060, 0.40, -0.155, 0.38, -0.16], // 4: front arch rising (OPEN WELL)
-    [ 1.00,  0.20,  0.24, 0.36,  0.32, 0.68,  0.27, 0.79,  0.23, 0.40,  0.020, 0.38, -0.155, 0.38, -0.16], // 5: front arch APEX (OPEN WELL)
-    [ 0.80,  0.23,  0.26, 0.36,  0.31, 0.68,  0.22, 0.78,  0.14, 0.42, -0.060, 0.40, -0.155, 0.38, -0.16], // 6: front arch trailing (OPEN WELL)
-    [ 0.64,  0.26,  0.28, 0.38,  0.30, 0.67,  0.16, 0.76, -0.04, 0.74, -0.145, 0.70, -0.155, 0.42, -0.16], // 7: windshield base / A-pillar root
-    [ 0.40,  0.44,  0.43, 0.36,  0.32, 0.60,  0.18, 0.74, -0.02, 0.74, -0.145, 0.71, -0.155, 0.42, -0.16], // 8: mid windshield / door front
-    [ 0.14,  0.64,  0.62, 0.30,  0.52, 0.48,  0.20, 0.72,  0.00, 0.73, -0.145, 0.71, -0.155, 0.42, -0.16], // 9: roof front / deep waist crease
-    [-0.14,  0.67,  0.65, 0.29,  0.56, 0.46,  0.22, 0.73,  0.02, 0.74, -0.145, 0.72, -0.155, 0.42, -0.16], // 10: roof peak / mid door
-    [-0.42,  0.65,  0.63, 0.30,  0.52, 0.49,  0.26, 0.76,  0.04, 0.76, -0.145, 0.73, -0.155, 0.42, -0.16], // 11: rear roof / B-pillar & NACA
-    [-0.58,  0.61,  0.58, 0.33,  0.43, 0.59,  0.27, 0.78,  0.02, 0.76, -0.145, 0.73, -0.155, 0.40, -0.16], // 12: rear arch leading lip
-    [-0.74,  0.56,  0.53, 0.36,  0.41, 0.66,  0.29, 0.79,  0.17, 0.42, -0.050, 0.40, -0.155, 0.38, -0.16], // 13: rear arch rising (OPEN WELL)
-    [-0.92,  0.51,  0.48, 0.38,  0.40, 0.69,  0.30, 0.80,  0.25, 0.40,  0.030, 0.38, -0.155, 0.38, -0.16], // 14: rear arch APEX (OPEN WELL)
-    [-1.10,  0.47,  0.44, 0.39,  0.39, 0.69,  0.28, 0.79,  0.16, 0.42, -0.050, 0.40, -0.155, 0.38, -0.16], // 15: rear arch trailing (OPEN WELL)
-    [-1.26,  0.43,  0.41, 0.40,  0.39, 0.69,  0.24, 0.77,  0.02, 0.75, -0.135, 0.70, -0.150, 0.40, -0.155],// 16: rear deck / bumper start
-    [-1.44,  0.39,  0.38, 0.41,  0.38, 0.69,  0.21, 0.75,  0.01, 0.72, -0.120, 0.67, -0.140, 0.40, -0.145],// 17: rear deck / wing root
-    [-1.58,  0.36,  0.36, 0.42,  0.37, 0.68,  0.18, 0.72,  0.00, 0.69, -0.105, 0.64, -0.130, 0.40, -0.135],// 18: tail taper
-    [-1.66,  0.34,  0.35, 0.42,  0.36, 0.67,  0.16, 0.70, -0.01, 0.66, -0.095, 0.61, -0.120, 0.38, -0.125],// 19: tall F40 rear transom rim
-    [-1.67,  0.31,  0.31, 0.40,  0.31, 0.62,  0.16, 0.64,  0.02, 0.60, -0.065, 0.56, -0.095, 0.34, -0.100],// 20: recessed black rear grille inner rim
-  ];
+  const verts = [];
+  const tris = []; // { a, b, c, mat }
+  // mat: 0=paint(red ruby crystal), 1=glass(obsidian crystal), 2=carbon(matte dark), 3=whiteLamp, 4=amberLamp, 5=redLamp, 6=chrome
 
-  const N = 14;
-  const baseVerts = [[1.76, -0.06, 0.0]]; // idx 0: sharp crystal nose prow
-  for (const [x, topY, inY, inZ, upY, upZ, lipY, lipZ, lowY, lowZ, skY, skZ, flY, flZ, botY] of rings) {
-    baseVerts.push(
-      [x, topY,  0.0],   // 0: topCenter
-      [x, inY,   inZ],   // 1: innerCrest R
-      [x, upY,   upZ],   // 2: upperShoulder R
-      [x, lipY,  lipZ],  // 3: fenderLip R
-      [x, lowY,  lowZ],  // 4: lowerSide / archCeiling R
-      [x, skY,   skZ],   // 5: skirtEdge / archTub R
-      [x, flY,   flZ],   // 6: underFloor R
-      [x, botY,  0.0],   // 7: botCenter
-      [x, flY,  -flZ],   // 8: underFloor L
-      [x, skY,  -skZ],   // 9: skirtEdge / archTub L
-      [x, lowY, -lowZ],  // 10: lowerSide / archCeiling L
-      [x, lipY, -lipZ],  // 11: fenderLip L
-      [x, upY,  -upZ],   // 12: upperShoulder L
-      [x, inY,  -inZ]    // 13: innerCrest L
-    );
+  const V = (x, y, z) => {
+    verts.push([x, y, z]);
+    return verts.length - 1;
+  };
+  const T = (a, b, c, mat = 0) => tris.push({ a, b, c, mat });
+
+  const mirrorCache = new Map();
+  const M = (idx) => {
+    if (mirrorCache.has(idx)) return mirrorCache.get(idx);
+    const [x, y, z] = verts[idx];
+    if (Math.abs(z) < 1e-6) {
+      mirrorCache.set(idx, idx);
+      return idx;
+    }
+    const mi = V(x, y, -z);
+    mirrorCache.set(idx, mi);
+    mirrorCache.set(mi, idx);
+    return mi;
+  };
+
+  const TS = (a, b, c, mat = 0) => {
+    T(a, b, c, mat);
+    const ma = M(a), mb = M(b), mc = M(c);
+    if (!(ma === a && mb === b && mc === c)) {
+      T(ma, mc, mb, mat);
+    }
+  };
+
+  // Deliberate crystal quad split: either 2 feature-aligned triangles or 4 crowned gemstone triangles (ZERO rectangles!)
+  const QS = (a, b, c, d, mat = 0, diag = 0, crown = 0.0) => {
+    if (Math.abs(crown) > 1e-6) {
+      const pa = verts[a], pb = verts[b], pc = verts[c], pd = verts[d];
+      const cx = (pa[0] + pb[0] + pc[0] + pd[0]) * 0.25;
+      const cy = (pa[1] + pb[1] + pc[1] + pd[1]) * 0.25;
+      const cz = (pa[2] + pb[2] + pc[2] + pd[2]) * 0.25;
+      const ux = pc[0] - pa[0], uy = pc[1] - pa[1], uz = pc[2] - pa[2];
+      const vx = pd[0] - pb[0], vy = pd[1] - pb[1], vz = pd[2] - pb[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const nl = Math.hypot(nx, ny, nz) || 1.0;
+      nx /= nl; ny /= nl; nz /= nl;
+      const m = V(cx + nx * crown, cy + ny * crown, cz + nz * crown);
+      TS(a, b, m, mat);
+      TS(b, c, m, mat);
+      TS(c, d, m, mat);
+      TS(d, a, m, mat);
+    } else if (diag === 0) {
+      TS(a, b, c, mat);
+      TS(a, c, d, mat);
+    } else {
+      TS(a, b, d, mat);
+      TS(b, c, d, mat);
+    }
+  };
+
+  // 1. CENTERLINE SPINE (z = 0) — Authentic ultra-low Ferrari F40 silhouette!
+  const c_chin   = V( 1.75, -0.135, 0.0);
+  const c_grille = V( 1.73, -0.025, 0.0);
+  const c_nose   = V( 1.71,  0.065, 0.0);
+  const c_hood1  = V( 1.38,  0.155, 0.0);
+  const c_hood2  = V( 1.00,  0.220, 0.0);
+  const c_cowl   = V( 0.60,  0.275, 0.0);
+  const c_wmid   = V( 0.34,  0.440, 0.0);
+  const c_rfrt   = V( 0.08,  0.565, 0.0);
+  const c_rmid   = V(-0.16,  0.575, 0.0);
+  const c_rrear  = V(-0.40,  0.545, 0.0);
+  const c_lex1   = V(-0.84,  0.445, 0.0);
+  const c_lex2   = V(-1.26,  0.355, 0.0);
+  const c_tailT  = V(-1.67,  0.305, 0.0);
+  const c_tailM  = V(-1.66,  0.155, 0.0);
+  const c_tailB  = V(-1.67, -0.035, 0.0);
+  const c_diff   = V(-1.58, -0.140, 0.0);
+
+  // 2. INNER CREST LINE (Hood ridge / A-pillar / Roof side / Flying Buttress inner edge)
+  const i_chin   = V( 1.72, -0.135, 0.34);
+  const i_grille = V( 1.70, -0.025, 0.34);
+  const i_nose   = V( 1.68,  0.075, 0.34);
+  const i_hood1  = V( 1.36,  0.175, 0.35);
+  const i_hood2  = V( 1.00,  0.245, 0.35);
+  const i_cowl   = V( 0.58,  0.290, 0.39);
+  const i_wmid   = V( 0.33,  0.435, 0.40);
+  const i_rfrt   = V( 0.07,  0.545, 0.38);
+  const i_rmid   = V(-0.17,  0.555, 0.38);
+  const i_rrear  = V(-0.41,  0.525, 0.39);
+  const i_lex1   = V(-0.84,  0.425, 0.40);
+  const i_lex2   = V(-1.26,  0.335, 0.41);
+  const i_tailT  = V(-1.66,  0.295, 0.42);
+
+  // 3. OUTER SHOULDER / FENDER CREST & FLYING BUTTRESS RIDGE
+  const s_chin   = V( 1.60, -0.135, 0.66);
+  const s_bumper = V( 1.62, -0.025, 0.67);
+  const s_nose   = V( 1.60,  0.075, 0.66);
+  const s_fendF  = V( 1.36,  0.245, 0.69);
+  const s_fendM  = V( 1.00,  0.355, 0.72);
+  const s_fendR  = V( 0.62,  0.310, 0.71);
+  const s_doorF  = V( 0.34,  0.290, 0.71);
+  const s_doorM  = V(-0.10,  0.300, 0.71);
+  const s_haunchF= V(-0.54,  0.370, 0.74);
+  const s_haunchM= V(-0.92,  0.410, 0.77);
+  const s_haunchR= V(-1.32,  0.375, 0.76);
+  const s_tailO  = V(-1.66,  0.335, 0.72);
+
+  const fb_top   = V(-0.43,  0.515, 0.49);
+  const fb_mid   = V(-0.88,  0.435, 0.62);
+  const fb_rear  = V(-1.34,  0.375, 0.68);
+
+  // 4. PININFARINA HORIZONTAL WAIST CREASE & LOWER SKIRT
+  const w_bumper = V( 1.56,  0.025, 0.725);
+  const k_bumper = V( 1.51, -0.140, 0.710);
+
+  const w_midF   = V( 0.56,  0.110, 0.760);
+  const w_midC   = V( 0.04,  0.110, 0.750);
+  const w_midR   = V(-0.48,  0.145, 0.770);
+
+  const k_midF   = V( 0.56, -0.150, 0.740);
+  const k_midC   = V( 0.04, -0.150, 0.730);
+  const k_midR   = V(-0.48, -0.150, 0.750);
+
+  const w_rear   = V(-1.44,  0.145, 0.750);
+  const k_rear   = V(-1.44, -0.125, 0.715);
+  const t_outU   = V(-1.67,  0.305, 0.685);
+  const t_outM   = V(-1.67,  0.155, 0.700);
+  const t_outL   = V(-1.67, -0.035, 0.675);
+  const t_diffO  = V(-1.58, -0.135, 0.625);
+
+  // 5. TRUE SEMICIRCULAR CRYSTAL WHEEL ARCHES (hugging bold r≈0.34m matte-black tires with ZERO poke-through!)
+  const makeArch = (cx, cy, rArch, zLip, zIn, maxTubY) => {
+    const lip = [], tub = [];
+    const degs = [-16, 18, 54, 90, 126, 162, 196];
+    for (const d of degs) {
+      const ang = (d * Math.PI) / 180;
+      const px = cx + Math.cos(ang) * rArch;
+      const py = Math.max(-0.15, cy + Math.sin(ang) * rArch);
+      const zL = zLip + 0.022 * Math.max(0, Math.sin(ang));
+      lip.push(V(px, py, zL));
+      tub.push(V(px * 0.96 + cx * 0.04, Math.min(maxTubY, py * 0.92 + cy * 0.08), zIn));
+    }
+    return [lip, tub];
+  };
+
+  const [fLip, fTub] = makeArch(1.00, -0.055, 0.365, 0.750, 0.42, 0.215);
+  const [rLip, rTub] = makeArch(-0.92, -0.045, 0.375, 0.775, 0.42, 0.285);
+
+  // 6. STITCH ALL FEATURE-LINE ZONES INTO OPTICALLY FLAT CRYSTAL TRIANGLES!
+  // A. Front Chin Grille, Nose & Sweeping Crystal Hood
+  QS(c_chin, i_chin, i_grille, c_grille, 2, 0);
+  QS(i_chin, s_chin, s_bumper, i_grille, 0, 1);
+  QS(c_grille, i_grille, i_nose, c_nose, 0, 0);
+  QS(i_grille, s_bumper, s_nose, i_nose, 0, 1);
+
+  QS(c_nose,  i_nose,  i_hood1, c_hood1, 0, 0,  0.008);
+  QS(c_hood1, i_hood1, i_hood2, c_hood2, 0, 1, -0.012); // recessed NACA valley
+  QS(c_hood2, i_hood2, i_cowl,  c_cowl,  0, 0,  0.008);
+
+  QS(i_nose,  s_nose,  s_fendF, i_hood1, 0, 0,  0.014);
+  QS(i_hood1, s_fendF, s_fendM, i_hood2, 0, 1,  0.015);
+  QS(i_hood2, s_fendM, s_fendR, i_cowl,  0, 0,  0.012);
+
+  // B. Wraparound Windshield, Roof & Side Canopy Glass
+  QS(c_cowl, i_cowl, i_wmid, c_wmid, 1, 0, 0.014);
+  QS(c_wmid, i_wmid, i_rfrt, c_rfrt, 1, 1, 0.012);
+  QS(c_rfrt, i_rfrt, i_rmid, c_rmid, 0, 0, 0.010);
+  QS(c_rmid, i_rmid, i_rrear, c_rrear, 0, 1, 0.010);
+
+  TS(i_cowl, s_fendR, s_doorF, 0);
+  TS(i_cowl, s_doorF, i_wmid,  1);
+  QS(i_wmid, s_doorF, s_doorM, i_rfrt, 1, 0, 0.010);
+  TS(i_rfrt, s_doorM, i_rmid,  1);
+  TS(i_rmid, s_doorM, fb_top,  1);
+  TS(i_rmid, fb_top,  i_rrear, 0);
+  TS(s_doorM, s_haunchF, fb_top, 0);
+
+  // C. Sloped Lexan Engine Cover & Twin Flying Buttresses
+  QS(c_rrear, i_rrear, i_lex1, c_lex1, 1, 0, -0.006);
+  QS(c_lex1,  i_lex1,  i_lex2, c_lex2, 1, 1, -0.006);
+  QS(c_lex2,  i_lex2,  i_tailT, c_tailT, 1, 0);
+
+  QS(i_rrear, fb_top,  fb_mid,  i_lex1,  0, 0, 0.008);
+  QS(i_lex1,  fb_mid,  fb_rear, i_lex2,  0, 1, 0.008);
+  QS(i_lex2,  fb_rear, s_tailO, i_tailT, 0, 0, 0.006);
+
+  QS(fb_top,  s_haunchF, s_haunchM, fb_mid,  0, 0, 0.016);
+  QS(fb_mid,  s_haunchM, s_haunchR, fb_rear, 0, 1, 0.014);
+  TS(fb_rear, s_haunchR, s_tailO, 0);
+
+  // D. Front Bumper Cheek & Radial Front Wheel Arch Fan
+  TS(s_chin, k_bumper, w_bumper, 0);
+  TS(s_chin, w_bumper, s_bumper, 0);
+  TS(s_bumper, w_bumper, s_nose, 0);
+  TS(s_nose, w_bumper, s_fendF,  0);
+  TS(k_bumper, fLip[0], w_bumper, 0);
+  TS(w_bumper, fLip[0], fLip[1],  0);
+  TS(w_bumper, fLip[1], s_fendF,  0);
+  TS(s_fendF,  fLip[1], fLip[2],  0);
+  TS(s_fendF,  fLip[2], s_fendM,  0);
+  TS(s_fendM,  fLip[2], fLip[3],  0);
+  TS(s_fendM,  fLip[3], fLip[4],  0);
+  TS(s_fendM,  fLip[4], s_fendR,  0);
+  TS(s_fendR,  fLip[4], fLip[5],  0);
+  TS(s_fendR,  fLip[5], w_midF,   0);
+  TS(w_midF,   fLip[5], fLip[6],  0);
+  TS(w_midF,   fLip[6], k_midF,   0);
+
+  const fTubC = V(1.00, 0.00, 0.42);
+  for (let k = 0; k < 6; k++) {
+    QS(fLip[k], fTub[k], fTub[k + 1], fLip[k + 1], 2, 0);
+    TS(fTub[k], fTubC, fTub[k + 1], 2);
   }
-  const tailIdx = baseVerts.length;
-  baseVerts.push([-1.63, 0.14, 0.0]); // deeply recessed black rear grille center
 
-  const ridx = (r, k) => 1 + r * N + ((k % N + N) % N);
-  const baseFaces = [];
+  // E. Mid-Body Doors, Pininfarina Waist Crease & Side Intake Scoop
+  QS(s_fendR, w_midF, w_midC, s_doorF, 0, 0, 0.012);
+  TS(s_doorF, w_midC, s_doorM, 0);
+  QS(s_doorM, w_midC, w_midR, s_haunchF, 0, 1, -0.014);
+  QS(w_midF, k_midF, k_midC, w_midC, 0, 1, 0.008);
+  QS(w_midC, k_midC, k_midR, w_midR, 0, 0, 0.008);
 
-  // Nose crystal fan (14 outward CCW triangles)
-  for (let k = 0; k < N; k++) {
-    const matIdx = (k >= 4 && k <= 9) ? 2 : 0; // dark chin air intake lip
-    baseFaces.push({ indices: [0, ridx(0, k), ridx(0, k + 1)], matIdx });
+  // F. Radial Rear Wheel Arch Fan & Rear Quarter
+  TS(k_midR,    rLip[0], w_midR,    0);
+  TS(w_midR,    rLip[0], rLip[1],   0);
+  TS(w_midR,    rLip[1], s_haunchF, 0);
+  TS(s_haunchF, rLip[1], rLip[2],   0);
+  TS(s_haunchF, rLip[2], s_haunchM, 0);
+  TS(s_haunchM, rLip[2], rLip[3],   0);
+  TS(s_haunchM, rLip[3], rLip[4],   0);
+  TS(s_haunchM, rLip[4], s_haunchR, 0);
+  TS(s_haunchR, rLip[4], rLip[5],   0);
+  TS(s_haunchR, rLip[5], w_rear,    0);
+  TS(w_rear,    rLip[5], rLip[6],   0);
+  TS(w_rear,    rLip[6], k_rear,    0);
+
+  const rTubC = V(-0.92, 0.01, 0.42);
+  for (let k = 0; k < 6; k++) {
+    QS(rLip[k], rTub[k], rTub[k + 1], rLip[k + 1], 2, 0);
+    TS(rTub[k], rTubC, rTub[k + 1], 2);
   }
 
-  // 20 ring-to-ring crystal bands × 28 symmetrically staggered gemstone triangles = 560 pure triangles!
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let k = 0; k < N; k++) {
-      const a0 = ridx(r, k);
-      const a1 = ridx(r, k + 1);
-      const b0 = ridx(r + 1, k);
-      const b1 = ridx(r + 1, k + 1);
+  QS(s_haunchR, w_rear, t_outM, s_tailO, 0, 0, 0.010);
+  TS(s_tailO, t_outM, t_outU, 0);
+  QS(w_rear, k_rear, t_outL, t_outM, 0, 1, 0.006);
+  TS(k_rear, t_diffO, t_outL, 2);
 
-      let matIdx = 0;
-      const inFrontWell = (r >= 3 && r <= 6);
-      const inRearWell = (r >= 12 && r <= 15);
-      if (k >= 5 && k <= 8) {
-        matIdx = 2; // dark aerodynamic crystal underbody
-      } else if ((inFrontWell || inRearWell) && (k === 3 || k === 4 || k === 9 || k === 10)) {
-        matIdx = 2; // dark obsidian recessed wheel-well arch cavity
-      } else if (r === 19) {
-        matIdx = 2; // recessed black rear transom bezel
-      } else if ((r === 7 || r === 8) && (k === 0 || k === 13)) {
-        matIdx = 1; // sloped windshield crystal glass
-      } else if (r === 8 && (k === 1 || k === 12)) {
-        matIdx = 1; // windshield corner glass wrap
-      } else if ((r === 9 || r === 10) && (k === 2 || k === 11)) {
-        matIdx = 1; // side canopy windows
-      } else if (r >= 12 && r <= 17 && (k === 0 || k === 13)) {
-        matIdx = 1; // iconic F40 sloped Lexan louvered engine cover
+  // G. Tall Recessed Black Rear Transom & Diffuser
+  TS(c_tailT, i_tailT, c_tailM, 2);
+  TS(i_tailT, t_outU,  c_tailM, 2);
+  TS(t_outU,  t_outM,  c_tailM, 2);
+  TS(t_outM,  t_outL,  c_tailM, 2);
+  TS(t_outL,  c_tailB, c_tailM, 2);
+  QS(c_tailB, t_outL, t_diffO, c_diff, 2, 0);
+
+  // H. Watertight Crystal Underbody Floor
+  const c_uF = V( 1.00, -0.155, 0.0);
+  const c_uM = V( 0.04, -0.155, 0.0);
+  const c_uR = V(-0.92, -0.155, 0.0);
+  TS(c_chin, c_uF, i_chin, 2);
+  TS(i_chin, c_uF, s_chin, 2);
+  TS(s_chin, c_uF, k_bumper, 2);
+  TS(k_bumper, c_uF, fLip[0], 2);
+  TS(fLip[0], c_uF, fTub[0], 2);
+  TS(fTub[0], c_uF, fTub[6], 2);
+  TS(fTub[6], c_uF, fLip[6], 2);
+  TS(fLip[6], c_uF, k_midF, 2);
+  QS(c_uF, c_uM, k_midC, k_midF, 2, 0);
+  QS(c_uM, c_uR, k_midR, k_midC, 2, 0);
+  TS(k_midR, c_uR, rLip[0], 2);
+  TS(rLip[0], c_uR, rTub[0], 2);
+  TS(rTub[0], c_uR, rTub[6], 2);
+  TS(rTub[6], c_uR, rLip[6], 2);
+  TS(rLip[6], c_uR, k_rear, 2);
+  TS(k_rear, c_uR, t_diffO, 2);
+  TS(t_diffO, c_uR, c_diff, 2);
+
+  // 7. ICONIC INTEGRATED F40 HIGH REAR WING (Roof-height y=0.58, swept crystal endplates!)
+  const e0 = V(-1.26, 0.365, 0.745);
+  const e1 = V(-1.66, 0.325, 0.715);
+  const e2 = V(-1.40, 0.590, 0.740);
+  const e3 = V(-1.69, 0.580, 0.715);
+  const eO = V(-1.51, 0.470, 0.768);
+  const eI = V(-1.51, 0.470, 0.702);
+  for (const [a, b, c] of [
+    [e0, e1, eO], [e1, e3, eO], [e3, e2, eO], [e2, e0, eO],
+    [e1, e0, eI], [e3, e1, eI], [e2, e3, eI], [e0, e2, eI],
+  ]) TS(a, b, c, 0);
+
+  const wZ = [0.0, 0.38, 0.725];
+  const wRing = wZ.map((z) => {
+    const sw = z * 0.025;
+    return [
+      V(-1.39 - sw, 0.578, z),
+      V(-1.53 - sw, 0.605, z),
+      V(-1.69,      0.582, z),
+      V(-1.53 - sw, 0.558, z),
+    ];
+  });
+  for (let s = 0; s < wZ.length - 1; s++) {
+    const a = wRing[s], b = wRing[s + 1];
+    for (let k = 0; k < 4; k++) {
+      const kn = (k + 1) % 4;
+      QS(a[k], b[k], b[kn], a[kn], 0, (s + k) % 2);
+    }
+  }
+
+  // 8. AUTHENTIC FERRARI F40 FORWARD-FACING LOWER BUMPER DRIVING/TURN LIGHTS, WAIST RUB-STRIP, QUAD TAILLIGHTS & TRIPLE EXHAUST!
+  if (!isGhost) {
+    // 8a) Forward-facing lower front nose clear-cover driving & turn lights (beside central grille!)
+    const fl_inB  = V(1.706, -0.015, 0.365);
+    const fl_midB = V(1.676, -0.015, 0.505);
+    const fl_outB = V(1.632, -0.015, 0.625);
+    const fl_inT  = V(1.692,  0.055, 0.365);
+    const fl_midT = V(1.662,  0.052, 0.505);
+    const fl_outT = V(1.618,  0.048, 0.625);
+    QS(fl_inB,  fl_midB, fl_midT, fl_inT,  3, 0, 0.006); // inner warm-white driving lamp
+    QS(fl_midB, fl_outB, fl_outT, fl_midT, 4, 0, 0.006); // outer amber turn signal
+
+    // 8b) Iconic Pininfarina black horizontal side rub-strip
+    const rs0 = V( 0.56, 0.108, 0.768);
+    const rs1 = V( 0.04, 0.108, 0.758);
+    const rs2 = V(-0.48, 0.143, 0.778);
+    const rs3 = V(-0.48, 0.123, 0.778);
+    const rs4 = V( 0.04, 0.088, 0.758);
+    const rs5 = V( 0.56, 0.088, 0.768);
+    QS(rs0, rs5, rs4, rs1, 2);
+    QS(rs1, rs4, rs3, rs2, 2);
+
+    // 8c) Iconic F40 quad round 10-faceted crystal taillights (recessed cleanly on black rear transom!)
+    const addRoundLamp = (cx, cy, cz, rad, matId) => {
+      const cIdx = V(cx - 0.016, cy, cz);
+      const ring = [];
+      for (let k = 0; k < 10; k++) {
+        const ang = (k / 10) * Math.PI * 2;
+        ring.push(V(cx, cy + Math.cos(ang) * rad, cz + Math.sin(ang) * rad));
       }
+      for (let k = 0; k < 10; k++) {
+        TS(cIdx, ring[(k + 1) % 10], ring[k], matId);
+      }
+    };
+    addRoundLamp(-1.674, 0.160, 0.53, 0.068, 5); // outer ruby red
+    addRoundLamp(-1.674, 0.160, 0.36, 0.064, 4); // inner amber
 
-      const mirrorK = k < N / 2 ? k : (N - 1 - k);
-      let flip = ((r + mirrorK) % 2 === 0);
-      if (k >= N / 2) flip = !flip;
-      if (flip) {
-        baseFaces.push({ indices: [a0, b1, a1], matIdx });
-        baseFaces.push({ indices: [a0, b0, b1], matIdx });
-      } else {
-        baseFaces.push({ indices: [a0, b0, a1], matIdx });
-        baseFaces.push({ indices: [a1, b0, b1], matIdx });
+    // 8d) Iconic F40 triple center hexagonal exhaust pipes
+    for (const ez of [-0.095, 0.0, 0.095]) {
+      const cIdx = V(-1.69, -0.045, ez);
+      const ring = [];
+      for (let k = 0; k < 6; k++) {
+        const ang = (k * Math.PI) / 3;
+        ring.push(V(-1.665, -0.045 + Math.cos(ang) * 0.036, ez + Math.sin(ang) * 0.036));
+      }
+      for (let k = 0; k < 6; k++) {
+        T(cIdx, ring[(k + 1) % 6], ring[k], 6);
       }
     }
   }
 
-  // Tail crystal grille fan (14 dark obsidian triangles, outward CCW)
-  const lastR = rings.length - 1;
-  for (let k = 0; k < N; k++) {
-    baseFaces.push({ indices: [tailIdx, ridx(lastR, k + 1), ridx(lastR, k)], matIdx: 2 });
+  // Build crisp non-indexed optically flat crystal BufferGeometries per material!
+  const matCount = 7;
+  const buckets = Array.from({ length: matCount }, () => []);
+  for (const { a, b, c, mat } of tris) {
+    const p0 = verts[a], p1 = verts[b], p2 = verts[c];
+    buckets[mat].push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
   }
 
   const paintMat = isGhost
     ? new THREE.MeshBasicMaterial({ color: 0x2f7ae5, transparent: true, opacity: 0.24, wireframe: true })
     : new THREE.MeshPhysicalMaterial({
         color: paintColor,
-        roughness: 0.055,
-        metalness: 0.26,
+        roughness: 0.045,
+        metalness: 0.30,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.025,
-        envMapIntensity: 0.98,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 1.05,
+        flatShading: true,
+        side: THREE.DoubleSide,
       });
 
   const glassMat = isGhost
     ? new THREE.MeshBasicMaterial({ color: 0x2f7ae5, transparent: true, opacity: 0.14 })
     : new THREE.MeshPhysicalMaterial({
-        color: 0x0b0e16,
-        roughness: 0.035,
-        metalness: 0.16,
+        color: 0x0a0e18,
+        roughness: 0.03,
+        metalness: 0.22,
         clearcoat: 1.0,
         clearcoatRoughness: 0.015,
-        envMapIntensity: 1.0,
+        envMapIntensity: 1.10,
+        flatShading: true,
+        side: THREE.DoubleSide,
       });
 
   const carbonMat = isGhost
     ? paintMat
     : new THREE.MeshPhysicalMaterial({
-        color: 0x14161c,
-        roughness: 0.28,
-        metalness: 0.30,
-        clearcoat: 0.42,
-        envMapIntensity: 0.48,
+        color: 0x13151b,
+        roughness: 0.34,
+        metalness: 0.26,
+        clearcoat: 0.35,
+        envMapIntensity: 0.45,
+        flatShading: true,
+        side: THREE.DoubleSide,
       });
+
+  const whiteLampMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8ea, emissive: 0xfff0cc, emissiveIntensity: 1.8, roughness: 0.08, flatShading: true, side: THREE.DoubleSide,
+  });
+  const amberLampMat = new THREE.MeshStandardMaterial({
+    color: 0xff9e14, emissive: 0xff7800, emissiveIntensity: 2.0, roughness: 0.10, flatShading: true, side: THREE.DoubleSide,
+  });
+  const redLampMat = new THREE.MeshStandardMaterial({
+    color: 0xff2210, emissive: 0xff1608, emissiveIntensity: 3.0, roughness: 0.10, flatShading: true, side: THREE.DoubleSide,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd2dc, roughness: 0.20, metalness: 0.92, flatShading: true, side: THREE.DoubleSide,
+  });
 
   if (!isGhost) {
     const envBoxMin = new THREE.Vector3(-120, -40, -140);
@@ -989,232 +1268,18 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e) {
     applyCarReflectionShader(carbonMat);
   }
 
-  // Crisp 1.3cm gemstone G2 micro-bevels across all 588 pure triangular facets (preserveWinding = true for deep concave wheel wells!)
-  const [paintGeo, glassGeo, carbonGeo] = buildFlatPanelG2BevelCar(baseVerts, baseFaces, isGhost ? 0.005 : 0.013, true);
-  const paintMesh = new THREE.Mesh(paintGeo, paintMat);
-  const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-  const carbonMesh = new THREE.Mesh(carbonGeo, carbonMat);
-  if (!isGhost) {
-    paintMesh.castShadow = true; paintMesh.receiveShadow = true;
-    glassMesh.castShadow = true; carbonMesh.castShadow = true;
-  }
-  group.add(paintMesh, glassMesh, carbonMesh);
-
-  // Helper: build any watertight all-triangle crystal prism (zero BoxGeometry rectangles!)
-  const addCrystalMesh = (vList, triList, mat, bev = 0.009) => {
-    const fList = triList.map((indices) => ({ indices, matIdx: 0 }));
-    const [g] = buildFlatPanelG2BevelCar(vList, fList, isGhost ? 0.004 : bev, false);
-    const m = new THREE.Mesh(g, mat);
-    if (!isGhost) { m.castShadow = true; m.receiveShadow = true; }
-    group.add(m);
-  };
-
-  if (!isGhost) {
-    // 1) High-Density All-Triangle Crystal-Carved Integrated F40 High Rear Wing (64 pure triangles!)
-    for (const side of [-1, 1]) {
-      const zIn = side * 0.655;
-      const zOut = side * 0.745;
-      const zMid = side * 0.705;
-      const epV = [
-        [-1.16, 0.34, zMid], // 0: front root
-        [-1.65, 0.34, zMid], // 1: rear root
-        [-1.31, 0.71, zMid], // 2: front top
-        [-1.66, 0.71, zMid], // 3: rear top
-        [-1.36, 0.53, zOut], // 4: outer front ridge
-        [-1.55, 0.53, zOut], // 5: outer rear ridge
-        [-1.36, 0.53, zIn],  // 6: inner front ridge
-        [-1.55, 0.53, zIn],  // 7: inner rear ridge
-      ];
-      const epT = [
-        [0, 1, 5], [0, 5, 4], [1, 3, 5], [3, 2, 5], [2, 4, 5], [2, 0, 4],
-        [1, 0, 6], [1, 6, 7], [3, 1, 7], [2, 3, 7], [2, 7, 6], [0, 2, 6],
-      ];
-      addCrystalMesh(epV, epT, paintMat, 0.009);
+  const mats = [paintMat, glassMat, carbonMat, whiteLampMat, amberLampMat, redLampMat, chromeMat];
+  for (let m = 0; m < matCount; m++) {
+    if (buckets[m].length === 0) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(buckets[m], 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mats[m]);
+    if (!isGhost && m <= 2) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
     }
-
-    // Multi-station cambered diamond-section crystal F40 wing blade (36 pure triangles across 4 spans!)
-    const zStations = [-0.71, -0.36, 0.0, 0.36, 0.71];
-    const wingV = [];
-    for (let i = 0; i < zStations.length; i++) {
-      const z = zStations[i];
-      const sweep = Math.abs(z) * 0.025;
-      const camber = 0.008 * (1 - Math.abs(z) / 0.72);
-      wingV.push(
-        [-1.30 - sweep, 0.695 + camber, z], // 0: leading edge
-        [-1.47 - sweep, 0.742 + camber, z], // 1: upper crest
-        [-1.66,         0.712,          z], // 2: trailing edge
-        [-1.47 - sweep, 0.672 + camber, z]  // 3: lower crest
-      );
-    }
-    const wingT = [];
-    for (let s = 0; s < zStations.length - 1; s++) {
-      const a = s * 4, b = (s + 1) * 4;
-      for (let k = 0; k < 4; k++) {
-        const kn = (k + 1) % 4;
-        if ((s + k) % 2 === 0) {
-          wingT.push([a + k, b + k, b + kn], [a + k, b + kn, a + kn]);
-        } else {
-          wingT.push([a + k, b + k, a + kn], [b + k, b + kn, a + kn]);
-        }
-      }
-    }
-    // End caps (4 tris)
-    wingT.push([0, 3, 2], [0, 2, 1]);
-    const e0 = (zStations.length - 1) * 4;
-    wingT.push([e0, e0 + 1, e0 + 2], [e0, e0 + 2, e0 + 3]);
-    addCrystalMesh(wingV, wingT, paintMat, 0.008);
-
-    // 2) Twin Recessed Crystal NACA Air Intakes (flanks + hood, 100% pure triangles!)
-    for (const side of [-1, 1]) {
-      // Lower flank NACA duct
-      addCrystalMesh([
-        [-0.10, 0.14, side * 0.745],
-        [-0.56, 0.22, side * 0.785],
-        [-0.56, 0.07, side * 0.775],
-        [-0.45, 0.14, side * 0.715],
-      ], [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], carbonMat, 0.006);
-      // Iconic F40 twin hood NACA ducts
-      addCrystalMesh([
-        [1.16, 0.215, side * 0.19],
-        [0.80, 0.265, side * 0.28],
-        [0.80, 0.245, side * 0.13],
-        [0.92, 0.215, side * 0.20],
-      ], [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], carbonMat, 0.005);
-    }
-
-    // 3) Authentic Ferrari F40 Front Lighting (ZERO rectangles! Flush clear-cover driving lights + closed pop-up headlight lids!)
-    const clearLensMat = new THREE.MeshPhysicalMaterial({
-      color: 0xeef6ff,
-      roughness: 0.03,
-      metalness: 0.05,
-      transmission: 0.65,
-      transparent: true,
-      opacity: 0.42,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-    });
-    const whiteLampMat = new THREE.MeshStandardMaterial({
-      color: 0xfff8ea,
-      emissive: 0xfff0cc,
-      emissiveIntensity: 1.65,
-      roughness: 0.08,
-      flatShading: true,
-    });
-    const amberLampMat = new THREE.MeshStandardMaterial({
-      color: 0xffa018,
-      emissive: 0xff7b00,
-      emissiveIntensity: 1.45,
-      roughness: 0.10,
-      flatShading: true,
-    });
-
-    for (const side of [-1, 1]) {
-      // 3a) Recessed dark reflector bucket flush on sloping front nose (x = 1.49..1.66, z = ±0.32..±0.60)
-      const zIn = side * 0.33;
-      const zMid = side * 0.49;
-      const zOut = side * 0.60;
-      // Inner warm-white driving lamp crystal prism (recessed flush inside nose!)
-      addCrystalMesh([
-        [1.645, 0.055, zIn],
-        [1.635, 0.052, zMid],
-        [1.525, 0.125, zMid],
-        [1.535, 0.128, zIn],
-        [1.575, 0.082, (zIn + zMid) * 0.5], // recessed inner apex
-        [1.595, 0.098, (zIn + zMid) * 0.5], // outer jewel peak
-      ], [
-        [0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 0, 5],
-        [1, 0, 4], [2, 1, 4], [3, 2, 4], [0, 3, 4],
-      ], whiteLampMat, 0.004);
-
-      // Outer amber F40 turn-signal crystal prism (flush next to white driving lamp!)
-      addCrystalMesh([
-        [1.635, 0.052, zMid],
-        [1.612, 0.048, zOut],
-        [1.505, 0.118, zOut],
-        [1.525, 0.125, zMid],
-        [1.560, 0.078, (zMid + zOut) * 0.5],
-        [1.580, 0.092, (zMid + zOut) * 0.5],
-      ], [
-        [0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 0, 5],
-        [1, 0, 4], [2, 1, 4], [3, 2, 4], [0, 3, 4],
-      ], amberLampMat, 0.004);
-
-      // Flush translucent clear crystal glass cover over both front lamps (iconic F40 flush Plexiglas cover!)
-      addCrystalMesh([
-        [1.658, 0.058, zIn],
-        [1.622, 0.050, zOut],
-        [1.505, 0.128, zOut],
-        [1.535, 0.136, zIn],
-        [1.580, 0.104, (zIn + zOut) * 0.5],
-        [1.575, 0.084, (zIn + zOut) * 0.5],
-      ], [
-        [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4],
-        [1, 0, 5], [2, 1, 5], [3, 2, 5], [0, 3, 5],
-      ], clearLensMat, 0.003);
-
-      // 3b) Iconic F40 Closed Pop-Up Headlight Lid Crease Accent (right behind the clear driving lights on front fenders!)
-      addCrystalMesh([
-        [1.455, 0.178, side * 0.35],
-        [1.440, 0.195, side * 0.58],
-        [1.220, 0.258, side * 0.60],
-        [1.235, 0.226, side * 0.36],
-        [1.335, 0.225, side * 0.47],
-        [1.335, 0.205, side * 0.47],
-      ], [
-        [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4],
-        [1, 0, 5], [2, 1, 5], [3, 2, 5], [0, 3, 5],
-      ], paintMat, 0.005);
-    }
-
-    // 4) Authentic Ferrari F40 Quad Round Multi-Faceted Taillights (outer ruby red + inner amber, recessed in black transom!)
-    const tailRedMat = new THREE.MeshStandardMaterial({
-      color: 0xff2010,
-      emissive: 0xff1608,
-      emissiveIntensity: 3.0,
-      roughness: 0.12,
-      flatShading: true,
-    });
-    const tailAmberMat = new THREE.MeshStandardMaterial({
-      color: 0xff9414,
-      emissive: 0xff6e00,
-      emissiveIntensity: 2.4,
-      roughness: 0.14,
-      flatShading: true,
-    });
-    const bezelMat = new THREE.MeshStandardMaterial({
-      color: 0x101218,
-      roughness: 0.28,
-      metalness: 0.72,
-      flatShading: true,
-    });
-    // 12-faceted round crystal jewel dome + dark bezel (pure triangles!)
-    const jewelGeo = new THREE.CylinderGeometry(0.056, 0.068, 0.036, 12);
-    jewelGeo.rotateZ(Math.PI / 2);
-    const bezelGeo = new THREE.CylinderGeometry(0.076, 0.078, 0.022, 12);
-    bezelGeo.rotateZ(Math.PI / 2);
-    const tailSpecs = [
-      { z: -0.51, mat: tailRedMat },
-      { z: -0.34, mat: tailAmberMat },
-      { z:  0.34, mat: tailAmberMat },
-      { z:  0.51, mat: tailRedMat },
-    ];
-    for (const { z, mat } of tailSpecs) {
-      const bezel = new THREE.Mesh(bezelGeo, bezelMat);
-      bezel.position.set(-1.648, 0.205, z);
-      const lamp = new THREE.Mesh(jewelGeo, mat);
-      lamp.position.set(-1.656, 0.205, z);
-      group.add(bezel, lamp);
-    }
-
-    // 5) Iconic F40 Triple Center Faceted Titanium Exhaust Nozzles!
-    const pipeMat = new THREE.MeshStandardMaterial({ color: 0xcbd2dc, roughness: 0.20, metalness: 0.92, flatShading: true });
-    const pipeGeo = new THREE.CylinderGeometry(0.036, 0.032, 0.11, 8);
-    pipeGeo.rotateZ(Math.PI / 2);
-    for (const zEx of [-0.095, 0, 0.095]) {
-      const pipe = new THREE.Mesh(pipeGeo, pipeMat);
-      pipe.position.set(-1.66, -0.045, zEx);
-      group.add(pipe);
-    }
+    group.add(mesh);
   }
 
   return { group, paintMat, carbonMat };
@@ -1671,18 +1736,20 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   });
 
   // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
-  const r = wheelSpec.radius;
+  const isF40 = options.model === 'f40';
+  const r = isF40 ? wheelSpec.radius * 1.18 : wheelSpec.radius;
+  const wheelVisualLift = r - wheelSpec.radius;
   const hw = wheelSpec.width * 0.5;
   const cBev = Math.min(0.055, hw * 0.35);
   const tireProfile = [
-    new THREE.Vector2(r * 0.56, -hw),
+    new THREE.Vector2(isF40 ? 0.0 : r * 0.56, -hw),
     new THREE.Vector2(r - cBev, -hw),
     new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
     new THREE.Vector2(r, -hw + cBev),
     new THREE.Vector2(r,  hw - cBev),
     new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
     new THREE.Vector2(r - cBev,  hw),
-    new THREE.Vector2(r * 0.56,  hw),
+    new THREE.Vector2(isF40 ? 0.0 : r * 0.56,  hw),
   ];
   const roundedTireGeo = new THREE.LatheGeometry(tireProfile, 48);
   roundedTireGeo.rotateX(Math.PI / 2);
@@ -1694,35 +1761,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     tire.receiveShadow = true;
     wGroup.add(tire);
 
-    const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.012, 48);
-    rimGeo.rotateX(Math.PI / 2);
-    wGroup.add(new THREE.Mesh(rimGeo, rimMat));
+    if (!isF40) {
+      const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.012, 48);
+      rimGeo.rotateX(Math.PI / 2);
+      wGroup.add(new THREE.Mesh(rimGeo, rimMat));
 
-    const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.022, 24);
-    hubGeo.rotateX(Math.PI / 2);
-    wGroup.add(new THREE.Mesh(hubGeo, hubMat));
-
-    if (options.model === 'f40') {
-      // Iconic Ferrari F40 5-Spoke Speedline Star Rims (faceted triangular star spokes + dark brake disc backing)
-      const discMat = new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.6, metalness: 0.55 });
-      const discGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.54, wheelSpec.radius * 0.54, wheelSpec.width + 0.015, 24);
-      discGeo.rotateX(Math.PI / 2);
-      wGroup.add(new THREE.Mesh(discGeo, discMat));
-
-      const spokeMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.30, metalness: 0.72, flatShading: true });
-      const spokeGeo = new THREE.ConeGeometry(wheelSpec.radius * 0.14, wheelSpec.radius * 0.58, 3);
-      for (let sp = 0; sp < 5; sp++) {
-        const ang = (sp / 5) * Math.PI * 2;
-        const spoke = new THREE.Mesh(spokeGeo, spokeMat);
-        spoke.rotation.z = ang;
-        spoke.position.set(
-          -Math.sin(ang) * wheelSpec.radius * 0.28,
-          Math.cos(ang) * wheelSpec.radius * 0.28,
-          (i % 2 === 0 ? -1 : 1) * (wheelSpec.width * 0.5 + 0.008)
-        );
-        spoke.scale.set(1.0, 1.0, 0.22);
-        wGroup.add(spoke);
-      }
+      const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.022, 24);
+      hubGeo.rotateX(Math.PI / 2);
+      wGroup.add(new THREE.Mesh(hubGeo, hubMat));
     }
 
     scene.add(wGroup);
@@ -1819,7 +1865,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     for (let i = 0; i < 4; i++) {
       wheelState[i].smoothDist += (wheelState[i].dist - wheelState[i].smoothDist) * 0.45;
       anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
-      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist);
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + wheelVisualLift);
       wheelMeshes[i].quaternion.copy(visualQuat);
       wheelMeshes[i].rotateZ(-wheelSpin);
     }
