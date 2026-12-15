@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=110';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=110';
-import { GhostSystem } from './ghost.js?v=110';
-import { drawAttitudeHUD } from './hud.js?v=110';
-import { LATEST_BUILD } from './changelog.js?v=110';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=111';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=111';
+import { GhostSystem } from './ghost.js?v=111';
+import { drawAttitudeHUD } from './hud.js?v=111';
+import { LATEST_BUILD } from './changelog.js?v=111';
 
 function makeDefaultCarConfig() {
   return {
@@ -222,10 +222,11 @@ const carSpringRefs = [
   { fired: false }, { fired: false }, { fired: false }, { fired: false }, { fired: false },
 ];
 const carRaceStates = CAR_META.map((_, i) => ({
-  status: 'ready', lap: 1, prevS: 5, finishTime: null, stallTimer: 0, telemetry: null, prevRank: i,
+  status: 'ready', lap: 1, prevS: 5, finishTime: null, stallTimer: 0, maxDist: 5, noProgressTimer: 0, lapStartTime: 0, bestLapTime: Infinity, telemetry: null, prevRank: i,
 }));
 const f1RowNodes = new Map();
 let raceComplete = false;
+let fastestLap = { carIdx: -1, time: Infinity };
 const ghost = new GhostSystem(scene);
 
 // --- DOM Elements ---
@@ -398,6 +399,15 @@ function ensureF1RowNode(idx) {
     <span class="f1-code">${meta.code}</span>
     <span class="f1-name">${meta.name}</span>
     <span class="f1-gap">P1</span>
+    <span class="f1-fl-badge" title="最快圈速 (Fastest Lap)">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <line x1="9" y1="2.5" x2="15" y2="2.5"></line>
+        <line x1="12" y1="2.5" x2="12" y2="5.5"></line>
+        <line x1="18.2" y1="6.3" x2="19.8" y2="4.7"></line>
+        <circle cx="12" cy="13.5" r="7.5"></circle>
+        <polyline points="12 13.5 15.8 10.2"></polyline>
+      </svg>
+    </span>
   `;
   f1RowsEl.appendChild(row);
   f1RowNodes.set(idx, row);
@@ -455,6 +465,9 @@ function updateF1Leaderboard() {
     if (!active.includes(idx)) node.style.display = 'none';
   }
 
+  // F1 真实转播间隔切换周期：16 秒一轮，前 12 秒（75%）显示距离前车 INTERVAL，后 4 秒（25%）显示距离领跑车 LEADER
+  const showLeaderGap = raceComplete || (state.raceTime % 16.0 >= 12.0);
+
   entries.forEach((e, rank) => {
     const row = ensureF1RowNode(e.idx);
     row.style.display = 'flex';
@@ -462,6 +475,7 @@ function updateF1Leaderboard() {
     row.classList.toggle('focused', e.idx === viewIdx);
     row.classList.toggle('dnf', e.status === 'dnf');
     row.classList.toggle('is-p1', rank === 0);
+    row.classList.toggle('has-fl', fastestLap.carIdx === e.idx);
 
     // 超越瞬间触发绿色脉冲高亮动画！
     const rs = carRaceStates[e.idx];
@@ -483,20 +497,22 @@ function updateF1Leaderboard() {
       if (rank === 0) {
         gapEl.textContent = `${e.finishTime.toFixed(2)}s 🏁`;
       } else {
-        const diff = Math.max(0, e.finishTime - leader.finishTime);
+        const refEntry = showLeaderGap ? leader : entries[rank - 1];
+        const diff = Math.max(0, e.finishTime - refEntry.finishTime);
         gapEl.textContent = `+${diff.toFixed(2)}s 🏁`;
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
     } else if (rank === 0) {
       gapEl.classList.add('leader');
-      gapEl.textContent = 'INTERVAL';
+      gapEl.textContent = showLeaderGap ? 'LEADER' : 'INTERVAL';
     } else {
-      const avgSpdMs = Math.max(12, ((leader.speedKmh + e.speedKmh) * 0.5) / 3.6);
-      const distGap = Math.max(0, (leader.status === 'finished' ? totalGoal : leader.dist) - e.dist);
-      const estSec = leader.status === 'finished'
-        ? Math.max(0.01, state.raceTime - leader.finishTime + distGap / avgSpdMs)
-        : distGap / avgSpdMs;
+      const refEntry = showLeaderGap ? leader : entries[rank - 1];
+      const avgSpdMs = Math.max(12, ((refEntry.speedKmh + e.speedKmh) * 0.5) / 3.6);
+      const distGap = Math.max(0, (refEntry.status === 'finished' ? totalGoal : refEntry.dist) - e.dist);
+      const estSec = refEntry.status === 'finished'
+        ? Math.max(0.01, state.raceTime - refEntry.finishTime + distGap / avgSpdMs)
+        : Math.max(0.01, distGap / avgSpdMs);
       gapEl.textContent = `+${estSec.toFixed(2)}s`;
     }
   });
@@ -524,6 +540,7 @@ function resetToGarage() {
   state.wasFlipped = false;
   state.stallTimer = 0;
   raceComplete = false;
+  fastestLap = { carIdx: -1, time: Infinity };
   const startS0 = currentTrack ? currentTrack.spline.startS : 5;
   for (let i = 0; i < carRaceStates.length; i++) {
     carSpeeds[i] = 0;
@@ -536,6 +553,8 @@ function resetToGarage() {
     rs.stallTimer = 0;
     rs.maxDist = startS0;
     rs.noProgressTimer = 0;
+    rs.lapStartTime = 0;
+    rs.bestLapTime = Infinity;
     rs.telemetry = null;
     rs.prevRank = i;
   }
@@ -575,11 +594,31 @@ function launchRace() {
   updateF1Leaderboard();
 }
 
+function recordFastestLap(idx, lapTime) {
+  if (!isFinite(lapTime) || lapTime < 2.0) return false;
+  const rs = carRaceStates[idx];
+  if (lapTime < rs.bestLapTime) rs.bestLapTime = lapTime;
+  if (lapTime < fastestLap.time) {
+    fastestLap = { carIdx: idx, time: lapTime };
+    const row = f1RowNodes.get(idx);
+    if (row) {
+      row.classList.add('purple-flash');
+      clearTimeout(row._purpleTimer);
+      row._purpleTimer = setTimeout(() => row.classList.remove('purple-flash'), 750);
+    }
+    return true;
+  }
+  return false;
+}
+
 function onCarFinished(idx) {
   const rs = carRaceStates[idx];
   if (rs.status !== 'racing') return;
   rs.status = 'finished';
   rs.finishTime = state.raceTime;
+  if (!currentTrack?.spline?.isLoop) {
+    recordFastestLap(idx, state.raceTime);
+  }
 
   const { isNewBest } = ghost.saveIfBest(state.trackId, state.raceTime);
   if (isNewBest) {
@@ -882,12 +921,17 @@ function animate(now) {
         if (isLoop) {
           // 检测正向跨越 s = 600m -> 0m 终点线（防止起步倒退误计圈）
           if (rs.prevS > lapLen * 0.72 && carS < lapLen * 0.28) {
+            const lapTime = state.raceTime - rs.lapStartTime;
+            rs.lapStartTime = state.raceTime;
+            const isPurple = recordFastestLap(idx, lapTime);
             rs.lap++;
             if (rs.lap > totalLaps) {
               onCarFinished(idx);
               justFinished = true;
             } else if (raceBanner && !raceComplete) {
-              raceBanner.textContent = `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
+              raceBanner.textContent = isPurple
+                ? `🟣 刷紫最快圈! ${CAR_META[idx].name} ${lapTime.toFixed(2)}s (第 ${rs.lap}/${totalLaps} 圈)`
+                : `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
               raceBanner.classList.remove('hidden');
             }
           }

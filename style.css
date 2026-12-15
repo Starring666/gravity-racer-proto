@@ -347,7 +347,7 @@ body.panel-collapsed .hud-top {
   top: 76px;
   left: 16px;
   z-index: 12;
-  width: 214px;
+  width: 236px;
   background: rgba(19, 20, 28, 0.93);
   border-radius: 0;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -435,6 +435,41 @@ body.panel-collapsed .hud-top {
 
 .f1-row.overtake-flash {
   background: rgba(0, 210, 122, 0.28);
+}
+
+.f1-row.purple-flash {
+  background: rgba(182, 36, 255, 0.44);
+}
+
+.f1-fl-badge {
+  width: 0;
+  height: 22px;
+  background: #a81cff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin-left: 0;
+  transition: width 0.22s ease, opacity 0.22s ease, margin-left 0.22s ease;
+}
+
+.f1-row.has-fl .f1-fl-badge {
+  width: 22px;
+  opacity: 1;
+  margin-left: 4px;
+  box-shadow: 0 0 10px rgba(168, 28, 255, 0.65);
+}
+
+.f1-fl-badge svg {
+  width: 14px;
+  height: 14px;
+  stroke: #ffffff;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .f1-row.dnf {
