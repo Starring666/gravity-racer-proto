@@ -526,6 +526,25 @@ body.panel-collapsed .hud-top {
   color: rgba(255, 255, 255, 0.9);
   text-align: right;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+/* Authentic F1 World Feed Chequered Flag Block (Sharp Monochrome 4x3 Broadcast Grid, Zero Emoji!) */
+.f1-chequered-flag {
+  display: inline-block;
+  width: 16px;
+  height: 12px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background-color: #15151e;
+  background-image:
+    linear-gradient(45deg, #ffffff 25%, transparent 25%, transparent 75%, #ffffff 75%, #ffffff),
+    linear-gradient(45deg, #ffffff 25%, transparent 25%, transparent 75%, #ffffff 75%, #ffffff);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
 }
 
 .f1-gap.leader {

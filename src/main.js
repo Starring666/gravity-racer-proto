@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=113';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=113';
-import { GhostSystem } from './ghost.js?v=113';
-import { drawAttitudeHUD } from './hud.js?v=113';
-import { LATEST_BUILD } from './changelog.js?v=113';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=114';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=114';
+import { GhostSystem } from './ghost.js?v=114';
+import { drawAttitudeHUD } from './hud.js?v=114';
+import { LATEST_BUILD } from './changelog.js?v=114';
 
 function makeDefaultCarConfig() {
   return {
@@ -505,12 +505,13 @@ function updateF1Leaderboard() {
       gapEl.textContent = 'OUT';
     } else if (e.status === 'finished') {
       gapEl.classList.add('finished');
+      const flagHtml = '<span class="f1-chequered-flag" aria-hidden="true"></span>';
       if (rank === 0) {
-        gapEl.textContent = `${e.finishTime.toFixed(2)}s 🏁`;
+        gapEl.innerHTML = `${e.finishTime.toFixed(2)}s${flagHtml}`;
       } else {
         const refEntry = showLeaderGap ? leader : entries[rank - 1];
         const diff = Math.max(0, e.finishTime - refEntry.finishTime);
-        gapEl.textContent = `+${diff.toFixed(2)}s 🏁`;
+        gapEl.innerHTML = `+${diff.toFixed(2)}s${flagHtml}`;
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
@@ -637,7 +638,7 @@ function onCarFinished(idx) {
   }
 
   if (raceBanner) {
-    raceBanner.textContent = `🏁 ${CAR_META[idx].name} 冲线! ${state.raceTime.toFixed(2)}s${isNewBest ? ' · 新纪录!' : ''}`;
+    raceBanner.innerHTML = `<span class="f1-chequered-flag" aria-hidden="true"></span> ${CAR_META[idx].name} 冲线! ${state.raceTime.toFixed(2)}s${isNewBest ? ' · 新纪录!' : ''}`;
     raceBanner.classList.remove('hidden');
   }
   checkAllCarsResolved();
@@ -684,7 +685,7 @@ function checkAllCarsResolved() {
   if (raceBanner) {
     if (finishers.length > 0) {
       const winIdx = finishers[0];
-      raceBanner.textContent = `🏁 全部完赛 · 冠军 ${CAR_META[winIdx].name} ${carRaceStates[winIdx].finishTime.toFixed(2)}s · Space / 双击重开`;
+      raceBanner.innerHTML = `<span class="f1-chequered-flag" aria-hidden="true"></span> 全部完赛 · 冠军 ${CAR_META[winIdx].name} ${carRaceStates[winIdx].finishTime.toFixed(2)}s · Space / 双击重开`;
     } else {
       raceBanner.textContent = `⚠️ 全部车辆未完赛 (OUT) · Space / 双击重开`;
     }
