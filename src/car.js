@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=112';
+import { WHEELS, MODS } from './parts.js?v=113';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2368,8 +2368,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
       const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * airGroundMult;
-      // 尾流减阻（最高降低 69.3% 空气阻力，较 v0.85 提升 10%）+ 适度低压吸力前推
-      const dragMult = 1.0 - 0.693 * draftFactor;
+      // 尾流减阻（最高降低 62.4% 空气阻力，较上一版削减 10%）+ 适度低压吸力前推
+      const dragMult = 1.0 - 0.624 * draftFactor;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
@@ -2377,7 +2377,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (draftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 12.32, (mass * 4.62 + 0.00693 * speed * speed) * draftFactor);
+        const draftBoostF = Math.min(mass * 11.09, (mass * 4.16 + 0.00624 * speed * speed) * draftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true

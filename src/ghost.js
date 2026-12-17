@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createFerrariF40Visual } from './car.js?v=112';
+import { createFerrariF40Visual } from './car.js?v=113';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 

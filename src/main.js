@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=112';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=112';
-import { GhostSystem } from './ghost.js?v=112';
-import { drawAttitudeHUD } from './hud.js?v=112';
-import { LATEST_BUILD } from './changelog.js?v=112';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=113';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=113';
+import { GhostSystem } from './ghost.js?v=113';
+import { drawAttitudeHUD } from './hud.js?v=113';
+import { LATEST_BUILD } from './changelog.js?v=113';
 
 function makeDefaultCarConfig() {
   return {
@@ -32,6 +32,7 @@ const state = {
   config: {
     trackWidthMult: 1.32,
     railHeight: 0.58,
+    f1Laps: 5,
   },
   carConfigs: [
     makeDefaultCarConfig(),
@@ -270,11 +271,21 @@ const valComY = document.getElementById('val-com-y');
 const slComZ = document.getElementById('slider-com-z');
 const valComZ = document.getElementById('val-com-z');
 
+const f1LapsRow = document.getElementById('f1-laps-row');
+const slF1Laps = document.getElementById('slider-f1-laps');
+const valF1Laps = document.getElementById('val-f1-laps');
+
 // --- Track & Car Lifecycle ---
 function loadTrack(trackId) {
   state.trackId = trackId;
   if (currentTrack) currentTrack.dispose();
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER);
+  if (currentTrack.spline.isLoop) {
+    currentTrack.spline.totalLaps = state.config.f1Laps || 5;
+  }
+  if (f1LapsRow) {
+    f1LapsRow.classList.toggle('hidden', !currentTrack.spline.isLoop);
+  }
   floorMesh.position.set(120, currentTrack.floorY, 0);
   trackDesc.textContent = TRACK_META[trackId].desc;
 
@@ -1083,6 +1094,18 @@ slWidth.addEventListener('input', () => {
   updateWidthLabel(v);
   loadTrack(state.trackId);
 });
+
+if (slF1Laps && valF1Laps) {
+  slF1Laps.addEventListener('input', () => {
+    const laps = Math.max(1, Math.min(50, parseInt(slF1Laps.value, 10) || 5));
+    state.config.f1Laps = laps;
+    valF1Laps.textContent = `${laps} 圈`;
+    if (currentTrack && currentTrack.spline.isLoop) {
+      currentTrack.spline.totalLaps = laps;
+      resetToGarage();
+    }
+  });
+}
 
 const slRailH = document.getElementById('slider-rail-h');
 const valRailH = document.getElementById('val-rail-h');
