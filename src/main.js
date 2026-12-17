@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=114';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=114';
-import { GhostSystem } from './ghost.js?v=114';
-import { drawAttitudeHUD } from './hud.js?v=114';
-import { LATEST_BUILD } from './changelog.js?v=114';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=115';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=115';
+import { GhostSystem } from './ghost.js?v=115';
+import { drawAttitudeHUD } from './hud.js?v=115';
+import { LATEST_BUILD } from './changelog.js?v=115';
 
 function makeDefaultCarConfig() {
   return {
@@ -410,6 +410,7 @@ function ensureF1RowNode(idx) {
     <span class="f1-code">${meta.code}</span>
     <span class="f1-name">${meta.name}</span>
     <span class="f1-gap">P1</span>
+    <span class="f1-finish-flag" aria-hidden="true"></span>
     <span class="f1-fl-badge" title="最快圈速 (Fastest Lap)">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <line x1="9" y1="2.5" x2="15" y2="2.5"></line>
@@ -485,6 +486,7 @@ function updateF1Leaderboard() {
     row.style.setProperty('--rank', String(rank));
     row.classList.toggle('focused', e.idx === viewIdx);
     row.classList.toggle('dnf', e.status === 'dnf');
+    row.classList.toggle('is-finished', e.status === 'finished');
     row.classList.toggle('is-p1', rank === 0);
     row.classList.toggle('has-fl', fastestLap.carIdx === e.idx);
 
@@ -505,13 +507,12 @@ function updateF1Leaderboard() {
       gapEl.textContent = 'OUT';
     } else if (e.status === 'finished') {
       gapEl.classList.add('finished');
-      const flagHtml = '<span class="f1-chequered-flag" aria-hidden="true"></span>';
       if (rank === 0) {
-        gapEl.innerHTML = `${e.finishTime.toFixed(2)}s${flagHtml}`;
+        gapEl.textContent = `${e.finishTime.toFixed(2)}s`;
       } else {
         const refEntry = showLeaderGap ? leader : entries[rank - 1];
         const diff = Math.max(0, e.finishTime - refEntry.finishTime);
-        gapEl.innerHTML = `+${diff.toFixed(2)}s${flagHtml}`;
+        gapEl.textContent = `+${diff.toFixed(2)}s`;
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
