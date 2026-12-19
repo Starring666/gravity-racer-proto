@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=133';
+import { WHEELS, MODS } from './parts.js?v=134';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2683,12 +2683,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 8.5 F1 Tire Wear & 2-Lane Multi-Box Pit Lane State Machine (Fast Lane 过车道 + Working Lane 专属车位精确停正!)
     if (trackFrame && trackSpline && trackSpline.isLoop && !isFinished) {
-      // 1) 轮胎磨损累计（行驶里程 + 横向剧烈侧滑 + 蹭护栏加速磨损）
+      // 1) 轮胎磨损累计（行驶里程 + 横向剧烈侧滑 + 蹭护栏加速磨损；车前为新鲜空气/无前车乱流时胎耗降低 15%！）
       if (groundedCount >= 2 && speed > 1.5 && pitState === 'none') {
         const vLatAbs = Math.abs(vLin.dot(rightW));
         const slidePenalty = Math.min(2.2, vLatAbs * 0.16);
         const wallPenalty = rubbingWall !== 0 ? 0.95 : 0.0;
-        const wearDelta = speed * dt * 0.000145 * compoundWearRate * (1.0 + slidePenalty + wallPenalty);
+        const freshAirWearMult = draftFactor < 0.05 ? 0.85 : 1.0;
+        const wearDelta = speed * dt * 0.000145 * compoundWearRate * freshAirWearMult * (1.0 + slidePenalty + wallPenalty);
         tireWear = Math.max(0.0, tireWear - wearDelta);
       }
 

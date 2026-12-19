@@ -1,25 +1,29 @@
 /**
- * F1 Chief Race Strategist AI (src/ai_strategist.js)
+ * Game-Native F1 Chief Race Strategist AI (src/ai_strategist.js)
  *
  * Strictly obeys user tuning (NEVER modifies weight/CoM/wheels/mods).
- * Solely makes real-time F1 pit-stop strategy decisions (BOX / Stay Out) based on:
- *  1) Empirical per-car tire wear rate & baseline lap-time calibration
- *  2) Convex Multi-Stop Dynamic Programming (0-stop vs Pit-Now vs Pit-Later for 1..50 lap races)
- *  3) Live race tactics: Undercut, Rival Cover, Pit-Exit Traffic Avoidance, Clean-Air Overcut & Critical Tire Rescue
+ * Solely makes real-time F1 pit-stop strategy decisions (BOX / Stay Out) deeply tailored to THIS game's physics:
+ *  1) Fresh Air -15% Tire Wear Bonus (draftFactor < 0.05 -> 0.85x wear) vs Dirty-Air Slipstream Speed Boost!
+ *  2) Slipstream Train Valuation:
+ *     - Rejoining 8m..48m behind a FAST/healthy-tire pack on 100% fresh tires is a HUGE BONUS (full 62.4% drag reduction + suction!)
+ *     - Rejoining right inside a SLOW worn-tire jam without `doors` is penalized (reduced penalty if `doors` is equipped!)
+ *     - Currently riding a fast slipstream train with healthy tires -> stay in the tow! Once tires degrade (<35%), slipstream efficiency collapses (-72% max) -> pit to regain 100% tow power!
+ *  3) Own-Setup Awareness (wheel compound wear rate, `doors` overtaking power, `spoiler` worn-tire stability)
+ *  4) Convex Multi-Stop Dynamic Programming (0-stop vs Pit-Now vs Pit-Later across 1..50 lap races)
+ *  5) Live F1 Tactics: Undercut, Rival Cover, Position/Lead Management, Clean-Air Overcut & Critical Tire Rescue
  */
 
 const COMPOUND_PRIOR_WEAR_PER_LAP = {
-  ceramic: 0.085,
-  standard: 0.128,
-  monster: 0.172,
+  ceramic: 0.082,
+  standard: 0.122,
+  monster: 0.166,
 };
 
 export function createF1Strategist() {
-  // Per-car persistent telemetry & strategy state (5 cars max, pre-allocated, zero GC churn!)
   const carMem = Array.from({ length: 5 }, () => ({
     stintStartWear: 1.0,
     stintStartDist: 0,
-    estWearPerLap: 0.128,
+    estWearPerLap: 0.122, // dirty-air normalized wear per lap
     baseLapSec: 18.0,
     pitStopsDone: 0,
     wasInPit: false,
@@ -29,12 +33,12 @@ export function createF1Strategist() {
     manualOverrideLap: -1,
     decision: 'STAY_OUT',
     reason: '赛道监控中',
-    plannedPitLap: 0, // 0 = no more stops planned
+    plannedPitLap: 0,
     projectedFinishWear: 1.0,
     savedSec: 0,
   }));
 
-  let calibratedPitLossSec = 4.6; // Auto-calibrated from real pit stops in this race
+  let calibratedPitLossSec = 4.6;
 
   function reset(carConfigs) {
     calibratedPitLossSec = 4.6;
@@ -43,7 +47,7 @@ export function createF1Strategist() {
       const wheel = (carConfigs && carConfigs[i] && carConfigs[i].wheel) || 'standard';
       m.stintStartWear = 1.0;
       m.stintStartDist = 0;
-      m.estWearPerLap = COMPOUND_PRIOR_WEAR_PER_LAP[wheel] || 0.128;
+      m.estWearPerLap = COMPOUND_PRIOR_WEAR_PER_LAP[wheel] || 0.122;
       m.baseLapSec = 18.0;
       m.pitStopsDone = 0;
       m.wasInPit = false;
@@ -60,15 +64,14 @@ export function createF1Strategist() {
   }
 
   /**
-   * Physics-matched nonlinear lap time multiplier as a function of remaining tire wear (0..1).
-   * Mirrors car.js: rollDrag (1 + 4.5w + 4w²), wearScrubF (4.2w²), latGrip (-76%w), draft (-72%w).
+   * Physics-matched nonlinear lap time curve from car.js:
+   * rollDrag (1 + 4.5w + 4w²), wearScrubF (4.2w²), latGrip (-76%w), draft (-72%w).
    */
   function lapTimeAtWear(baseLap, wear) {
     const w = Math.max(0, Math.min(1, 1.0 - wear));
     return baseLap * (1.0 + 0.045 * w + 0.24 * w * w + 0.14 * w * w * w);
   }
 
-  /** Total time to run `nLaps` consecutive laps starting at `startWear` without pitting. */
   function stintTime(baseLap, startWear, wearPerLap, nLaps) {
     let total = 0;
     let curW = startWear;
@@ -80,10 +83,6 @@ export function createF1Strategist() {
     return total;
   }
 
-  /**
-   * Minimum total time to complete `nLaps` starting on FRESH tires (wear = 1.0),
-   * allowing 0..maxStops additional pit stops (by convexity, equal-length stints are optimal!).
-   */
   function optimalFreshFinishTime(baseLap, wearPerLap, nLaps, pitLoss) {
     if (nLaps <= 0) return 0;
     let best = stintTime(baseLap, 1.0, wearPerLap, nLaps);
@@ -102,11 +101,9 @@ export function createF1Strategist() {
     return best;
   }
 
-  /** Notify strategist when a car completes a clean lap (used to calibrate real pace). */
   function onLapCompleted(idx, lapTimeSec, avgWear) {
     const m = carMem[idx];
     if (!m || !Number.isFinite(lapTimeSec) || lapTimeSec < 6 || lapTimeSec > 65) return;
-    // Normalize out tire wear penalty to estimate true fresh-tire baseline lap time
     const mult = lapTimeAtWear(1.0, avgWear);
     const estBase = lapTimeSec / Math.max(1.0, mult);
     m.baseLapSec = m.baseLapSec * 0.45 + estBase * 0.55;
@@ -120,10 +117,6 @@ export function createF1Strategist() {
     return carMem[idx] || null;
   }
 
-  /**
-   * Main real-time evaluation tick (called ~4Hz from main.js during F1 loop racing).
-   * Returns an array of radio announcements if any AI car just changed its pit call.
-   */
   function update({
     raceTime,
     activeIndices,
@@ -142,7 +135,9 @@ export function createF1Strategist() {
     const lapLen = spline.length || 600;
     const totalLaps = spline.totalLaps || 5;
 
-    // 1) Update empirical wear rate & pit-stop calibration for ALL active cars
+    // 1) Update empirical wear rate & pit-loss calibration for ALL active cars
+    let fieldAvgSpeedKmh = 0;
+    let fieldSpeedCount = 0;
     for (let i = 0; i < activeIndices.length; i++) {
       const idx = activeIndices[i];
       const ent = carEntities[idx];
@@ -150,11 +145,16 @@ export function createF1Strategist() {
       const m = carMem[idx];
       if (!ent || !rs || rs.status !== 'racing') continue;
 
+      const spd = carSpeeds[idx] || 0;
+      if (spd > 30) {
+        fieldAvgSpeedKmh += spd;
+        fieldSpeedCount++;
+      }
+
       const wear = ent.getTireWear ? ent.getTireWear() : 1.0;
       const pState = ent.getPitState ? ent.getPitState() : 'none';
       const totalDist = getCarTotalDist(idx);
 
-      // Track pit stop completion & reset stint baseline
       if (pState !== 'none' && !m.wasInPit) {
         m.wasInPit = true;
         m.pitEnterTime = raceTime;
@@ -163,7 +163,6 @@ export function createF1Strategist() {
         m.pitStopsDone++;
         m.stintStartWear = wear;
         m.stintStartDist = totalDist;
-        // Calibrate pit loss roughly from actual time spent inside pit zone vs normal straight transit
         const pitDuration = raceTime - m.pitEnterTime;
         if (pitDuration > 2.0 && pitDuration < 16.0) {
           const normalTransit = (pz.exitEnd - pz.entryStart) / Math.max(22, (carSpeeds[idx] || 110) / 3.6);
@@ -172,24 +171,23 @@ export function createF1Strategist() {
         }
       }
 
-      // Live empirical wear-per-lap estimation
       const stintLaps = (totalDist - m.stintStartDist) / lapLen;
       if (stintLaps >= 0.35 && wear < m.stintStartWear - 0.01) {
         const wheel = (carConfigs[idx] && carConfigs[idx].wheel) || 'standard';
-        const prior = COMPOUND_PRIOR_WEAR_PER_LAP[wheel] || 0.128;
+        const prior = COMPOUND_PRIOR_WEAR_PER_LAP[wheel] || 0.122;
         const emp = (m.stintStartWear - wear) / stintLaps;
         const blend = Math.min(0.82, stintLaps * 0.45);
-        m.estWearPerLap = Math.max(0.05, Math.min(0.38, emp * blend + prior * (1.0 - blend)));
+        m.estWearPerLap = Math.max(0.045, Math.min(0.38, emp * blend + prior * (1.0 - blend)));
       }
 
-      // Fallback baseline lap time during Lap 1 before a full lap is recorded
       if (rs.lap <= 1 && raceTime > 4.0) {
         const spdMs = Math.max(18, (carSpeeds[idx] || 95) / 3.6);
         m.baseLapSec = Math.max(11, Math.min(35, lapLen / spdMs));
       }
     }
+    const avgFieldKmh = fieldSpeedCount > 0 ? fieldAvgSpeedKmh / fieldSpeedCount : 110;
 
-    // 2) Run F1 Race Strategy Engine for each AI-enabled car
+    // 2) Evaluate game-native multi-factor strategy for each AI-enabled car
     for (let i = 0; i < activeIndices.length; i++) {
       const idx = activeIndices[i];
       const cfg = carConfigs[idx];
@@ -203,14 +201,27 @@ export function createF1Strategist() {
       const pState = ent.getPitState ? ent.getPitState() : 'none';
       const pReq = ent.isPitRequested ? ent.isPitRequested() : false;
       const wear = ent.getTireWear ? ent.getTireWear() : 1.0;
+      const tel = rs.telemetry;
+      const curDraft = (tel && tel.draftFactor) || 0;
+      const inFreshAir = curDraft < 0.05;
       const sCur = carS[idx] || 0;
       const curLap = rs.lap || 1;
-      const lapsAfterThis = Math.max(0, totalLaps - curLap); // full laps remaining AFTER crossing finish line
+      const lapsAfterThis = Math.max(0, totalLaps - curLap);
       const fracLapLeft = Math.max(0, (lapLen - sCur) / lapLen);
       const totalLapsLeft = lapsAfterThis + fracLapLeft;
 
-      // Update projected finish wear for live UI readout
-      m.projectedFinishWear = Math.max(0, wear - totalLapsLeft * m.estWearPerLap);
+      // Own-setup awareness (AI never changes mods, but exploits what it has!)
+      const mods = Array.isArray(cfg.mods) ? cfg.mods : [];
+      const hasDoors = mods.includes('doors');
+      const hasSpoiler = mods.includes('spoiler');
+      const emergencyWearFloor = hasSpoiler ? 0.14 : 0.17;
+
+      // Effective wear rate accounts for the real -15% Fresh Air Tire Saving mechanic!
+      const stayWearRate = inFreshAir ? m.estWearPerLap * 0.85 : m.estWearPerLap;
+      // Post-pit fresh stint assumes blended air (0.94x) unless we predict rejoining a draft train
+      const postPitBaseWearRate = m.estWearPerLap * 0.94;
+
+      m.projectedFinishWear = Math.max(0, wear - totalLapsLeft * stayWearRate);
 
       if (pState !== 'none') {
         m.decision = 'IN_PIT';
@@ -218,18 +229,16 @@ export function createF1Strategist() {
         continue;
       }
 
-      // Respect manual user override for the remainder of the current lap
       if (m.manualOverrideLap === curLap) {
         m.decision = pReq ? 'MANUAL_BOX' : 'MANUAL_STAY';
         m.reason = pReq ? '人工接管：本圈进站' : '人工接管：继续留在赛道';
         continue;
       }
 
-      // Throttle re-evaluation to ~4Hz (0.25s)
       if (raceTime - m.lastDecisionTime < 0.25) continue;
       m.lastDecisionTime = raceTime;
 
-      // Final lap guard: NEVER pit on the final lap (pit entry is 74m before checkered flag!)
+      // Final lap: NEVER pit (pit entry is 74m before finish!)
       if (lapsAfterThis <= 0) {
         m.decision = 'FINAL_SPRINT';
         m.plannedPitLap = 0;
@@ -238,45 +247,45 @@ export function createF1Strategist() {
         continue;
       }
 
-      // If we already passed the pit entry commit line this lap, wait until next lap's window
       const pastPitEntry = sCur > pz.entryStart + 1.5;
 
-      // --- A. Convex Dynamic Programming: Pit THIS Lap vs Optimal Stay-Out ---
-      const wearAtPitEntry = Math.max(0, wear - Math.max(0, (pz.entryStart - sCur) / lapLen) * m.estWearPerLap);
-      const pitNowTotal = calibratedPitLossSec + optimalFreshFinishTime(m.baseLapSec, m.estWearPerLap, lapsAfterThis, calibratedPitLossSec);
+      // --- A. Multi-Stop Convex DP with Fresh-Air -15% Wear Accounting ---
+      const wearAtPitEntry = Math.max(0, wear - Math.max(0, (pz.entryStart - sCur) / lapLen) * stayWearRate);
+      const pitNowTotal = calibratedPitLossSec + optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, lapsAfterThis, calibratedPitLossSec);
 
-      // Option 0: 0 more stops (stay out all the way to finish)
-      let bestStayOutTotal = stintTime(m.baseLapSec, wearAtPitEntry, m.estWearPerLap, lapsAfterThis);
-      let bestPlannedPitLap = 0; // 0 = no stop needed
+      let bestStayOutTotal = stintTime(m.baseLapSec, wearAtPitEntry, stayWearRate, lapsAfterThis);
+      let bestPlannedPitLap = 0;
 
-      // Option k: stay out `waitLaps` (1..lapsAfterThis-1) more laps, then pit and finish optimally
       for (let waitLaps = 1; waitLaps < lapsAfterThis; waitLaps++) {
-        const wearBeforeFuturePit = Math.max(0, wearAtPitEntry - waitLaps * m.estWearPerLap);
         const tStay =
-          stintTime(m.baseLapSec, wearAtPitEntry, m.estWearPerLap, waitLaps) +
+          stintTime(m.baseLapSec, wearAtPitEntry, stayWearRate, waitLaps) +
           calibratedPitLossSec +
-          optimalFreshFinishTime(m.baseLapSec, m.estWearPerLap, lapsAfterThis - waitLaps, calibratedPitLossSec);
+          optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, lapsAfterThis - waitLaps, calibratedPitLossSec);
         if (tStay < bestStayOutTotal) {
           bestStayOutTotal = tStay;
           bestPlannedPitLap = curLap + waitLaps;
         }
       }
 
-      const pitAdvantageSec = bestStayOutTotal - pitNowTotal; // >0 means pitting NOW is mathematically faster!
-      m.savedSec = pitAdvantageSec;
-      m.plannedPitLap = pitAdvantageSec > 0 ? curLap : bestPlannedPitLap;
+      const dpAdvantageSec = bestStayOutTotal - pitNowTotal; // >0 => mathematically faster to pit NOW
 
-      // --- B. Real-Time Tactical Situation Analysis (Gaps, Undercut, Cover, Traffic) ---
+      // --- B. Game-Native Race Situation Analysis (Slipstream Trains, Rejoin Pack, Rivals) ---
       const myDist = getCarTotalDist(idx);
-      const mySpdMs = Math.max(16, (carSpeeds[idx] || 100) / 3.6);
+      const mySpdMs = Math.max(16, (carSpeeds[idx] || avgFieldKmh) / 3.6);
       const pitLossDist = calibratedPitLossSec * mySpdMs;
       const rejoinDist = myDist - pitLossDist;
 
+      let carsAheadTotal = 0;
       let closestAheadGap = Infinity;
       let closestAheadWear = 1.0;
+      let closestAheadSpeed = avgFieldKmh;
       let closestAheadPitting = false;
       let closeRivalPitting = false;
-      let rejoinTrafficCount = 0;
+      let rivalBehindGap = Infinity;
+
+      // Rejoin pack classification: FAST draft train (GREAT!) vs SLOW worn-tire jam (BAD!)
+      let rejoinFastDraftTargets = 0; // cars 8m..48m AHEAD of rejoin point with healthy tires/speed -> free slipstream slingshot!
+      let rejoinSlowJamCount = 0;     // worn-tire cars right on top of rejoin point (-8m..24m) -> blocking/bumping hazard!
 
       for (let j = 0; j < activeIndices.length; j++) {
         const oIdx = activeIndices[j];
@@ -287,79 +296,133 @@ export function createF1Strategist() {
 
         const oDist = getCarTotalDist(oIdx);
         const oWear = oEnt.getTireWear ? oEnt.getTireWear() : 1.0;
+        const oSpd = carSpeeds[oIdx] || avgFieldKmh;
         const oPitState = oEnt.getPitState ? oEnt.getPitState() : 'none';
         const oPitReq = oEnt.isPitRequested ? oEnt.isPitRequested() : false;
         const oPitting = oPitState !== 'none' || oPitReq;
 
         const dAhead = oDist - myDist;
-        if (dAhead > 0 && dAhead < closestAheadGap) {
-          closestAheadGap = dAhead;
-          closestAheadWear = oWear;
-          closestAheadPitting = oPitting;
+        if (dAhead > 0) {
+          carsAheadTotal++;
+          if (dAhead < closestAheadGap) {
+            closestAheadGap = dAhead;
+            closestAheadWear = oWear;
+            closestAheadSpeed = oSpd;
+            closestAheadPitting = oPitting;
+          }
+        } else if (-dAhead < rivalBehindGap) {
+          rivalBehindGap = -dAhead;
         }
-        // Close rival (within ±85m ≈ ±2.6s) committing to pit
+
+        // Close rival within ±85m committing to pit
         if (Math.abs(dAhead) < 85 && oPitting) {
           closeRivalPitting = true;
         }
-        // Traffic cluster near predicted pit-exit rejoin point
-        const dRejoin = oDist - rejoinDist;
-        if (dRejoin > -12 && dRejoin < 40 && oWear < 0.55 && !oPitting) {
-          rejoinTrafficCount++;
+
+        // Evaluate where this car will be relative to OUR predicted pit-exit rejoin position
+        if (!oPitting) {
+          const dFromRejoin = oDist - rejoinDist;
+          if (dFromRejoin >= 8 && dFromRejoin <= 48 && (oWear >= 0.45 || oSpd >= avgFieldKmh * 0.94)) {
+            rejoinFastDraftTargets++;
+          } else if (dFromRejoin >= -8 && dFromRejoin <= 24 && oWear < 0.36) {
+            rejoinSlowJamCount++;
+          }
         }
       }
 
-      // --- C. Final Strategic Call ---
-      let wantBox = false;
-      let reason = bestPlannedPitLap > 0
-        ? `计划第 ${bestPlannedPitLap} 圈进站`
-        : '一停到底 / 无需进站';
+      const isLeader = carsAheadTotal === 0;
 
-      if (wearAtPitEntry < 0.16 && lapsAfterThis >= 1) {
-        // 1) Emergency critical tire rescue
+      // --- C. Multi-Factor Tactical Utility Scoring (in equivalent race-seconds) ---
+      // 1) Rejoin Fast Slipstream Train Bonus:
+      //    Coming out on 100% fresh tires (100% draft efficiency!) 8..48m behind a fast car/train gives a HUGE tow slingshot!
+      const rejoinTrainBonus = rejoinFastDraftTargets > 0
+        ? Math.min(1.55, 0.95 + (rejoinFastDraftTargets - 1) * 0.45)
+        : 0;
+
+      // 2) Rejoin Slow Worn-Tire Jam Penalty:
+      //    Blocked by slow worn cars right at pit exit; much less scary if we have `doors` (弹射超车门)!
+      const jamUnitPenalty = hasDoors ? 0.35 : 0.78;
+      const rejoinJamPenalty = rejoinSlowJamCount >= 2
+        ? rejoinSlowJamCount * jamUnitPenalty
+        : (rejoinSlowJamCount === 1 && !hasDoors ? 0.35 : 0);
+
+      // 3) Current Slipstream Tow Retention (don't abandon a golden fast tow while tires still absorb draft well!):
+      //    In our game, draft efficiency = 1 - 0.72*(1 - wear). Above 35% wear, tow is still strong; below 32%, tow collapses!
+      const draftEff = 1.0 - 0.72 * (1.0 - wear);
+      const ridingGoodTow = curDraft > 0.22 && closestAheadGap < 44 && closestAheadWear >= 0.42 && closestAheadSpeed >= avgFieldKmh * 0.92 && wear >= 0.33;
+      const currentTowHoldPenalty = ridingGoodTow ? (0.95 * draftEff) : 0;
+
+      // 4) Undercut Bonus:
+      //    Stuck close behind a slower/worn rival where we CANNOT draft fast anymore (either rival is slow OR our worn tires killed our draft!)
+      const stuckBehindSlowRival = closestAheadGap < 50 && !closestAheadPitting && (closestAheadWear < 0.56 || wear < 0.42);
+      const undercutBonus = (stuckBehindSlowRival && wearAtPitEntry < 0.68 && lapsAfterThis >= 2)
+        ? (hasDoors ? 0.65 : 0.95)
+        : 0;
+
+      // 5) Rival Cover Bonus:
+      //    Protect position when a close rival pits (especially valuable when leading or defending podium!)
+      const coverBonus = (closeRivalPitting && wearAtPitEntry < 0.72 && lapsAfterThis >= 1)
+        ? (isLeader ? 1.05 : 0.80)
+        : 0;
+
+      // 6) Clean-Air Fresh-Tire Extension Bonus:
+      //    When leading or cruising in clean air (-15% wear!), prefer extending slightly unless pit gain is decisive
+      const cleanAirHoldPenalty = (inFreshAir && wearAtPitEntry > 0.42 && !closeRivalPitting)
+        ? (isLeader ? 0.45 : 0.25)
+        : 0;
+
+      // Total net pit utility (> 0.25s => BOX THIS LAP!)
+      const netPitScore =
+        dpAdvantageSec +
+        rejoinTrainBonus -
+        rejoinJamPenalty -
+        currentTowHoldPenalty +
+        undercutBonus +
+        coverBonus -
+        cleanAirHoldPenalty;
+
+      m.savedSec = netPitScore;
+      m.plannedPitLap = netPitScore >= 0.25 ? curLap : bestPlannedPitLap;
+
+      // --- D. Final Strategic Decision & Human-Readable Radio Reason ---
+      let wantBox = false;
+      let reason = '';
+
+      if (wearAtPitEntry < emergencyWearFloor && lapsAfterThis >= 1) {
         wantBox = true;
         reason = '轮胎濒临报废 · 紧急进站';
-      } else if (pitAdvantageSec >= 0.35) {
-        // 2) Mathematically optimal pit window
-        if (rejoinTrafficCount >= 2 && wearAtPitEntry > 0.25 && pitAdvantageSec < 1.35) {
-          // Delay 1 lap to avoid emerging into a slow traffic cluster!
-          wantBox = false;
-          m.plannedPitLap = curLap + 1;
-          reason = '避开出站慢车阵 · 延后1圈';
+      } else if (netPitScore >= 0.25) {
+        wantBox = true;
+        if (rejoinTrainBonus >= 0.90 && dpAdvantageSec > -0.75) {
+          reason = '出站汇入快车尾流列车 · 进站';
+        } else if (coverBonus > 0 && dpAdvantageSec < 0.35) {
+          reason = '防守响应对手进站';
+        } else if (undercutBonus > 0 && dpAdvantageSec < 0.35) {
+          reason = '甩开慢车 · Undercut 提前进站';
         } else {
-          wantBox = true;
-          reason = `最优进站窗口 (省 ${pitAdvantageSec.toFixed(1)}s)`;
+          reason = `最优进站窗口 (净收益 +${netPitScore.toFixed(1)}s)`;
         }
-      } else if (
-        closestAheadGap < 55 &&
-        !closestAheadPitting &&
-        closestAheadWear < 0.62 &&
-        wearAtPitEntry < 0.68 &&
-        pitAdvantageSec > -0.85 &&
-        lapsAfterThis >= 2
-      ) {
-        // 3) F1 Undercut! Stuck behind worn-tire rival -> pit early for clean air!
-        wantBox = true;
-        reason = 'Undercut 提前进站反超';
-      } else if (
-        closeRivalPitting &&
-        wearAtPitEntry < 0.70 &&
-        pitAdvantageSec > -1.05 &&
-        lapsAfterThis >= 1
-      ) {
-        // 4) Cover close rival's pit stop!
-        wantBox = true;
-        reason = '防守响应对手进站';
-      } else if (closestAheadGap > 75 && wearAtPitEntry > 0.44 && bestPlannedPitLap === curLap + 1) {
-        // 5) Clean-air Overcut extension
+      } else {
         wantBox = false;
-        reason = '干净空气推进 · Overcut 晚进站';
+        if (ridingGoodTow && dpAdvantageSec > -0.40) {
+          reason = '正在吸快车尾流 · 暂不跳车';
+        } else if (rejoinJamPenalty >= 0.70 && dpAdvantageSec > 0.15) {
+          reason = '避开出站残胎慢车阵 · 延后1圈';
+          m.plannedPitLap = curLap + 1;
+        } else if (inFreshAir && bestPlannedPitLap === 0) {
+          reason = '新鲜空气省胎(-15%) · 计划不进站';
+        } else if (inFreshAir && bestPlannedPitLap > 0) {
+          reason = `新鲜空气省胎(-15%) · 计划第 ${bestPlannedPitLap} 圈进站`;
+        } else if (bestPlannedPitLap > 0) {
+          reason = `尾流跟跑中 · 计划第 ${bestPlannedPitLap} 圈进站`;
+        } else {
+          reason = '一停到底 / 无需进站';
+        }
       }
 
       m.decision = wantBox ? 'BOX' : 'STAY_OUT';
       m.reason = reason;
 
-      // Only toggle the car's pit request BEFORE the pit entry commit line (s <= entryStart + 1.5),
-      // and specifically once the car is in the second half of the lap (s >= 240m) so decisions reflect latest race state!
       if (!pastPitEntry && sCur >= 240) {
         if (wantBox && !pReq) {
           ent.requestPit(true);
@@ -373,7 +436,6 @@ export function createF1Strategist() {
             });
           }
         } else if (!wantBox && pReq && sCur < pz.guideStart - 12) {
-          // Cancel early if race situation changed before committing to pit lane
           ent.requestPit(false);
         }
       }
