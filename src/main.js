@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=118';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=118';
-import { GhostSystem } from './ghost.js?v=118';
-import { drawAttitudeHUD } from './hud.js?v=118';
-import { LATEST_BUILD } from './changelog.js?v=118';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=119';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=119';
+import { GhostSystem } from './ghost.js?v=119';
+import { drawAttitudeHUD } from './hud.js?v=119';
+import { LATEST_BUILD } from './changelog.js?v=119';
 
 function makeDefaultCarConfig() {
   return {
@@ -249,7 +249,6 @@ const hudProgressCar = document.getElementById('hud-progress-car');
 const hudProgressPct = document.getElementById('hud-progress-pct');
 const progressFill = document.getElementById('progress-fill');
 const progressGhost = document.getElementById('progress-ghost');
-const statusBadges = document.getElementById('status-badges');
 const raceBanner = document.getElementById('race-banner');
 const f1RowsEl = document.getElementById('f1-rows');
 const f1TitleEl = document.getElementById('f1-title');
@@ -584,7 +583,6 @@ function resetToGarage() {
   }
 
   if (raceBanner) raceBanner.classList.add('hidden');
-  statusBadges.innerHTML = '';
   hudTime.innerHTML = `0.00<small>s</small>`;
   hudSpeed.innerHTML = `0<small>km/h</small>`;
   progressFill.style.width = '0%';
@@ -862,7 +860,6 @@ const _hudFwd = new THREE.Vector3();
 const _hudUp = new THREE.Vector3();
 const _hudRight = new THREE.Vector3();
 const _zeroVec = new THREE.Vector3();
-let lastPillsHtml = '';
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1068,31 +1065,6 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      // Status Pills (严格跟随当前跟拍车辆的遥测与配件状态)
-      if (viewTel) {
-        const focusCfg = state.carConfigs[viewIdx];
-        const focusMods = focusCfg.mods || [];
-        const focusSpring = carSpringRefs[viewIdx];
-        const pills = [];
-        if (viewTel.boostActive) pills.push('⚡ 赛道加速带冲刺!');
-        if (focusMods.includes('ice')) pills.push(`冰晶剩余 ${Math.round(viewTel.iceRemain * 100)}%`);
-        if (focusMods.includes('spring')) {
-          pills.push(focusSpring.fired ? '定时推进器已弹射!' : `推进器倒计时 ${Math.max(0, 2.0 - state.raceTime).toFixed(1)}s`);
-        }
-        if (viewTel.magnetActive) pills.push('磁力吸轨激活');
-        if (viewTel.doorActive) pills.push('弹射超车门展开 · 变道超车!');
-        if (viewTel.draftFactor > 0.12) pills.push(`尾流加速 +${Math.round(viewTel.draftFactor * 100)}%`);
-        if (viewTel.rubbingWall !== 0) pills.push(focusMods.includes('soap') ? '洗洁精零阻贴墙过弯!' : '贴护栏高速滑行过弯!');
-        if (focusMods.includes('spoiler') && viewTel.groundedCount === 0) pills.push('晶体尾翼空中稳姿');
-        if (focusMods.includes('soap') && viewTel.isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
-        else if (viewTel.isFlipped) pills.push('车辆翻覆!');
-        const pillsHtml = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
-        if (pillsHtml !== lastPillsHtml) {
-          statusBadges.innerHTML = pillsHtml;
-          lastPillsHtml = pillsHtml;
-        }
-      }
-
       updateCamera(dt, viewPos, viewSpeed, viewS);
       hudFrameCount++;
       if (!isMobileDevice || (hudFrameCount & 1) === 0) {
@@ -1105,10 +1077,6 @@ function animate(now) {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = '0';
-      if (lastPillsHtml !== '') {
-        statusBadges.innerHTML = '';
-        lastPillsHtml = '';
-      }
       if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
     }
 
