@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=130';
+import { WHEELS, MODS } from './parts.js?v=131';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2049,11 +2049,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const cosTilt = upW.dot(wFr.U);
           const wHW = trackHalfWidth * (wFr.widthMult || 1.0);
           const wPitExtra = (pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(wFr.s) : 0;
-          if (latW >= -wHW - 0.18 && latW <= wHW + wPitExtra + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
+          if (latW >= -wHW - 0.18 && latW <= wHW + wPitExtra + 0.18 && cosTilt >= 0.35 && hW > -0.45) {
             const dRay = hW / cosTilt;
-            if (dRay > 0.005 && dRay <= maxRay) {
+            if (dRay <= maxRay) {
               hasHit = true;
-              toi = dRay;
+              toi = Math.max(0.01, dRay);
               hitN.copy(wFr.U);
             }
           }
