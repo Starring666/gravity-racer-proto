@@ -313,6 +313,25 @@ body.panel-collapsed .hud-top {
   border-color: var(--text);
 }
 
+.chip-btn.box-btn {
+  background: rgba(24, 26, 34, 0.92);
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.65);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.chip-btn.box-btn.active {
+  background: #f59e0b;
+  color: #12141a;
+  border-color: #fbbf24;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+}
+
+.chip-btn.box-btn.hidden {
+  display: none;
+}
+
 /* Top Race Status Banner (Non-blocking F1 Ribbon) */
 .race-banner {
   position: fixed;
@@ -578,6 +597,29 @@ body.panel-collapsed .hud-top {
   font-size: 10px;
   letter-spacing: 0.06em;
   opacity: 0.78;
+}
+
+.f1-gap.in-pit {
+  color: #f59e0b;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.f1-wear-track {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+.f1-wear-fill {
+  height: 100%;
+  width: 100%;
+  background: #22c55e;
+  transition: width 0.15s linear, background-color 0.25s ease;
 }
 
 .f1-gap.finished {

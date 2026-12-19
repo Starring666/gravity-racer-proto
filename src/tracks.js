@@ -559,7 +559,35 @@ export function buildTrackSpline(id) {
         ]
       : [];
 
-  return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pts, ds, sample, sampleInto, findNearestS, minY };
+  const pitZone = isLoop
+    ? {
+        guideStart: 512,
+        entryStart: 530,
+        laneStart:  546,
+        boxStart:   562,
+        boxEnd:     572,
+        laneEnd:    584,
+        exitEnd:    598,
+        laneOffset: 2.55,
+        laneHalfW:  1.45,
+        stopDur:    2.2,
+      }
+    : null;
+
+  function getPitExtraWidth(sVal) {
+    if (!pitZone) return 0;
+    const maxW = pitZone.laneOffset + pitZone.laneHalfW; // 4.00m
+    if (sVal < pitZone.entryStart || sVal > pitZone.exitEnd) return 0;
+    if (sVal < pitZone.laneStart) {
+      const u = (sVal - pitZone.entryStart) / (pitZone.laneStart - pitZone.entryStart);
+      return maxW * 0.5 * (1 - Math.cos(Math.PI * u));
+    }
+    if (sVal <= pitZone.laneEnd) return maxW;
+    const u = (sVal - pitZone.laneEnd) / (pitZone.exitEnd - pitZone.laneEnd);
+    return maxW * 0.5 * (1 + Math.cos(Math.PI * u));
+  }
+
+  return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pitZone, getPitExtraWidth, pts, ds, sample, sampleInto, findNearestS, minY };
 }
 
 /**
@@ -651,12 +679,16 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
 
     // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
+    // On F1 loop tracks, extend the right-side physical deck smoothly across the Parallel Pit Lane (s=530..598)!
+    const pitWA = spline.getPitExtraWidth ? spline.getPitExtraWidth(a.s) : 0;
+    const pitWB = spline.getPitExtraWidth ? spline.getPitExtraWidth(b.s) : 0;
     const aDeckL = pt(a, -outHWA, 0), bDeckL = pt(b, -outHWB, 0);
-    const aDeckR = pt(a,  outHWA, 0), bDeckR = pt(b,  outHWB, 0);
-    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface
-    pushPhysQuad(aBotR, aBotL, bBotL, bBotR);     // Bottom surface
+    const aDeckR = pt(a,  outHWA + pitWA, 0), bDeckR = pt(b,  outHWB + pitWB, 0);
+    const aBotRP = pt(a,  outHWA + pitWA, -deckThick), bBotRP = pt(b,  outHWB + pitWB, -deckThick);
+    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface (includes Pit Lane floor!)
+    pushPhysQuad(aBotRP, aBotL, bBotL, bBotRP);   // Bottom surface
     pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
-    pushPhysQuad(aDeckR, aBotR, bBotR, bDeckR);   // Right deck edge
+    pushPhysQuad(aDeckR, aBotRP, bBotRP, bDeckR); // Right deck edge
 
     // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
     const cB = Math.min(0.028, railH * 0.22);
@@ -672,16 +704,23 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
     // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
-    const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
-    const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
-    const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
-    const aOutRT0 = pt(a, outHWA, railH - cB),         bOutRT0 = pt(b, outHWB, railH - cB);
-    pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
-    pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
-    pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
-    pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
-    pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
-    pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
+    // Leave open at Pit Entry (s=530..546) & Pit Exit (s=584..598) so pitting cars glide smoothly through!
+    const inPitOpening = spline.pitZone && (
+      (a.s >= spline.pitZone.entryStart && a.s <= spline.pitZone.laneStart) ||
+      (a.s >= spline.pitZone.laneEnd && a.s <= spline.pitZone.exitEnd)
+    );
+    if (!inPitOpening) {
+      const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
+      const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
+      const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
+      const aOutRT0 = pt(a, outHWA, railH - cB),         bOutRT0 = pt(b, outHWB, railH - cB);
+      pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
+      pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
+      pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
+      pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
+      pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
+      pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
+    }
 
     // Solid end-caps at start, finish, and gap boundaries
     const prevGap = (!spline.isLoop && prevS === 0) || spline.sample(prevS).isGap;
@@ -817,6 +856,103 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
+
+  // --- Right-Side Parallel F1 Pit Lane & Pit Box Visuals (for closed-loop F1 circuits!) ---
+  if (spline.pitZone) {
+    const pz = spline.pitZone;
+    const pitAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x262a34, roughness: 0.72, metalness: 0.12 });
+    const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.45, metalness: 0.35 });
+    const pitLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const pitBoxMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.55, roughness: 0.35,
+    });
+    const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.78 });
+    const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.78 });
+
+    const pitSegStep = 2.0;
+    for (let ps = pz.entryStart; ps < pz.exitEnd - 0.1; ps += pitSegStep) {
+      const sMid = Math.min(pz.exitEnd, ps + pitSegStep * 0.5);
+      const segLen = Math.min(pitSegStep, pz.exitEnd - ps) + 0.08;
+      const wExtra = spline.getPitExtraWidth(sMid);
+      if (wExtra < 0.2) continue;
+      const fr = spline.sample(sMid);
+      const mainHW = hw * (fr.widthMult || 1.0);
+      const qSeg = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
+
+      // Dark asphalt Pit Lane deck extending right from main track edge
+      const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen, deckThick, wExtra), pitAsphaltMat);
+      deckMesh.position.copy(fr.pos)
+        .addScaledVector(fr.R, mainHW + wExtra * 0.5)
+        .addScaledVector(fr.U, -deckThick * 0.5 + 0.008);
+      deckMesh.quaternion.copy(qSeg);
+      deckMesh.receiveShadow = true;
+      group.add(deckMesh);
+
+      // Outer Pit Lane safety wall
+      const outerWall = new THREE.Mesh(new THREE.BoxGeometry(segLen, railH, railThick), pitWallMat);
+      outerWall.position.copy(fr.pos)
+        .addScaledVector(fr.R, mainHW + wExtra + railThick * 0.5)
+        .addScaledVector(fr.U, railH * 0.5);
+      outerWall.quaternion.copy(qSeg);
+      outerWall.castShadow = true;
+      outerWall.receiveShadow = true;
+      group.add(outerWall);
+
+      // Entry / Exit glowing guide stripe
+      if (sMid < pz.laneStart) {
+        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitEntryGlowMat);
+        gLine.position.copy(fr.pos)
+          .addScaledVector(fr.R, mainHW + wExtra * 0.55)
+          .addScaledVector(fr.U, 0.024);
+        gLine.quaternion.copy(qSeg);
+        gLine.rotateX(-Math.PI / 2);
+        group.add(gLine);
+      } else if (sMid > pz.laneEnd) {
+        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitExitGlowMat);
+        gLine.position.copy(fr.pos)
+          .addScaledVector(fr.R, mainHW + wExtra * 0.55)
+          .addScaledVector(fr.U, 0.024);
+        gLine.quaternion.copy(qSeg);
+        gLine.rotateX(-Math.PI / 2);
+        group.add(gLine);
+      }
+    }
+
+    // Highlighted F1 Pit Box Bay (s = boxStart..boxEnd) + Pit Gantry Light!
+    const boxMidS = (pz.boxStart + pz.boxEnd) * 0.5;
+    const boxLen = pz.boxEnd - pz.boxStart;
+    const boxFr = spline.sample(boxMidS);
+    const boxMainHW = hw * (boxFr.widthMult || 1.0);
+    const boxCenterR = boxMainHW + pz.laneOffset;
+    const boxQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(boxFr.T, boxFr.U, boxFr.R));
+
+    // Pit Box floor frame (bright amber borders)
+    const boxPad = new THREE.Mesh(new THREE.PlaneGeometry(boxLen, pz.laneHalfW * 1.55), pitBoxMat);
+    boxPad.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.022);
+    boxPad.quaternion.copy(boxQ);
+    boxPad.rotateX(-Math.PI / 2);
+    group.add(boxPad);
+
+    const boxInner = new THREE.Mesh(new THREE.PlaneGeometry(boxLen - 0.6, pz.laneHalfW * 1.25), pitAsphaltMat);
+    boxInner.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.026);
+    boxInner.quaternion.copy(boxQ);
+    boxInner.rotateX(-Math.PI / 2);
+    group.add(boxInner);
+
+    // Overhead Pit Gantry Arch above the Pit Box
+    const gantry = new THREE.Group();
+    gantry.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR);
+    gantry.quaternion.copy(boxQ);
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), pitWallMat);
+      post.position.set(0, 1.6, side * (pz.laneHalfW + 0.1));
+      gantry.add(post);
+    }
+    const gBeam = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, (pz.laneHalfW + 0.25) * 2), pitLineMat);
+    gBeam.position.set(0, 3.2, 0);
+    gantry.add(gBeam);
+    group.add(gantry);
+  }
 
   // --- Speed Booster Chevron Pads for Closed-Loop F1 Circuit ---
   if (spline.boostZones && spline.boostZones.length > 0) {

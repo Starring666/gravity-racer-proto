@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=121';
+import { WHEELS, MODS } from './parts.js?v=122';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1905,10 +1905,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _telOut = {
     groundedCount: 0, isFlipped: false, rubbingWall: 0, draftFactor: 0,
     iceRemain: 1, magnetActive: false, doorActive: false, boostActive: false, speedKmh: 0,
+    tireWear: 1.0, pitState: 'none', pitRequested: false, pitStopRemain: 0,
     pos: new THREE.Vector3(), quat: new THREE.Quaternion(),
     fwd: new THREE.Vector3(), up: new THREE.Vector3(), right: new THREE.Vector3(),
   };
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+
+  // F1 Tire Wear & Exclusive Right-Side Pit Lane State Machine
+  let tireWear = 1.0;        // 1.0 = 100% fresh tires, 0.0 = completely worn
+  let pitRequested = false;  // toggled by BOX button for this car
+  let pitState = 'none';     // 'none' | 'entering' | 'in_pit' | 'stopping' | 'exiting'
+  let pitStopTimer = 0;      // countdown while serviced in Pit Box
+  const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
     interpPos.lerpVectors(prevPos, currPos, alpha);
@@ -2033,7 +2041,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const hW = relW.dot(wFr.U);
           const cosTilt = upW.dot(wFr.U);
           const wHW = trackHalfWidth * (wFr.widthMult || 1.0);
-          if (Math.abs(latW) <= wHW + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
+          const wPitExtra = (pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(wFr.s) : 0;
+          if (latW >= -wHW - 0.18 && latW <= wHW + wPitExtra + 0.18 && cosTilt >= 0.35 && hW > -0.10) {
             const dRay = hW / cosTilt;
             if (dRay > 0.005 && dRay <= maxRay) {
               hasHit = true;
@@ -2095,11 +2104,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
         // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
         // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85);
+        // 轮胎损耗物理衰减：磨耗越大，侧向抓地力越低（车身更滑更不稳），滚阻越高（极速越慢）！
+        const wearLoss = 1.0 - tireWear;
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.58);
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
-        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * wheelSpec.rollDrag * Fn : 0;
+        const effRollDrag = wheelSpec.rollDrag * (1.0 + wearLoss * 2.2);
+        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * effRollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
           .addScaledVector(rightProj, fLat)
@@ -2144,14 +2156,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
+    // 方案 A 专属电磁道岔：仅对预约/正在进站的本车放开右侧维修道走廊，非进站车右侧护栏严格保持 +cHW 绝不误进！
     let rubbingWall = 0;
+    const pz = trackSpline ? trackSpline.pitZone : null;
+    const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
       relCenter.subVectors(pThree, trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
-      const latCenterAbs = Math.abs(relCenter.dot(trackFrame.R));
+      const latCenter = relCenter.dot(trackFrame.R);
       // 仅当车身质心真正处于赛道通道内部（未飞出赛道外）且在护栏高度范围内，才执行护栏与护板接触！
-      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenterAbs < effTrackHW + 0.35) {
+      if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenter > -(effTrackHW + 0.35) && latCenter < (effTrackHW + carExtraPitW + 0.35)) {
         const invMass = 1.0 / Math.max(0.5, mass);
         const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
         const invInertiaY = 1.0 / Math.max(1.2, trueIy);
@@ -2168,16 +2183,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             : trackFrame;
           if (cFr.isGap) continue;
           const cHW = trackHalfWidth * (cFr.widthMult || 1.0);
-          const contactStart = Math.max(0.10, cHW - 0.025);
-          const contactMaxLat = cHW + 2.2;
+          const cPitExtra = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(cFr.s) : 0;
+          const leftBound = (pitState === 'in_pit' || pitState === 'stopping') ? (cHW + 0.95) : -cHW;
+          const rightBound = cHW + cPitExtra;
 
           cRel.subVectors(cWorld, cFr.pos);
           const latC = cRel.dot(cFr.R);
-          const absLat = Math.abs(latC);
-          if (absLat > contactStart && absLat < contactMaxLat && contactCount < contactPool.length) {
-            const wallSign = Math.sign(latC);
+          let wallSign = 0;
+          let pen = 0;
+          if (latC < leftBound + 0.025 && latC > leftBound - 2.2) {
+            wallSign = -1;
+            pen = Math.max(0, leftBound - latC);
+          } else if (latC > rightBound - 0.025 && latC < rightBound + 2.2) {
+            wallSign = 1;
+            pen = Math.max(0, latC - rightBound);
+          }
+          if (wallSign !== 0 && contactCount < contactPool.length) {
             rubbingWall = wallSign;
-            const pen = Math.max(0, absLat - cHW);
             const ct = contactPool[contactCount++];
             ct.normal.copy(cFr.R).multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
             ct.tangent.copy(cFr.T);
@@ -2622,9 +2644,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛时激活加速带；跑满 5 圈完赛后自动关闭并平滑减速停稳！)
+    // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛且未进站时激活加速带；跑满圈数完赛后自动关闭并平滑减速停稳！)
     let boostActive = false;
-    if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && groundedCount >= 2) {
+    if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && pitState === 'none' && groundedCount >= 2) {
       for (const bz of trackSpline.boostZones) {
         if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
           const vAlongT = vLin.dot(trackFrame.T);
@@ -2646,7 +2668,97 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 9. Finish Braking (单程赛道冲线进停车区 OR F1 环道跑满 5 圈完赛后，平滑强力减速直至完全停稳)
+    // 8.5 F1 Tire Wear & Exclusive Right-Side Parallel Pit Lane State Machine (方案 A 专属电磁道岔 + 2.2s 换胎!)
+    if (trackFrame && trackSpline && trackSpline.isLoop && !isFinished) {
+      // 1) 轮胎磨损累计（行驶里程 + 横向剧烈侧滑 + 蹭护栏加速磨损）
+      if (groundedCount >= 2 && speed > 1.5 && pitState === 'none') {
+        const vLatAbs = Math.abs(vLin.dot(rightW));
+        const slidePenalty = Math.min(2.0, vLatAbs * 0.14);
+        const wallPenalty = rubbingWall !== 0 ? 0.85 : 0.0;
+        const wearDelta = speed * dt * 0.000115 * compoundWearRate * (1.0 + slidePenalty + wallPenalty);
+        tireWear = Math.max(0.0, tireWear - wearDelta);
+      }
+
+      // 2) 专属电磁道岔与平行维修区状态机（仅对预约了 BOX 的本车生效，绝不影响旁车！）
+      if (pz && effTrackHW) {
+        const sCur = trackFrame.s;
+        relCenter.subVectors(pThree, trackFrame.pos);
+        const curLat = relCenter.dot(trackFrame.R);
+        const pitCenterLat = effTrackHW + pz.laneOffset;
+
+        if (pitState === 'none' && pitRequested && sCur >= pz.guideStart && sCur < pz.laneStart) {
+          pitState = 'entering';
+        } else if (pitState === 'entering' && sCur >= pz.laneStart && sCur <= pz.laneEnd) {
+          pitState = 'in_pit';
+        } else if (pitState === 'in_pit' && sCur >= pz.boxStart && sCur <= pz.boxEnd + 2.0) {
+          pitState = 'stopping';
+          pitStopTimer = pz.stopDur;
+        } else if (pitState === 'exiting' && (sCur >= pz.exitEnd - 1.0 || sCur < 40)) {
+          pitState = 'none';
+        }
+
+        if (pitState !== 'none') {
+          const vAlongT = vLin.dot(trackFrame.T);
+          const vAlongR = vLin.dot(trackFrame.R);
+          let targetLat = pitCenterLat;
+          let targetSpd = 18.0; // Pit Limiter ~65 km/h
+
+          if (pitState === 'entering') {
+            // 入口柔和电磁导引：无视旁车阻挡平滑切入右侧维修道
+            targetLat = sCur < pz.entryStart ? (effTrackHW - 0.65) : pitCenterLat;
+            targetSpd = 24.0;
+          } else if (pitState === 'in_pit') {
+            targetLat = pitCenterLat;
+            targetSpd = sCur > pz.boxStart - 8 ? 11.0 : 18.0;
+          } else if (pitState === 'stopping') {
+            targetLat = pitCenterLat;
+            targetSpd = 0.0;
+            pitStopTimer -= dt;
+            // 停稳在 Pit Box 内快速刹停
+            body.setLinvel({ x: vLin.x * 0.78, y: vLin.y, z: vLin.z * 0.78 }, true);
+            body.setAngvel({ x: av.x * 0.75, y: av.y * 0.75, z: av.z * 0.75 }, true);
+            if (pitStopTimer <= 0) {
+              tireWear = 1.0;       // 换上 100% 全新轮胎！
+              pitRequested = false; // 清除进站预约
+              pitStopTimer = 0;
+              pitState = 'exiting';
+            }
+          } else if (pitState === 'exiting') {
+            // 出口平滑汇入主道 + 出口加速带补速
+            const uExit = THREE.MathUtils.clamp((sCur - pz.boxEnd) / (pz.exitEnd - pz.boxEnd), 0, 1);
+            targetLat = pitCenterLat * (1 - uExit) + (effTrackHW * 0.45) * uExit;
+            targetSpd = 36.0;
+          }
+
+          if (pitState !== 'stopping') {
+            // 横向电磁导引力 + 阻尼（丝滑居中进出维修区，绝不撞墙或翻车）
+            const latErr = targetLat - curLat;
+            const fLatGuide = THREE.MathUtils.clamp((latErr * 22.0 - vAlongR * 9.5) * mass, -mass * 65, mass * 65);
+            // 纵向限速 / 出口补速控制
+            const spdErr = targetSpd - vAlongT;
+            const fLongCtrl = THREE.MathUtils.clamp(spdErr * 6.5 * mass, -mass * 75, mass * 65);
+            body.addForce(
+              {
+                x: trackFrame.R.x * fLatGuide + trackFrame.T.x * fLongCtrl,
+                y: trackFrame.R.y * fLatGuide + trackFrame.T.y * fLongCtrl,
+                z: trackFrame.R.z * fLatGuide + trackFrame.T.z * fLongCtrl,
+              },
+              true
+            );
+            // 车头自动顺直对齐赛道方向
+            const yawErrP = fwdW.dot(trackFrame.R);
+            const yawRateP = vAng.dot(trackFrame.U);
+            const pitStabT = THREE.MathUtils.clamp((yawErrP * 32.0 - yawRateP * 7.5) * mass, -mass * 30, mass * 30);
+            body.addTorque(
+              { x: trackFrame.U.x * pitStabT, y: trackFrame.U.y * pitStabT, z: trackFrame.U.z * pitStabT },
+              true
+            );
+          }
+        }
+      }
+    }
+
+    // 9. Finish Braking (单程赛道冲线进停车区 OR F1 环道跑满圈数完赛后，平滑强力减速直至完全停稳)
     const shouldBrake = isFinished || (trackFrame && trackSpline && !trackSpline.isLoop && trackFrame.s > trackSpline.finishS);
     if (shouldBrake && speed > 0.05) {
       const brakeAcc = isFinished ? (15.0 + speed * 1.45) : (18.0 + speed * 2.2);
@@ -2675,6 +2787,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     _telOut.doorActive = doorActive;
     _telOut.boostActive = boostActive;
     _telOut.speedKmh = speed * 3.6;
+    _telOut.tireWear = tireWear;
+    _telOut.pitState = pitState;
+    _telOut.pitRequested = pitRequested;
+    _telOut.pitStopRemain = Math.max(0, pitStopTimer);
     _telOut.pos.copy(pThree);
     _telOut.quat.copy(qThree);
     _telOut.fwd.copy(fwdW);
@@ -2695,6 +2811,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     captureCurrPose,
     syncPose,
     applyForces,
+    requestPit(flag) {
+      if (pitState === 'none') pitRequested = !!flag;
+    },
+    isPitRequested: () => pitRequested,
+    getPitState: () => pitState,
+    isPitting: () => pitState !== 'none',
+    getTireWear: () => tireWear,
     dispose() {
       const disposeObj = (obj) => {
         obj.traverse((child) => {
@@ -2740,6 +2863,8 @@ const _sepFr = {
 };
 export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint) {
   if (!carA || !carB || !trackSpline) return;
+  // 正在进出维修区的车辆与主道车辆互不横向阻挡，防止 5 车混战时把进站车死死夹在主道进不去！
+  if ((carA.isPitting && carA.isPitting()) !== (carB.isPitting && carB.isPitting())) return;
   const tA = carA.body.translation();
   const tB = carB.body.translation();
   _sepPosA.set(tA.x, tA.y, tA.z);

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=121';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=121';
-import { GhostSystem } from './ghost.js?v=121';
-import { drawAttitudeHUD } from './hud.js?v=121';
-import { LATEST_BUILD } from './changelog.js?v=121';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=122';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=122';
+import { GhostSystem } from './ghost.js?v=122';
+import { drawAttitudeHUD } from './hud.js?v=122';
+import { LATEST_BUILD } from './changelog.js?v=122';
 
 function makeDefaultCarConfig() {
   return {
@@ -285,6 +285,7 @@ const btnCar4 = document.getElementById('btn-car4');
 const btnCar5 = document.getElementById('btn-car5');
 const btnFocusCar = document.getElementById('btn-focus-car');
 const btnLights = document.getElementById('btn-lights');
+const btnBox = document.getElementById('btn-box');
 const btnToggleToolbar = document.getElementById('btn-toggle-toolbar');
 const toolbarButtons = document.getElementById('toolbar-buttons');
 
@@ -317,6 +318,7 @@ function loadTrack(trackId) {
   if (f1LapsRow) {
     f1LapsRow.classList.toggle('hidden', !currentTrack.spline.isLoop);
   }
+  updateBoxBtnUI();
   floorMesh.position.set(120, currentTrack.floorY, 0);
   trackDesc.textContent = TRACK_META[trackId].desc;
 
@@ -451,10 +453,13 @@ function ensureF1RowNode(idx) {
         <polyline points="12 13.5 15.8 10.2"></polyline>
       </svg>
     </span>
+    <span class="f1-wear-track"><span class="f1-wear-fill"></span></span>
   `;
   f1RowsEl.appendChild(row);
   row._posEl = row.querySelector('.f1-pos');
   row._gapEl = row.querySelector('.f1-gap');
+  row._wearTrackEl = row.querySelector('.f1-wear-track');
+  row._wearFillEl = row.querySelector('.f1-wear-fill');
   f1RowNodes.set(idx, row);
   return row;
 }
@@ -533,6 +538,19 @@ function updateF1Leaderboard() {
     rs.prevRank = rank;
 
     row._posEl.textContent = String(rank + 1);
+    const ent = carEntities[e.idx];
+    const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
+    const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
+    const wear = ent && ent.getTireWear ? ent.getTireWear() : 1.0;
+
+    if (row._wearTrackEl && row._wearFillEl) {
+      row._wearTrackEl.style.display = isLoop ? 'block' : 'none';
+      if (isLoop) {
+        row._wearFillEl.style.width = `${Math.round(wear * 100)}%`;
+        row._wearFillEl.style.backgroundColor = wear > 0.60 ? '#22c55e' : wear > 0.30 ? '#f59e0b' : '#ef4444';
+      }
+    }
+
     const gapEl = row._gapEl;
     gapEl.className = 'f1-gap';
     if (e.status === 'dnf') {
@@ -549,6 +567,12 @@ function updateF1Leaderboard() {
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
+    } else if (pState !== 'none') {
+      gapEl.classList.add('in-pit');
+      gapEl.textContent = 'IN PIT';
+    } else if (pReq) {
+      gapEl.classList.add('in-pit');
+      gapEl.textContent = 'BOX';
     } else if (rank === 0) {
       gapEl.classList.add('leader');
       gapEl.textContent = showLeaderGap ? 'LEADER' : 'INTERVAL';
@@ -1036,8 +1060,12 @@ function animate(now) {
           justFinished = true;
         }
 
-        // 2) 若尚未完赛：同时检测「静止卡停 (2.2s)」与「来回滑动/倒溜无有效向前推进 (5.0s)」！
-        if (!justFinished && rs.status === 'racing' && state.raceTime > 3.0) {
+        // 2) 若尚未完赛：同时检测「静止卡停 (2.2s)」与「来回滑动/倒溜无有效向前推进 (5.0s)」！（进站换胎停靠期间豁免！）
+        const isCarInPit = tel.pitState && tel.pitState !== 'none';
+        if (isCarInPit) {
+          rs.stallTimer = 0;
+          rs.noProgressTimer = 0;
+        } else if (!justFinished && rs.status === 'racing' && state.raceTime > 3.0) {
           const curDist = isLoop ? getCarTotalDist(idx) : carS;
           // 防止环道起点倒溜回绕导致 curDist 虚增
           const validAdvance = !isLoop || (curDist - rs.maxDist < lapLen * 0.5);
@@ -1118,6 +1146,7 @@ function animate(now) {
     if (f1BoardAccum >= 0.10) {
       f1BoardAccum = 0;
       updateF1Leaderboard();
+      updateBoxBtnUI();
     }
   } else {
     const viewIdx = carEntities[state.focusCar]
@@ -1354,6 +1383,51 @@ function updateFocusCarBtn() {
     btnFocusCar.classList.toggle('active', state.focusCar !== 0);
     syncTuningUIFromCar();
   }
+  updateBoxBtnUI();
+}
+
+function updateBoxBtnUI() {
+  if (!btnBox) return;
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  btnBox.classList.toggle('hidden', !isLoop);
+  if (!isLoop) return;
+  const idx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const ent = carEntities[idx];
+  const cName = carLabels[idx] || '红车';
+  const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
+  const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
+  if (pState !== 'none') {
+    btnBox.textContent = `IN PIT (${cName})`;
+    btnBox.classList.add('active');
+  } else if (pReq) {
+    btnBox.textContent = `BOX 已预约 (${cName})`;
+    btnBox.classList.add('active');
+  } else {
+    btnBox.textContent = `BOX 进站 (${cName})`;
+    btnBox.classList.remove('active');
+  }
+}
+
+function toggleFocusedCarBox() {
+  if (!currentTrack || !currentTrack.spline || !currentTrack.spline.isLoop) return;
+  const idx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const ent = carEntities[idx];
+  if (!ent || !ent.requestPit) return;
+  if (ent.getPitState() !== 'none') return;
+  const nextReq = !ent.isPitRequested();
+  ent.requestPit(nextReq);
+  updateBoxBtnUI();
+  updateF1Leaderboard();
+  if (raceBanner && state.mode === 'racing' && !raceComplete) {
+    raceBanner.textContent = nextReq
+      ? `🔧 BOX BOX! ${CAR_META[idx].name} 已预约本圈进站换胎`
+      : `⚡ ${CAR_META[idx].name} 已取消进站预约 (Stay Out)`;
+    raceBanner.classList.remove('hidden');
+  }
+}
+
+if (btnBox) {
+  btnBox.addEventListener('click', toggleFocusedCarBox);
 }
 
 if (btnFocusCar) {
@@ -1456,6 +1530,8 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (raceComplete || state.mode === 'finished') resetToGarage();
     else launchRace();
+  } else if (e.code === 'KeyB') {
+    toggleFocusedCarBox();
   } else if (e.code === 'KeyR') resetToGarage();
   else if (e.code === 'KeyC') btnCam.click();
   else if ((e.code === 'Tab' || e.code === 'KeyV') && getActiveCarIndices().length > 1) {
