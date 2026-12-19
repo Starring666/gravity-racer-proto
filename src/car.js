@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=119';
+import { WHEELS, MODS } from './parts.js?v=120';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1967,6 +1967,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const r = body.rotation();
     const lv = body.linvel();
     const av = body.angvel();
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.z) || !Number.isFinite(lv.x)) {
+      return _telOut;
+    }
 
     pThree.set(t.x, t.y, t.z);
     qThree.set(r.x, r.y, r.z, r.w);
@@ -2711,7 +2714,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         scene.remove(m);
         disposeObj(m);
       });
-      world.removeRigidBody(body);
+      try {
+        world.removeRigidBody(body);
+      } catch {
+        // ignore if WASM world was already freed or poisoned
+      }
     },
   };
 }

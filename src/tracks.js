@@ -948,7 +948,22 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     trackCollider,
     dispose() {
       scene.remove(group);
-      world.removeRigidBody(fixedBody);
+      group.traverse((child) => {
+        if (child.isMesh) {
+          if (child.geometry) child.geometry.dispose();
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            if (!m) continue;
+            if (m.map) m.map.dispose();
+            m.dispose();
+          }
+        }
+      });
+      try {
+        world.removeRigidBody(fixedBody);
+      } catch {
+        // ignore if WASM world was already freed or poisoned
+      }
     },
   };
 }

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=119';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=119';
-import { GhostSystem } from './ghost.js?v=119';
-import { drawAttitudeHUD } from './hud.js?v=119';
-import { LATEST_BUILD } from './changelog.js?v=119';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=120';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=120';
+import { GhostSystem } from './ghost.js?v=120';
+import { drawAttitudeHUD } from './hud.js?v=120';
+import { LATEST_BUILD } from './changelog.js?v=120';
 
 function makeDefaultCarConfig() {
   return {
@@ -217,7 +217,27 @@ const floorMesh = createGridFloor();
 
 // --- Physics & Entities (populated after RAPIER.init) ---
 let world = null;
+let worldPoisoned = false;
 let currentTrack = null;
+
+function recreatePhysicsWorld() {
+  for (let i = 0; i < carEntities.length; i++) {
+    if (carEntities[i]) {
+      carEntities[i].dispose();
+      carEntities[i] = null;
+    }
+  }
+  if (currentTrack) {
+    currentTrack.dispose();
+    currentTrack = null;
+  }
+  if (world) {
+    try { world.free(); } catch {}
+    world = null;
+  }
+  world = new RAPIER.World({ x: 0, y: -42.0, z: 0 });
+  worldPoisoned = false;
+}
 const CAR_META = [
   { idx: 0, code: 'F40', name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null,  model: 'f40' },
   { idx: 1, code: 'MTC', name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null,  model: 'f40' },
@@ -286,6 +306,9 @@ const valF1Laps = document.getElementById('val-f1-laps');
 // --- Track & Car Lifecycle ---
 function loadTrack(trackId) {
   state.trackId = trackId;
+  if (worldPoisoned) {
+    recreatePhysicsWorld();
+  }
   if (currentTrack) currentTrack.dispose();
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER);
   if (currentTrack.spline.isLoop) {
@@ -555,6 +578,10 @@ if (f1RowsEl) {
 }
 
 function resetToGarage() {
+  if (worldPoisoned) {
+    loadTrack(state.trackId);
+    return;
+  }
   state.mode = 'garage';
   state.raceTime = 0;
   state.topSpeedKmh = 0;
@@ -869,80 +896,90 @@ function animate(now) {
   if (!currentTrack) return;
 
   const activeIndicesNow = getActiveCarIndices();
-  if (state.mode === 'racing') {
+  if (state.mode === 'racing' && !worldPoisoned) {
     accumulator += dt;
     let steps = 0;
-    while (accumulator >= FIXED_DT && steps < MAX_PHYS_STEPS) {
-      for (let i = 0; i < activeIndicesNow.length; i++) {
-        const idx = activeIndicesNow[i];
-        if (carEntities[idx]) carEntities[idx].capturePrevPose();
-      }
-
-      for (let i = 0; i < carPosActive.length; i++) carPosActive[i] = false;
-      for (let i = 0; i < activeIndicesNow.length; i++) {
-        const idx = activeIndicesNow[i];
-        const ent = carEntities[idx];
-        if (!ent) continue;
-        const tp = ent.body.translation();
-        carPosScratch[idx].set(tp.x, tp.y, tp.z);
-        carPosActive[idx] = true;
-      }
-
-      for (let i = 0; i < activeIndicesNow.length; i++) {
-        const idx = activeIndicesNow[i];
-        const ent = carEntities[idx];
-        if (!ent || !carPosActive[idx]) continue;
-        carOthersScratch.length = 0;
-        for (let j = 0; j < activeIndicesNow.length; j++) {
-          const oIdx = activeIndicesNow[j];
-          if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carPosScratch[oIdx]);
+    try {
+      while (accumulator >= FIXED_DT && steps < MAX_PHYS_STEPS) {
+        for (let i = 0; i < activeIndicesNow.length; i++) {
+          const idx = activeIndicesNow[i];
+          if (carEntities[idx]) carEntities[idx].capturePrevPose();
         }
-        carS[idx] = currentTrack.spline.findNearestS(carPosScratch[idx], carS[idx]);
-        const fr = currentTrack.spline.sampleInto
-          ? currentTrack.spline.sampleInto(carS[idx], _stepFrame)
-          : currentTrack.spline.sample(carS[idx]);
-        const tel = ent.applyForces(
-          FIXED_DT,
-          state.raceTime,
-          carSpringRefs[idx],
-          fr,
-          currentTrack.hw,
-          currentTrack.railH,
-          currentTrack.spline,
-          carOthersScratch,
-          carRaceStates[idx].status === 'finished'
-        );
-        if (tel) {
-          carSpeeds[idx] = tel.speedKmh;
-          carRaceStates[idx].telemetry = tel;
+
+        for (let i = 0; i < carPosActive.length; i++) carPosActive[i] = false;
+        for (let i = 0; i < activeIndicesNow.length; i++) {
+          const idx = activeIndicesNow[i];
+          const ent = carEntities[idx];
+          if (!ent) continue;
+          const tp = ent.body.translation();
+          carPosScratch[idx].set(tp.x, tp.y, tp.z);
+          carPosActive[idx] = true;
         }
-      }
-      state.currentS = carS[0];
-      state.lastSpeedKmh = carSpeeds[0];
 
-      world.timestep = FIXED_DT;
-      world.step();
-
-      // 全对两两防穿模分离（支持最多 5 辆车同场挤压零穿模！）
-      for (let a = 0; a < activeIndicesNow.length; a++) {
-        for (let b = a + 1; b < activeIndicesNow.length; b++) {
-          const iA = activeIndicesNow[a];
-          const iB = activeIndicesNow[b];
-          if (carEntities[iA] && carEntities[iB]) {
-            resolveCarPairSeparation(carEntities[iA], carEntities[iB], currentTrack.spline, currentTrack.hw, carS[iA]);
+        for (let i = 0; i < activeIndicesNow.length; i++) {
+          const idx = activeIndicesNow[i];
+          const ent = carEntities[idx];
+          if (!ent || !carPosActive[idx]) continue;
+          carOthersScratch.length = 0;
+          for (let j = 0; j < activeIndicesNow.length; j++) {
+            const oIdx = activeIndicesNow[j];
+            if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carPosScratch[oIdx]);
+          }
+          carS[idx] = currentTrack.spline.findNearestS(carPosScratch[idx], carS[idx]);
+          const fr = currentTrack.spline.sampleInto
+            ? currentTrack.spline.sampleInto(carS[idx], _stepFrame)
+            : currentTrack.spline.sample(carS[idx]);
+          const tel = ent.applyForces(
+            FIXED_DT,
+            state.raceTime,
+            carSpringRefs[idx],
+            fr,
+            currentTrack.hw,
+            currentTrack.railH,
+            currentTrack.spline,
+            carOthersScratch,
+            carRaceStates[idx].status === 'finished'
+          );
+          if (tel) {
+            carSpeeds[idx] = tel.speedKmh;
+            carRaceStates[idx].telemetry = tel;
           }
         }
-      }
+        state.currentS = carS[0];
+        state.lastSpeedKmh = carSpeeds[0];
 
-      for (let i = 0; i < activeIndicesNow.length; i++) {
-        const idx = activeIndicesNow[i];
-        if (carEntities[idx]) carEntities[idx].captureCurrPose();
+        world.timestep = FIXED_DT;
+        world.step();
+
+        // 全对两两防穿模分离（支持最多 5 辆车同场挤压零穿模！）
+        for (let a = 0; a < activeIndicesNow.length; a++) {
+          for (let b = a + 1; b < activeIndicesNow.length; b++) {
+            const iA = activeIndicesNow[a];
+            const iB = activeIndicesNow[b];
+            if (carEntities[iA] && carEntities[iB]) {
+              resolveCarPairSeparation(carEntities[iA], carEntities[iB], currentTrack.spline, currentTrack.hw, carS[iA]);
+            }
+          }
+        }
+
+        for (let i = 0; i < activeIndicesNow.length; i++) {
+          const idx = activeIndicesNow[i];
+          if (carEntities[idx]) carEntities[idx].captureCurrPose();
+        }
+        if (!raceComplete) state.raceTime += FIXED_DT;
+        accumulator -= FIXED_DT;
+        steps++;
       }
-      if (!raceComplete) state.raceTime += FIXED_DT;
-      accumulator -= FIXED_DT;
-      steps++;
+      if (steps >= MAX_PHYS_STEPS) accumulator = 0; // 防止移动端热降频偶发掉帧导致累加器雪崩卡死！
+    } catch (err) {
+      console.error('Rapier WASM physics error:', err);
+      worldPoisoned = true;
+      accumulator = 0;
+      if (raceBanner) {
+        raceBanner.textContent = `⚠️ 物理引擎异常 (${err?.name || 'Error'}: ${err?.message || err}) · 双击屏幕自动重建恢复`;
+        raceBanner.classList.remove('hidden');
+      }
     }
-    if (steps >= MAX_PHYS_STEPS) accumulator = 0; // 防止移动端热降频偶发掉帧导致累加器雪崩卡死！
 
     // 亚帧平滑插值 + 视觉车身防抖解耦（5 辆车统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
