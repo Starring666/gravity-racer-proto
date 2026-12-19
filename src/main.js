@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=135';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=135';
-import { GhostSystem } from './ghost.js?v=135';
-import { drawAttitudeHUD } from './hud.js?v=135';
-import { LATEST_BUILD } from './changelog.js?v=135';
-import { createF1Strategist } from './ai_strategist.js?v=135';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=136';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=136';
+import { GhostSystem } from './ghost.js?v=136';
+import { drawAttitudeHUD } from './hud.js?v=136';
+import { LATEST_BUILD } from './changelog.js?v=136';
+import { createF1Strategist } from './ai_strategist.js?v=136';
 
 const f1Strategist = createF1Strategist();
 
@@ -1458,12 +1458,18 @@ function updateMobileFreecamPadVisibility() {
   }
 }
 
+let freeHintTimer = null;
 btnCam.addEventListener('click', () => {
   state.camMode = (state.camMode + 1) % camNames.length;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
+  clearTimeout(freeHintTimer);
   if (state.camMode === 4) {
     initFreeCamFromCurrent();
     freeHintEl.classList.remove('hidden');
+    // 操作提示显示 3.5 秒后自动淡出隐藏，不遮挡手机端自由视角画面
+    freeHintTimer = setTimeout(() => {
+      freeHintEl.classList.add('hidden');
+    }, 3500);
     renderer.domElement.style.cursor = 'grab';
   } else {
     freeHintEl.classList.add('hidden');
@@ -1782,7 +1788,6 @@ function handleDoubleTapLaunch() {
 }
 
 renderer.domElement.addEventListener('dblclick', (e) => {
-  if (state.camMode === 4) return;
   e.preventDefault();
   handleDoubleTapLaunch();
 });
@@ -1792,6 +1797,7 @@ let lastTapX = 0;
 let lastTapY = 0;
 let touchMoved = false;
 let lookTouchId = null;
+let lookTouchMoved = false;
 
 renderer.domElement.addEventListener('touchstart', (e) => {
   if (state.camMode === 4) {
@@ -1799,6 +1805,7 @@ renderer.domElement.addEventListener('touchstart', (e) => {
     if (lookTouchId === null && e.changedTouches.length > 0) {
       const t = e.changedTouches[0];
       lookTouchId = t.identifier;
+      lookTouchMoved = false;
       state.freeCam.dragging = true;
       state.freeCam.lastX = t.clientX;
       state.freeCam.lastY = t.clientY;
@@ -1816,6 +1823,7 @@ renderer.domElement.addEventListener('touchmove', (e) => {
       if (t.identifier === lookTouchId) {
         const dx = t.clientX - state.freeCam.lastX;
         const dy = t.clientY - state.freeCam.lastY;
+        if (Math.hypot(dx, dy) > 6) lookTouchMoved = true;
         state.freeCam.lastX = t.clientX;
         state.freeCam.lastY = t.clientY;
         state.freeCam.yaw += dx * 0.0065;
@@ -1832,9 +1840,23 @@ renderer.domElement.addEventListener('touchmove', (e) => {
 renderer.domElement.addEventListener('touchend', (e) => {
   if (state.camMode === 4) {
     for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === lookTouchId) {
+      const t = e.changedTouches[i];
+      if (t.identifier === lookTouchId) {
         lookTouchId = null;
         state.freeCam.dragging = false;
+        // 自由视角下若只是快速轻点（未滑动视角），允许双击屏幕释放/重置赛车！
+        if (!lookTouchMoved) {
+          const now = performance.now();
+          if (now - lastTapTime < 340 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 44) {
+            e.preventDefault();
+            lastTapTime = 0;
+            handleDoubleTapLaunch();
+          } else {
+            lastTapTime = now;
+            lastTapX = t.clientX;
+            lastTapY = t.clientY;
+          }
+        }
         break;
       }
     }

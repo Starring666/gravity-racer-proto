@@ -588,10 +588,10 @@ export function buildTrackSpline(id, pitCars = null) {
       laneStart,
       laneEnd,
       exitEnd,
-      fastLaneOffset: 1.75, // 过车通道中心 (宽 2.70m)
-      boxLaneOffset:  4.35, // 换胎工位道中心 (宽 2.70m)
-      dividerOffset:  3.05, // Fast Lane 与 Working Lane 分界白虚线
-      totalWidth:     5.75, // 维修区总宽 (两条完整车道!)
+      fastLaneOffset: 2.10, // 过车通道中心（加宽 30% -> 宽 3.51m，多车并行/进出站更宽敞！）
+      boxLaneOffset:  5.16, // 换胎工位道中心（宽 2.70m）
+      dividerOffset:  3.86, // Fast Lane 与 Working Lane 分界白虚线
+      totalWidth:     6.56, // 维修区总宽（3.51m 过车道 + 2.70m 工位道）
       stopDur:        1.1,  // 换胎停靠时长减半 (1.1s 闪电换胎!)
       boxes,
     };
@@ -895,12 +895,14 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.45, metalness: 0.35 });
     const whiteDashMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb, transparent: true, opacity: 0.85 });
     const pitLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-    const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.78 });
-    const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.78 });
+    const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
+    const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
 
-    // Continuous seamless extruded Pit Lane deck + seamless diagonal outer grey wall (ZERO broken gaps at entry/exit!)
+    // Continuous seamless extruded Pit Lane deck + seamless diagonal outer grey wall + continuous entry/exit guide ribbons!
     const pitDeckPos = [];
     const pitWallPos = [];
+    const pitEntryLinePos = [];
+    const pitExitLinePos = [];
     const pushTri = (arr, a, b, c) => {
       arr.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     };
@@ -966,23 +968,40 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
           dash.rotateX(-Math.PI / 2);
           group.add(dash);
         }
-      } else if (sMid < pz.laneStart && (wA + wB) > 0.4) {
-        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, 0.22), pitEntryGlowMat);
-        gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + Math.min((wA + wB) * 0.27, pz.fastLaneOffset))
-          .addScaledVector(fr.U, 0.024);
-        gLine.quaternion.copy(qSeg);
-        gLine.rotateX(-Math.PI / 2);
-        group.add(gLine);
-      } else if (sMid > pz.laneEnd && (wA + wB) > 0.4) {
-        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, 0.22), pitExitGlowMat);
-        gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + Math.min((wA + wB) * 0.27, pz.fastLaneOffset))
-          .addScaledVector(fr.U, 0.024);
-        gLine.quaternion.copy(qSeg);
-        gLine.rotateX(-Math.PI / 2);
-        group.add(gLine);
+      } else if (sMid < pz.laneStart && (wA + wB) > 0.25) {
+        // 连续无缝挤出蓝色进站引导线（零断口、零阶梯锯齿！）
+        const latA = hwA + Math.min(wA * 0.54, pz.fastLaneOffset);
+        const latB = hwB + Math.min(wB * 0.54, pz.fastLaneOffset);
+        const halfLW = 0.11;
+        const eA0 = ptAt(frA, latA - halfLW, 0.026);
+        const eA1 = ptAt(frA, latA + halfLW, 0.026);
+        const eB1 = ptAt(frB, latB + halfLW, 0.026);
+        const eB0 = ptAt(frB, latB - halfLW, 0.026);
+        pushQuadFlat(pitEntryLinePos, eA0, eA1, eB1, eB0);
+      } else if (sMid > pz.laneEnd && (wA + wB) > 0.25) {
+        // 连续无缝挤出出站汇入引导线（零断口、零阶梯锯齿！）
+        const latA = hwA + Math.min(wA * 0.54, pz.fastLaneOffset);
+        const latB = hwB + Math.min(wB * 0.54, pz.fastLaneOffset);
+        const halfLW = 0.11;
+        const xA0 = ptAt(frA, latA - halfLW, 0.026);
+        const xA1 = ptAt(frA, latA + halfLW, 0.026);
+        const xB1 = ptAt(frB, latB + halfLW, 0.026);
+        const xB0 = ptAt(frB, latB - halfLW, 0.026);
+        pushQuadFlat(pitExitLinePos, xA0, xA1, xB1, xB0);
       }
+    }
+
+    if (pitEntryLinePos.length > 0) {
+      const entryLineGeo = new THREE.BufferGeometry();
+      entryLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitEntryLinePos, 3));
+      entryLineGeo.computeVertexNormals();
+      group.add(new THREE.Mesh(entryLineGeo, pitEntryGlowMat));
+    }
+    if (pitExitLinePos.length > 0) {
+      const exitLineGeo = new THREE.BufferGeometry();
+      exitLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitExitLinePos, 3));
+      exitLineGeo.computeVertexNormals();
+      group.add(new THREE.Mesh(exitLineGeo, pitExitGlowMat));
     }
 
     const pitDeckGeo = new THREE.BufferGeometry();
