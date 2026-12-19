@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=123';
+import { WHEELS, MODS } from './parts.js?v=124';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1917,6 +1917,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitRequested = false;  // toggled by BOX button for this car
   let pitState = 'none';     // 'none' | 'entering' | 'in_pit' | 'pulling_in' | 'stopping' | 'pulling_out' | 'exiting'
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
+  let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
   const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
@@ -2698,49 +2699,61 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const myBoxS = myBox ? myBox.centerS : 563.0;
         const distToBox = myBoxS - sCur;
 
-        if (pitState === 'none' && pitRequested && sCur >= pz.guideStart && sCur < pz.laneStart) {
+        // 严格入口判定线：只有在经过维修区入口线之前 (sCur <= pz.entryStart + 2.0) 已预约 BOX 才切入！
+        // 若已错过入口才点 BOX，本圈绝不穿墙，保留预约至下一圈进站！
+        if (pitState === 'none' && pitRequested && sCur >= pz.guideStart && sCur <= pz.entryStart + 2.0) {
           pitState = 'entering';
+          pitPhaseTimer = 0;
+        } else if (pitState !== 'none' && sCur < 40) {
+          // 越过发车线即强制退出任何维修区状态，绝不卡死在主道上！
+          pitState = 'none';
+          pitPhaseTimer = 0;
         } else if (pitState === 'entering' && sCur >= pz.laneStart && sCur <= pz.laneEnd) {
           pitState = 'in_pit';
-        } else if (pitState === 'in_pit' && distToBox <= 6.8) {
+          pitPhaseTimer = 0;
+        } else if (pitState === 'in_pit' && distToBox <= 5.2) {
           pitState = 'pulling_in';
-        } else if (pitState === 'pulling_in' && distToBox <= 0.45) {
+          pitPhaseTimer = 0;
+        } else if (pitState === 'pulling_in' && (distToBox <= 0.55 || pitPhaseTimer > 2.0)) {
           pitState = 'stopping';
           pitStopTimer = pz.stopDur;
+          pitPhaseTimer = 0;
         } else if (pitState === 'pulling_out' && sCur >= pz.laneEnd) {
           pitState = 'exiting';
+          pitPhaseTimer = 0;
         } else if (pitState === 'exiting' && (sCur >= pz.exitEnd - 1.0 || sCur < 40)) {
           pitState = 'none';
+          pitPhaseTimer = 0;
         }
 
         if (pitState !== 'none') {
+          pitPhaseTimer += dt;
           const vAlongT = vLin.dot(trackFrame.T);
           const vAlongR = vLin.dot(trackFrame.R);
+          // 精确坡度重力前馈补偿（彻底消除 F1 重力环道 +0.34 上坡重力把进站车拉停卡死的 Bug！）
+          const slopeGravityFF = 42.0 * trackFrame.T.y * mass;
           let targetLat = fastLaneLat;
-          let targetSpd = 18.0;
+          let targetSpd = 28.0; // 干脆利落的 100 km/h 维修区过车道限速
 
           if (pitState === 'entering') {
-            // 入口柔和电磁导引进入 Fast Lane
             targetLat = sCur < pz.entryStart ? (effTrackHW - 0.65) : fastLaneLat;
-            targetSpd = 22.0;
+            targetSpd = 32.0;
           } else if (pitState === 'in_pit') {
-            // 没到自己车位前一直在左侧 Fast Lane 通行（丝滑绕过前方停在 Working Lane 的其他车！）
             targetLat = fastLaneLat;
-            targetSpd = 18.0;
+            targetSpd = 28.0;
           } else if (pitState === 'pulling_in') {
-            // 距自己车位 6.8m 内斜切入右侧 Working Lane 专属车位，同时按剩余距离线性精准减速！
-            const uIn = THREE.MathUtils.clamp(1.0 - distToBox / 6.8, 0, 1);
+            // 距自己车位 5.2m 内干脆斜切入右侧 Working Lane 并精准线性减速
+            const uIn = THREE.MathUtils.clamp(1.0 - distToBox / 5.2, 0, 1);
             const smoothIn = 0.5 * (1.0 - Math.cos(Math.PI * uIn));
             targetLat = fastLaneLat + (boxLaneLat - fastLaneLat) * smoothIn;
-            targetSpd = THREE.MathUtils.clamp(distToBox * 2.2, 1.4, 15.0);
+            targetSpd = THREE.MathUtils.clamp(distToBox * 3.4, 4.5, 22.0);
           } else if (pitState === 'stopping') {
-            // 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat)！
+            // 1.1s 闪电换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat)！
             pitStopTimer -= dt;
             const sErr = myBoxS - sCur;
             const latErrBox = boxLaneLat - curLat;
-            // 2D PD 闭环锁位 + 快速消速，稳稳停在黄色中心停靠线上（误差 < 2cm）
-            const fLongLock = THREE.MathUtils.clamp((sErr * 48.0 - vAlongT * 18.0) * mass, -mass * 95, mass * 95);
-            const fLatLock = THREE.MathUtils.clamp((latErrBox * 48.0 - vAlongR * 18.0) * mass, -mass * 95, mass * 95);
+            const fLongLock = slopeGravityFF + THREE.MathUtils.clamp((sErr * 56.0 - vAlongT * 20.0) * mass, -mass * 110, mass * 110);
+            const fLatLock = THREE.MathUtils.clamp((latErrBox * 56.0 - vAlongR * 20.0) * mass, -mass * 110, mass * 110);
             body.addForce(
               {
                 x: trackFrame.T.x * fLongLock + trackFrame.R.x * fLatLock,
@@ -2749,13 +2762,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               },
               true
             );
-            // 当已非常接近中心且速度极低时直接平滑压死残余微振
             if (Math.abs(sErr) < 0.08 && Math.abs(latErrBox) < 0.08 && speed < 0.8) {
-              body.setLinvel({ x: vLin.x * 0.5, y: vLin.y, z: vLin.z * 0.5 }, true);
+              body.setLinvel({ x: vLin.x * 0.45, y: vLin.y, z: vLin.z * 0.45 }, true);
             }
             const yawErrS = fwdW.dot(trackFrame.R);
             const yawRateS = vAng.dot(trackFrame.U);
-            const lockT = THREE.MathUtils.clamp((yawErrS * 36.0 - yawRateS * 9.0) * mass, -mass * 32, mass * 32);
+            const lockT = THREE.MathUtils.clamp((yawErrS * 38.0 - yawRateS * 9.5) * mass, -mass * 34, mass * 34);
             body.addTorque(
               { x: trackFrame.U.x * lockT, y: trackFrame.U.y * lockT, z: trackFrame.U.z * lockT },
               true
@@ -2765,29 +2777,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               tireWear = 1.0;       // 换上 100% 全新轮胎！
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
+              pitPhaseTimer = 0;
               pitState = 'pulling_out';
             }
           } else if (pitState === 'pulling_out') {
-            // 换完胎斜切回 Fast Lane 驶向出口（绝不撞前方更靠后车位的停靠车辆！）
+            // 换完胎干脆弹射斜切回 Fast Lane 驶向出口
             const distOut = Math.max(0, sCur - myBoxS);
-            const uOut = THREE.MathUtils.clamp(distOut / 5.5, 0, 1);
+            const uOut = THREE.MathUtils.clamp(distOut / 4.8, 0, 1);
             const smoothOut = 0.5 * (1.0 - Math.cos(Math.PI * uOut));
             targetLat = boxLaneLat + (fastLaneLat - boxLaneLat) * smoothOut;
-            targetSpd = 19.0;
+            targetSpd = 30.0;
           } else if (pitState === 'exiting') {
-            // 出口平滑汇入主道 + 出口加速带补速
+            // 出口平滑汇入主道 + 强力出口加速带补速
             const uExit = THREE.MathUtils.clamp((sCur - pz.laneEnd) / (pz.exitEnd - pz.laneEnd), 0, 1);
             targetLat = fastLaneLat * (1 - uExit) + (effTrackHW * 0.45) * uExit;
-            targetSpd = 36.0;
+            targetSpd = 42.0;
           }
 
           if (pitState !== 'stopping') {
-            // 横向电磁导引力 + 阻尼（丝滑变道进出车位，绝不撞墙或翻车）
             const latErr = targetLat - curLat;
-            const fLatGuide = THREE.MathUtils.clamp((latErr * 28.0 - vAlongR * 11.0) * mass, -mass * 75, mass * 75);
-            // 纵向精准限速 / 线性减速 / 出口补速控制
+            const fLatGuide = THREE.MathUtils.clamp((latErr * 32.0 - vAlongR * 12.0) * mass, -mass * 85, mass * 85);
             const spdErr = targetSpd - vAlongT;
-            const fLongCtrl = THREE.MathUtils.clamp(spdErr * 9.5 * mass, -mass * 95, mass * 75);
+            const fLongCtrl = slopeGravityFF + THREE.MathUtils.clamp(spdErr * 11.0 * mass, -mass * 105, mass * 95);
             body.addForce(
               {
                 x: trackFrame.R.x * fLatGuide + trackFrame.T.x * fLongCtrl,
@@ -2796,10 +2807,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               },
               true
             );
-            // 车头自动顺直对齐赛道方向
             const yawErrP = fwdW.dot(trackFrame.R);
             const yawRateP = vAng.dot(trackFrame.U);
-            const pitStabT = THREE.MathUtils.clamp((yawErrP * 34.0 - yawRateP * 8.0) * mass, -mass * 32, mass * 32);
+            const pitStabT = THREE.MathUtils.clamp((yawErrP * 36.0 - yawRateP * 8.5) * mass, -mass * 34, mass * 34);
             body.addTorque(
               { x: trackFrame.U.x * pitStabT, y: trackFrame.U.y * pitStabT, z: trackFrame.U.z * pitStabT },
               true

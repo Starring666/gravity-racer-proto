@@ -592,7 +592,7 @@ export function buildTrackSpline(id, pitCars = null) {
       boxLaneOffset:  4.35, // 换胎工位道中心 (宽 2.70m)
       dividerOffset:  3.05, // Fast Lane 与 Working Lane 分界白虚线
       totalWidth:     5.75, // 维修区总宽 (两条完整车道!)
-      stopDur:        2.2,
+      stopDur:        1.1,  // 换胎停靠时长减半 (1.1s 闪电换胎!)
       boxes,
     };
   }
@@ -891,40 +891,58 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.78 });
     const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.78 });
 
-    const pitSegStep = 2.0;
+    // Continuous seamless extruded Pit Lane deck + seamless diagonal outer grey wall (ZERO broken gaps at entry/exit!)
+    const pitDeckPos = [];
+    const pitWallPos = [];
+    const pushTri = (arr, a, b, c) => {
+      arr.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    };
+    const pushQuadFlat = (arr, p0, p1, p2, p3) => {
+      pushTri(arr, p0, p1, p2);
+      pushTri(arr, p0, p2, p3);
+    };
+    const ptAt = (fr, rOff, uOff) =>
+      fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
+
+    const pitSegStep = 1.0;
     let dashToggle = 0;
-    for (let ps = pz.entryStart; ps < pz.exitEnd - 0.1; ps += pitSegStep) {
-      const sMid = Math.min(pz.exitEnd, ps + pitSegStep * 0.5);
-      const segLen = Math.min(pitSegStep, pz.exitEnd - ps) + 0.08;
-      const wExtra = spline.getPitExtraWidth(sMid);
-      if (wExtra < 0.2) continue;
+    for (let ps = pz.entryStart; ps < pz.exitEnd - 0.05; ps += pitSegStep) {
+      const sA = ps;
+      const sB = Math.min(pz.exitEnd, ps + pitSegStep);
+      const sMid = (sA + sB) * 0.5;
+      const segLen = sB - sA;
+      const wA = spline.getPitExtraWidth(sA);
+      const wB = spline.getPitExtraWidth(sB);
+      const frA = spline.sample(sA);
+      const frB = spline.sample(sB);
+      const hwA = hw * (frA.widthMult || 1.0);
+      const hwB = hw * (frB.widthMult || 1.0);
+
+      // Seamless Pit Lane asphalt deck (top + bottom)
+      const dAL = ptAt(frA, hwA, 0.006),            dBL = ptAt(frB, hwB, 0.006);
+      const dAR = ptAt(frA, hwA + wA, 0.006),       dBR = ptAt(frB, hwB + wB, 0.006);
+      const bAL = ptAt(frA, hwA, -deckThick),       bBL = ptAt(frB, hwB, -deckThick);
+      const bAR = ptAt(frA, hwA + wA, -deckThick),  bBR = ptAt(frB, hwB + wB, -deckThick);
+      pushQuadFlat(pitDeckPos, dAL, dAR, dBR, dBL);
+      pushQuadFlat(pitDeckPos, bAR, bAL, bBL, bBR);
+
+      // Seamless continuous Outer Grey Safety Wall (follows exact diagonal taper at Entry & Exit with ZERO breaks!)
+      const wiA0 = ptAt(frA, hwA + wA, 0),                    wiB0 = ptAt(frB, hwB + wB, 0);
+      const wiA1 = ptAt(frA, hwA + wA, railH),                wiB1 = ptAt(frB, hwB + wB, railH);
+      const woA1 = ptAt(frA, hwA + wA + railThick, railH),    woB1 = ptAt(frB, hwB + wB + railThick, railH);
+      const woA0 = ptAt(frA, hwA + wA + railThick, -deckThick), woB0 = ptAt(frB, hwB + wB + railThick, -deckThick);
+      pushQuadFlat(pitWallPos, wiA0, wiA1, wiB1, wiB0); // inner vertical face
+      pushQuadFlat(pitWallPos, wiA1, woA1, woB1, wiB1); // top face
+      pushQuadFlat(pitWallPos, woA1, woA0, woB0, woB1); // outer vertical face
+
       const fr = spline.sample(sMid);
       const mainHW = hw * (fr.widthMult || 1.0);
       const qSeg = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
 
-      // Dark asphalt 2-lane Pit Lane deck extending right from main track edge
-      const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen, deckThick, wExtra), pitAsphaltMat);
-      deckMesh.position.copy(fr.pos)
-        .addScaledVector(fr.R, mainHW + wExtra * 0.5)
-        .addScaledVector(fr.U, -deckThick * 0.5 + 0.008);
-      deckMesh.quaternion.copy(qSeg);
-      deckMesh.receiveShadow = true;
-      group.add(deckMesh);
-
-      // Outer Pit Garage safety wall
-      const outerWall = new THREE.Mesh(new THREE.BoxGeometry(segLen, railH, railThick), pitWallMat);
-      outerWall.position.copy(fr.pos)
-        .addScaledVector(fr.R, mainHW + wExtra + railThick * 0.5)
-        .addScaledVector(fr.U, railH * 0.5);
-      outerWall.quaternion.copy(qSeg);
-      outerWall.castShadow = true;
-      outerWall.receiveShadow = true;
-      group.add(outerWall);
-
       // Inside full-width 2-lane zone: distinct Working Lane surface + F1 white dashed Fast/Working Lane divider!
       if (sMid >= pz.laneStart && sMid <= pz.laneEnd) {
         const workW = pz.totalWidth - pz.dividerOffset;
-        const workOverlay = new THREE.Mesh(new THREE.PlaneGeometry(segLen, workW), pitWorkMat);
+        const workOverlay = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, workW), pitWorkMat);
         workOverlay.position.copy(fr.pos)
           .addScaledVector(fr.R, mainHW + pz.dividerOffset + workW * 0.5)
           .addScaledVector(fr.U, 0.015);
@@ -932,8 +950,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         workOverlay.rotateX(-Math.PI / 2);
         group.add(workOverlay);
 
-        if ((dashToggle++ % 2) === 0) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.65, 0.14), whiteDashMat);
+        if ((dashToggle++ % 3) < 2) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.85, 0.14), whiteDashMat);
           dash.position.copy(fr.pos)
             .addScaledVector(fr.R, mainHW + pz.dividerOffset)
             .addScaledVector(fr.U, 0.020);
@@ -941,26 +959,39 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
           dash.rotateX(-Math.PI / 2);
           group.add(dash);
         }
-      } else if (sMid < pz.laneStart) {
-        // Entry glowing guide stripe leading into Fast Lane
-        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitEntryGlowMat);
+      } else if (sMid < pz.laneStart && (wA + wB) > 0.4) {
+        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, 0.22), pitEntryGlowMat);
         gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + Math.min(wExtra * 0.55, pz.fastLaneOffset))
+          .addScaledVector(fr.R, mainHW + Math.min((wA + wB) * 0.27, pz.fastLaneOffset))
           .addScaledVector(fr.U, 0.024);
         gLine.quaternion.copy(qSeg);
         gLine.rotateX(-Math.PI / 2);
         group.add(gLine);
-      } else if (sMid > pz.laneEnd) {
-        // Exit glowing guide stripe merging back to main straight
-        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitExitGlowMat);
+      } else if (sMid > pz.laneEnd && (wA + wB) > 0.4) {
+        const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, 0.22), pitExitGlowMat);
         gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + Math.min(wExtra * 0.55, pz.fastLaneOffset))
+          .addScaledVector(fr.R, mainHW + Math.min((wA + wB) * 0.27, pz.fastLaneOffset))
           .addScaledVector(fr.U, 0.024);
         gLine.quaternion.copy(qSeg);
         gLine.rotateX(-Math.PI / 2);
         group.add(gLine);
       }
     }
+
+    const pitDeckGeo = new THREE.BufferGeometry();
+    pitDeckGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitDeckPos, 3));
+    pitDeckGeo.computeVertexNormals();
+    const pitDeckMesh = new THREE.Mesh(pitDeckGeo, pitAsphaltMat);
+    pitDeckMesh.receiveShadow = true;
+    group.add(pitDeckMesh);
+
+    const pitWallGeo = new THREE.BufferGeometry();
+    pitWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitWallPos, 3));
+    pitWallGeo.computeVertexNormals();
+    const pitWallMesh = new THREE.Mesh(pitWallGeo, pitWallMat);
+    pitWallMesh.castShadow = true;
+    pitWallMesh.receiveShadow = true;
+    group.add(pitWallMesh);
 
     // Build ONE dedicated team-colored Pit Box per active car in the Working Lane!
     for (const bx of pz.boxes) {
