@@ -216,10 +216,10 @@ export function createF1Strategist() {
       const hasSpoiler = mods.includes('spoiler');
       const emergencyWearFloor = hasSpoiler ? 0.14 : 0.17;
 
-      // Effective wear rate accounts for the real -15% Fresh Air Tire Saving mechanic!
-      const stayWearRate = inFreshAir ? m.estWearPerLap * 0.85 : m.estWearPerLap;
-      // Post-pit fresh stint assumes blended air (0.94x) unless we predict rejoining a draft train
-      const postPitBaseWearRate = m.estWearPerLap * 0.94;
+      // Effective wear rate accounts for the real -20% Fresh Air Tire Saving mechanic!
+      const stayWearRate = inFreshAir ? m.estWearPerLap * 0.80 : m.estWearPerLap;
+      // Post-pit fresh stint assumes blended air (0.92x) unless we predict rejoining a draft train
+      const postPitBaseWearRate = m.estWearPerLap * 0.92;
 
       m.projectedFinishWear = Math.max(0, wear - totalLapsLeft * stayWearRate);
 
@@ -410,9 +410,9 @@ export function createF1Strategist() {
           reason = '避开出站残胎慢车阵 · 延后1圈';
           m.plannedPitLap = curLap + 1;
         } else if (inFreshAir && bestPlannedPitLap === 0) {
-          reason = '新鲜空气省胎(-15%) · 计划不进站';
+          reason = '新鲜空气省胎(-20%) · 计划不进站';
         } else if (inFreshAir && bestPlannedPitLap > 0) {
-          reason = `新鲜空气省胎(-15%) · 计划第 ${bestPlannedPitLap} 圈进站`;
+          reason = `新鲜空气省胎(-20%) · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else if (bestPlannedPitLap > 0) {
           reason = `尾流跟跑中 · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else {
