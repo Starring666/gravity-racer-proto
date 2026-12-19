@@ -360,13 +360,14 @@ body.panel-collapsed .hud-top {
   display: none;
 }
 
-/* Authentic F1 World Feed Live Timing Tower (Sharp Broadcast Geometry + Smooth Sliding Overtakes!) */
+/* Authentic F1 World Feed Live Timing Tower (Sharp Broadcast Geometry, Collapsible & Draggable!) */
 .f1-board {
   position: fixed;
   top: 76px;
   left: 16px;
-  z-index: 12;
-  width: 214px;
+  z-index: 18;
+  width: 166px;
+  --f1-row-h: 32px;
   background: transparent;
   border-radius: 0;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -378,6 +379,14 @@ body.panel-collapsed .hud-top {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
 }
 
+.f1-board.collapsed {
+  border-bottom-width: 1px;
+}
+
+.f1-board.collapsed .f1-rows {
+  display: none;
+}
+
 .f1-topbar {
   height: 3px;
   background: #e10600;
@@ -387,15 +396,43 @@ body.panel-collapsed .hud-top {
 .f1-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
   background: #15151e;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: #f3f4f8;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
   clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+
+.f1-header:active {
+  cursor: grabbing;
+}
+
+.f1-collapse-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.10);
+  color: #f3f4f8;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 2px;
+}
+
+.f1-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .f1-logo {
@@ -431,16 +468,16 @@ body.panel-collapsed .hud-top {
   top: 0;
   left: 0;
   width: 100%;
-  height: 32px;
+  height: var(--f1-row-h, 32px);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 6px;
+  gap: 7px;
+  padding: 0 9px 0 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   background: rgba(21, 21, 30, 0.92);
   font-size: 12px;
   cursor: pointer;
-  transform: translateY(calc(var(--rank, 0) * 32px));
+  transform: translateY(calc(var(--rank, 0) * var(--f1-row-h, 32px)));
   transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
   will-change: transform;
 }
@@ -529,6 +566,7 @@ body.panel-collapsed .hud-top {
   font-size: 12px;
   letter-spacing: 0.05em;
   color: #ffffff;
+  flex: 1;
 }
 
 .f1-name {
@@ -1171,4 +1209,155 @@ input[type="range"] {
 @keyframes fadeIn {
   from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: translateX(0); }
+}
+
+/* Minecraft-Style Translucent Mobile Free-Camera Controls */
+.mobile-freecam-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mobile-freecam-pad.hidden {
+  display: none;
+}
+
+.mc-dpad {
+  position: fixed;
+  left: 16px;
+  bottom: 66px;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(3, 48px);
+  gap: 5px;
+  pointer-events: none;
+}
+
+.mc-dpad .mc-up    { grid-column: 2; grid-row: 1; }
+.mc-dpad .mc-left  { grid-column: 1; grid-row: 2; }
+.mc-dpad .mc-right { grid-column: 3; grid-row: 2; }
+.mc-dpad .mc-down  { grid-column: 2; grid-row: 3; }
+
+.mc-vert {
+  position: fixed;
+  right: 16px;
+  bottom: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.mc-btn {
+  pointer-events: auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  background: rgba(18, 22, 32, 0.34);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 0.08s ease, transform 0.08s ease, border-color 0.08s ease;
+}
+
+.mc-vert .mc-btn {
+  width: 52px;
+  height: 52px;
+  font-size: 14px;
+  gap: 2px;
+}
+
+.mc-vert .mc-btn span {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.mc-btn.pressed {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.72);
+  transform: scale(0.94);
+}
+
+/* Mobile Portrait: Smaller Compact F1 Timing Tower */
+@media (max-width: 680px) and (orientation: portrait) {
+  .f1-board {
+    width: 132px;
+    top: 108px;
+    left: 8px;
+    --f1-row-h: 24px;
+  }
+
+  .f1-header {
+    padding: 4px 6px 4px 7px;
+    font-size: 9.5px;
+    gap: 4px;
+  }
+
+  .f1-collapse-btn {
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
+  }
+
+  .f1-row {
+    gap: 5px;
+    padding: 0 6px 0 4px;
+    font-size: 10.5px;
+  }
+
+  .f1-pos {
+    width: 16px;
+    height: 16px;
+    font-size: 9.5px;
+  }
+
+  .f1-bar {
+    width: 3px;
+    height: 14px;
+  }
+
+  .f1-code {
+    font-size: 10.5px;
+  }
+
+  .f1-ai-badge {
+    font-size: 8px;
+    padding: 1px 3px;
+    margin-right: 2px;
+  }
+
+  .f1-gap {
+    font-size: 9.5px;
+  }
+
+  .f1-fl-badge,
+  .f1-finish-flag {
+    height: 18px;
+  }
+
+  .f1-row.has-fl:not(.is-finished) .f1-fl-badge,
+  .f1-row.is-finished .f1-finish-flag {
+    width: 18px;
+  }
+
+  .f1-fl-badge svg {
+    width: 11px;
+    height: 11px;
+  }
 }

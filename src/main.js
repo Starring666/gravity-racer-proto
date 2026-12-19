@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=134';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=134';
-import { GhostSystem } from './ghost.js?v=134';
-import { drawAttitudeHUD } from './hud.js?v=134';
-import { LATEST_BUILD } from './changelog.js?v=134';
-import { createF1Strategist } from './ai_strategist.js?v=134';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=135';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=135';
+import { GhostSystem } from './ghost.js?v=135';
+import { drawAttitudeHUD } from './hud.js?v=135';
+import { LATEST_BUILD } from './changelog.js?v=135';
+import { createF1Strategist } from './ai_strategist.js?v=135';
 
 const f1Strategist = createF1Strategist();
 
@@ -446,7 +446,6 @@ function ensureF1RowNode(idx) {
     <span class="f1-pos">1</span>
     <span class="f1-bar" style="background:${meta.colorCss}"></span>
     <span class="f1-code">${meta.code}</span>
-    <span class="f1-name">${meta.name}</span>
     <span class="f1-ai-badge">AI</span>
     <span class="f1-gap">P1</span>
     <span class="f1-finish-flag" aria-hidden="true"></span>
@@ -516,7 +515,9 @@ function updateF1Leaderboard() {
   }
 
   // Hide inactive car rows; keep active rows persistent so CSS transform slides smoothly on overtakes!
-  f1RowsEl.style.height = `${active.length * 32}px`;
+  const f1BoardNode = document.getElementById('f1-board');
+  const rowH = f1BoardNode ? (parseFloat(getComputedStyle(f1BoardNode).getPropertyValue('--f1-row-h')) || 32) : 32;
+  f1RowsEl.style.height = `${active.length * rowH}px`;
   for (const [idx, node] of f1RowNodes.entries()) {
     if (!active.includes(idx)) node.style.display = 'none';
   }
@@ -1443,6 +1444,20 @@ btnLaunch.addEventListener('click', launchRace);
 btnReset.addEventListener('click', resetToGarage);
 
 const camNames = ['3D追尾', '贴地追尾', '高空俯瞰', '车头前上', '自由视角'];
+const mobileFreecamPad = document.getElementById('mobile-freecam-pad');
+const isTouchCapable = isMobileDevice || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+function updateMobileFreecamPadVisibility() {
+  if (!mobileFreecamPad) return;
+  const showPad = state.camMode === 4 && isTouchCapable;
+  mobileFreecamPad.classList.toggle('hidden', !showPad);
+  if (!showPad) {
+    // 退出自由视角时清空虚拟方向键状态
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].forEach((k) => { state.keys[k] = false; });
+    mobileFreecamPad.querySelectorAll('.mc-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+  }
+}
+
 btnCam.addEventListener('click', () => {
   state.camMode = (state.camMode + 1) % camNames.length;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
@@ -1454,7 +1469,75 @@ btnCam.addEventListener('click', () => {
     freeHintEl.classList.add('hidden');
     renderer.domElement.style.cursor = 'default';
   }
+  updateMobileFreecamPadVisibility();
 });
+
+// Minecraft-PE style multi-touch virtual D-pad & vertical buttons
+if (mobileFreecamPad) {
+  mobileFreecamPad.querySelectorAll('[data-mc-key]').forEach((btn) => {
+    const key = btn.dataset.mcKey;
+    const press = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+      state.keys[key] = true;
+      btn.classList.add('pressed');
+    };
+    const release = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      state.keys[key] = false;
+      btn.classList.remove('pressed');
+    };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+  });
+}
+
+// Collapsible & Draggable F1 Leaderboard (works on Mobile Touch & Desktop Mouse!)
+const f1BoardEl = document.getElementById('f1-board');
+const f1HeaderEl = document.getElementById('f1-header');
+const btnF1Collapse = document.getElementById('btn-f1-collapse');
+
+if (btnF1Collapse && f1BoardEl) {
+  btnF1Collapse.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btnF1Collapse.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isCol = f1BoardEl.classList.toggle('collapsed');
+    btnF1Collapse.textContent = isCol ? '▸' : '▾';
+  });
+}
+
+if (f1HeaderEl && f1BoardEl) {
+  let dragPid = null;
+  let dragOffX = 0;
+  let dragOffY = 0;
+  f1HeaderEl.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#btn-f1-collapse')) return;
+    dragPid = e.pointerId;
+    const rect = f1BoardEl.getBoundingClientRect();
+    dragOffX = e.clientX - rect.left;
+    dragOffY = e.clientY - rect.top;
+    try { f1HeaderEl.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  f1HeaderEl.addEventListener('pointermove', (e) => {
+    if (dragPid !== e.pointerId) return;
+    const rect = f1BoardEl.getBoundingClientRect();
+    const maxL = Math.max(4, window.innerWidth - rect.width - 4);
+    const maxT = Math.max(4, window.innerHeight - rect.height - 4);
+    const newL = THREE.MathUtils.clamp(e.clientX - dragOffX, 4, maxL);
+    const newT = THREE.MathUtils.clamp(e.clientY - dragOffY, 4, maxT);
+    f1BoardEl.style.left = `${newL}px`;
+    f1BoardEl.style.top = `${newT}px`;
+  });
+  const endDrag = (e) => {
+    if (dragPid === e.pointerId) dragPid = null;
+  };
+  f1HeaderEl.addEventListener('pointerup', endDrag);
+  f1HeaderEl.addEventListener('pointercancel', endDrag);
+}
 
 btnGhost.addEventListener('click', () => {
   ghost.enabled = !ghost.enabled;
@@ -1708,35 +1791,55 @@ let lastTapTime = 0;
 let lastTapX = 0;
 let lastTapY = 0;
 let touchMoved = false;
+let lookTouchId = null;
 
 renderer.domElement.addEventListener('touchstart', (e) => {
+  if (state.camMode === 4) {
+    // Minecraft-PE 多点触控视角旋转：追踪落在画布上的独立手指，与左下方向键/右下升降键互不干扰！
+    if (lookTouchId === null && e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      state.freeCam.dragging = true;
+      state.freeCam.lastX = t.clientX;
+      state.freeCam.lastY = t.clientY;
+    }
+    return;
+  }
   if (e.touches.length !== 1) return;
   touchMoved = false;
-  if (state.camMode === 4) {
-    state.freeCam.dragging = true;
-    state.freeCam.lastX = e.touches[0].clientX;
-    state.freeCam.lastY = e.touches[0].clientY;
-  }
 }, { passive: true });
 
 renderer.domElement.addEventListener('touchmove', (e) => {
-  if (e.touches.length !== 1) return;
-  const tx = e.touches[0].clientX;
-  const ty = e.touches[0].clientY;
-  if (state.camMode === 4 && state.freeCam.dragging) {
-    const dx = tx - state.freeCam.lastX;
-    const dy = ty - state.freeCam.lastY;
-    if (Math.hypot(dx, dy) > 4) touchMoved = true;
-    state.freeCam.lastX = tx;
-    state.freeCam.lastY = ty;
-    state.freeCam.yaw += dx * 0.006;
-    state.freeCam.pitch = THREE.MathUtils.clamp(state.freeCam.pitch - dy * 0.006, -1.45, 1.45);
-  } else {
-    touchMoved = true;
+  if (state.camMode === 4 && lookTouchId !== null) {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === lookTouchId) {
+        const dx = t.clientX - state.freeCam.lastX;
+        const dy = t.clientY - state.freeCam.lastY;
+        state.freeCam.lastX = t.clientX;
+        state.freeCam.lastY = t.clientY;
+        state.freeCam.yaw += dx * 0.0065;
+        state.freeCam.pitch = THREE.MathUtils.clamp(state.freeCam.pitch - dy * 0.0065, -1.45, 1.45);
+        break;
+      }
+    }
+    return;
   }
+  if (e.touches.length !== 1) return;
+  touchMoved = true;
 }, { passive: true });
 
 renderer.domElement.addEventListener('touchend', (e) => {
+  if (state.camMode === 4) {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === lookTouchId) {
+        lookTouchId = null;
+        state.freeCam.dragging = false;
+        break;
+      }
+    }
+    return;
+  }
   state.freeCam.dragging = false;
   if (touchMoved || e.changedTouches.length !== 1) return;
   const now = performance.now();
@@ -1752,6 +1855,16 @@ renderer.domElement.addEventListener('touchend', (e) => {
     lastTapY = ty;
   }
 }, { passive: false });
+
+renderer.domElement.addEventListener('touchcancel', (e) => {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === lookTouchId) {
+      lookTouchId = null;
+      state.freeCam.dragging = false;
+      break;
+    }
+  }
+}, { passive: true });
 
 // --- Update Announcement Modal (always shown on page refresh) ---
 const noticeModal = document.getElementById('notice-modal');

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=133" />
+  <link rel="stylesheet" href="./style.css?v=135" />
   <script type="importmap">
     {
       "imports": {
@@ -63,19 +63,34 @@
   <!-- Top Race Status Banner (replaces blocking finish modal!) -->
   <div id="race-banner" class="race-banner hidden"></div>
 
-  <!-- Authentic F1 Broadcast Live Timing Tower (Left) -->
+  <!-- Authentic F1 Broadcast Live Timing Tower (Left, Collapsible & Draggable!) -->
   <div id="f1-board" class="f1-board">
     <div class="f1-topbar"></div>
-    <div class="f1-header">
+    <div class="f1-header" id="f1-header" title="按住拖动可移动排行榜">
       <span id="f1-title">RACE</span>
       <span class="f1-live-dot" id="f1-live-dot"></span>
+      <button id="btn-f1-collapse" class="f1-collapse-btn" type="button" title="折叠 / 展开排行榜">▾</button>
     </div>
     <div id="f1-rows" class="f1-rows"></div>
   </div>
 
   <div id="double-tap-hint" class="double-tap-hint">双击屏幕释放 / 重置赛车</div>
   <div id="free-cam-hint" class="free-cam-hint hidden">
-    自由视角：拖拽旋转 · 滚轮前进/后退 · WASD 水平移动 · Q 上升 / E 下降
+    自由视角：滑动/拖拽旋转 · WASD / 左下方向键水平移动 · Q/E / 右下键升降
+  </div>
+
+  <!-- Minecraft-Style Translucent Mobile Free-Camera Touch Controls -->
+  <div id="mobile-freecam-pad" class="mobile-freecam-pad hidden">
+    <div class="mc-dpad" aria-label="水平移动方向键">
+      <button class="mc-btn mc-up" data-mc-key="KeyW" type="button" aria-label="前进">▲</button>
+      <button class="mc-btn mc-left" data-mc-key="KeyA" type="button" aria-label="左移">◀</button>
+      <button class="mc-btn mc-right" data-mc-key="KeyD" type="button" aria-label="右移">▶</button>
+      <button class="mc-btn mc-down" data-mc-key="KeyS" type="button" aria-label="后退">▼</button>
+    </div>
+    <div class="mc-vert" aria-label="垂直升降键">
+      <button class="mc-btn" data-mc-key="KeyQ" type="button" aria-label="上升">▲<span>升</span></button>
+      <button class="mc-btn" data-mc-key="KeyE" type="button" aria-label="下降">▼<span>降</span></button>
+    </div>
   </div>
 
   <!-- Translucent Aircraft-HUD Style Progress Bar (tracks currently focused car!) -->
@@ -269,6 +284,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=134"></script>
+  <script type="module" src="./src/main.js?v=135"></script>
 </body>
 </html>
