@@ -814,9 +814,16 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   trackMesh.receiveShadow = true;
   group.add(trackMesh);
 
-  // Rapier3D Fixed Trimesh Collider (zero restitution so car hugs guardrails smoothly instead of bouncing out!)
+  // Rapier3D Fixed Trimesh Collider:
+  // 启用 ORIENTED（单面外法线，彻底杜绝跳桥落地车头穿入 30cm 空心桥面内部后被顶面反方向死锁夹住！）
+  // + FIX_INTERNAL_EDGES（消除相邻三角形接缝幽灵碰撞）
   const fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  const trimeshDesc = RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr)
+  const triFlags = RAPIER.TriMeshFlags
+    ? (RAPIER.TriMeshFlags.ORIENTED | RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+    : undefined;
+  const trimeshDesc = (triFlags !== undefined
+    ? RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr, triFlags)
+    : RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr))
     .setFriction(0.05)
     .setRestitution(0.0);
   const trackCollider = world.createCollider(trimeshDesc, fixedBody);
