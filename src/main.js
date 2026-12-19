@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=120';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=120';
-import { GhostSystem } from './ghost.js?v=120';
-import { drawAttitudeHUD } from './hud.js?v=120';
-import { LATEST_BUILD } from './changelog.js?v=120';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=121';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=121';
+import { GhostSystem } from './ghost.js?v=121';
+import { drawAttitudeHUD } from './hud.js?v=121';
+import { LATEST_BUILD } from './changelog.js?v=121';
 
 function makeDefaultCarConfig() {
   return {
@@ -62,9 +62,9 @@ scene.fog = new THREE.Fog(0xedf0f5, 160, 560);
 
 const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 850);
-const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -80,7 +80,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
 });
 
 function resizeHud() {
-  const dpr = Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   hudCanvas.width = Math.floor(window.innerWidth * dpr);
   hudCanvas.height = Math.floor(window.innerHeight * dpr);
 }
@@ -130,8 +130,8 @@ const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
 dirLight.position.set(65, 130, -25);
 dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = isMobileDevice ? 1024 : 2048;
-dirLight.shadow.mapSize.height = isMobileDevice ? 1024 : 2048;
+dirLight.shadow.mapSize.width = 2048;
+dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 10;
 dirLight.shadow.camera.far = 300;
 const shadowD = 95;
@@ -1103,13 +1103,10 @@ function animate(now) {
       }
 
       updateCamera(dt, viewPos, viewSpeed, viewS);
-      hudFrameCount++;
-      if (!isMobileDevice || (hudFrameCount & 1) === 0) {
-        _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
-        _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
-        _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
-        drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
-      }
+      _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
+      _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
+      _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
+      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
