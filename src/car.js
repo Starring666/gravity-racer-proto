@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=125';
+import { WHEELS, MODS } from './parts.js?v=126';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1911,6 +1911,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   };
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
+  // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
+  const staticBodyMass = 3.6 + 0.8 + (config.weightMass > 0.05 ? config.weightMass : 0) + (nonIceModMass > 0.05 ? nonIceModMass : 0);
+  let cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0);
+
   // F1 Tire Wear & 2-Lane Multi-Box Pit Lane State Machine
   const carIdx = options.carIdx !== undefined ? options.carIdx : 0;
   let tireWear = 1.0;        // 1.0 = 100% fresh tires, 0.0 = completely worn
@@ -1990,23 +1994,24 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(qThree);
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
-    const mass = body.mass();
-    const speed = vLin.length();
-    const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
-    const maxRay = wheelSpec.restLen + wheelSpec.radius;
-
     // 1. Melting Ice Mass Update
     let iceRemain = 1;
     if (hasMod('ice') && iceCol) {
       iceRemain = Math.max(0, 1 - raceTime / MODS.ice.meltSec);
       const newIceMass = Math.max(0.05, MODS.ice.extraMass * iceRemain);
       iceCol.setMass(newIceMass);
+      cachedTotalMass = staticBodyMass + newIceMass;
       if (modVisuals.iceMesh) {
         const sc = Math.max(0.02, Math.cbrt(iceRemain));
         modVisuals.iceMesh.scale.set(sc, sc, sc);
         modVisuals.iceMesh.visible = iceRemain > 0.03;
       }
     }
+
+    const mass = cachedTotalMass;
+    const speed = vLin.length();
+    const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
+    const maxRay = wheelSpec.restLen + wheelSpec.radius;
 
     // 2. Timed Spring Booster
     if (hasMod('spring') && !springFiredRef.fired && raceTime >= MODS.spring.triggerSec) {
@@ -2915,6 +2920,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     getPitState: () => pitState,
     isPitting: () => pitState !== 'none',
     getTireWear: () => tireWear,
+    getMass: () => cachedTotalMass,
+    retireVisualAndSleep() {
+      // DNF 时仅隐藏 3D 模型并休眠禁用刚体，不在比赛过程中调用 world.removeRigidBody 破坏 Rapier WASM 内部 Arena！
+      rootGroup.visible = false;
+      wheelMeshes.forEach((m) => { m.visible = false; });
+      try {
+        body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        body.setTranslation({ x: 0, y: -999, z: 0 }, false);
+        if (typeof body.setEnabled === 'function') body.setEnabled(false);
+      } catch {}
+    },
     dispose() {
       const disposeObj = (obj) => {
         obj.traverse((child) => {
@@ -3000,8 +3017,8 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   if (penR >= penT || penR > 0.65) return;
   const dirR = dR >= 0 ? 1 : -1; // direction from A to B along fr.R
 
-  const mA = Math.max(0.5, carA.body.mass());
-  const mB = Math.max(0.5, carB.body.mass());
+  const mA = Math.max(0.5, carA.getMass ? carA.getMass() : 4.4);
+  const mB = Math.max(0.5, carB.getMass ? carB.getMass() : 4.4);
   const invA = 1.0 / mA;
   const invB = 1.0 / mB;
   const invSum = invA + invB;

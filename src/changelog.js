@@ -1,9 +1,9 @@
 export const LATEST_BUILD = {
-  version: 'v1.25',
-  time: '2026-12-20 00:39',
-  title: '维修区真实 F1 转向进出站（告别螃蟹平移！）+ 根治出站撞墙翻飞',
+  version: 'v1.26',
+  time: '2026-12-20 00:47',
+  title: '根治截图中 body.mass() WASM unreachable 异常（纯 JS 质量缓存 + DNF 无损休眠不破坏 Arena）',
   notes: [
-    '根治出维修区撞墙翻飞：出站轨迹提前 3.5m 在灰色外墙收口前就稳稳汇回主道内侧，并且必须确认车身已完全回到主道安全区后才切换回主道护栏边界，彻底消除出口瞬间护栏收口把车弹飞的 Bug！',
-    '真实 F1 转向进出站（告别平移）：基于余弦轨迹精确导数 dLat/ds 实时驱动车头转向角——进道自然右转 ~22°、入位自然右转 ~32° 后精准回正锁停于停靠线正中心、出位自然左转 ~30° 汇入 Fast Lane、出站自然左转 ~20° 丝滑并回主道！',
+    '精准根治截图报错 RuntimeError: Unreachable code should not be executed (evaluating body.mass())：彻底移除 120Hz 物理循环内所有跨 WASM 的 body.mass() 调用，改为纯 JS 实时维护精确质量；',
+    'DNF 淘汰改为「隐藏 3D 模型 + 禁用休眠刚体（body.setEnabled(false)）」，不再在比赛途中调用 world.removeRigidBody 破坏 Rapier3D 内部刚体 Arena 索引表（重置回车间时统一释放）！',
   ],
 };

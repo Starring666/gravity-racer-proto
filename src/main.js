@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=125';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=125';
-import { GhostSystem } from './ghost.js?v=125';
-import { drawAttitudeHUD } from './hud.js?v=125';
-import { LATEST_BUILD } from './changelog.js?v=125';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=126';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=126';
+import { GhostSystem } from './ghost.js?v=126';
+import { drawAttitudeHUD } from './hud.js?v=126';
+import { LATEST_BUILD } from './changelog.js?v=126';
 
 function makeDefaultCarConfig() {
   return {
@@ -594,7 +594,7 @@ if (f1RowsEl) {
     const row = e.target.closest('.f1-row');
     if (!row) return;
     const idx = Number(row.dataset.focusCar);
-    if (getActiveCarIndices().includes(idx) && carEntities[idx]) {
+    if (getActiveCarIndices().includes(idx) && carEntities[idx] && carRaceStates[idx].status !== 'dnf') {
       state.focusCar = idx;
       updateFocusCarBtn();
       updateF1Leaderboard();
@@ -710,17 +710,21 @@ function onCarDNF(idx) {
   const rs = carRaceStates[idx];
   if (rs.status !== 'racing') return;
   rs.status = 'dnf';
-  // DNF 后立即将车辆从地图与物理世界中移除，避免残骸堵塞赛道或干扰后续车辆
+  // DNF 后立即从视觉地图隐藏并休眠禁用刚体（不在比赛途中调用 world.removeRigidBody 破坏 Rapier WASM 内部 Arena！重置时统一销毁）
   if (carEntities[idx]) {
-    carEntities[idx].dispose();
-    carEntities[idx] = null;
+    if (carEntities[idx].retireVisualAndSleep) {
+      carEntities[idx].retireVisualAndSleep();
+    } else {
+      carEntities[idx].dispose();
+      carEntities[idx] = null;
+    }
   }
   carSpeeds[idx] = 0;
   // 若镜头正跟拍该 DNF 车辆，自动无缝切换到仍在场上比赛（或已完赛）的下一辆车
   if (state.focusCar === idx) {
     const active = getActiveCarIndices();
     const nextAlive = active.find((i) => carEntities[i] && carRaceStates[i].status === 'racing')
-      ?? active.find((i) => carEntities[i]);
+      ?? active.find((i) => carEntities[i] && carRaceStates[i].status !== 'dnf');
     if (nextAlive !== undefined) {
       state.focusCar = nextAlive;
       updateFocusCarBtn();
@@ -928,14 +932,14 @@ function animate(now) {
       while (accumulator >= FIXED_DT && steps < MAX_PHYS_STEPS) {
         for (let i = 0; i < activeIndicesNow.length; i++) {
           const idx = activeIndicesNow[i];
-          if (carEntities[idx]) carEntities[idx].capturePrevPose();
+          if (carEntities[idx] && carRaceStates[idx].status !== 'dnf') carEntities[idx].capturePrevPose();
         }
 
         for (let i = 0; i < carPosActive.length; i++) carPosActive[i] = false;
         for (let i = 0; i < activeIndicesNow.length; i++) {
           const idx = activeIndicesNow[i];
           const ent = carEntities[idx];
-          if (!ent) continue;
+          if (!ent || carRaceStates[idx].status === 'dnf') continue;
           const tp = ent.body.translation();
           carPosScratch[idx].set(tp.x, tp.y, tp.z);
           carPosActive[idx] = true;
@@ -944,7 +948,7 @@ function animate(now) {
         for (let i = 0; i < activeIndicesNow.length; i++) {
           const idx = activeIndicesNow[i];
           const ent = carEntities[idx];
-          if (!ent || !carPosActive[idx]) continue;
+          if (!ent || !carPosActive[idx] || carRaceStates[idx].status === 'dnf') continue;
           carOthersScratch.length = 0;
           for (let j = 0; j < activeIndicesNow.length; j++) {
             const oIdx = activeIndicesNow[j];
@@ -981,7 +985,7 @@ function animate(now) {
           for (let b = a + 1; b < activeIndicesNow.length; b++) {
             const iA = activeIndicesNow[a];
             const iB = activeIndicesNow[b];
-            if (carEntities[iA] && carEntities[iB]) {
+            if (carEntities[iA] && carEntities[iB] && carRaceStates[iA].status !== 'dnf' && carRaceStates[iB].status !== 'dnf') {
               resolveCarPairSeparation(carEntities[iA], carEntities[iB], currentTrack.spline, currentTrack.hw, carS[iA]);
             }
           }
@@ -989,7 +993,7 @@ function animate(now) {
 
         for (let i = 0; i < activeIndicesNow.length; i++) {
           const idx = activeIndicesNow[i];
-          if (carEntities[idx]) carEntities[idx].captureCurrPose();
+          if (carEntities[idx] && carRaceStates[idx].status !== 'dnf') carEntities[idx].captureCurrPose();
         }
         if (!raceComplete) state.raceTime += FIXED_DT;
         accumulator -= FIXED_DT;
@@ -1094,9 +1098,9 @@ function animate(now) {
     const ghostS = ghost.updatePlayback(state.raceTime);
 
     // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一跟随当前跟拍车辆更新 HUD、进度条、状态徽章与相机！
-    const viewIdx = carEntities[state.focusCar]
+    const viewIdx = (carEntities[state.focusCar] && carRaceStates[state.focusCar].status !== 'dnf')
       ? state.focusCar
-      : activeIndices.find((i) => carEntities[i]);
+      : activeIndices.find((i) => carEntities[i] && carRaceStates[i].status !== 'dnf');
     const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
     if (viewCar) {
       const viewPos = viewCar.rootGroup.position;
@@ -1433,7 +1437,7 @@ if (btnBox) {
 
 if (btnFocusCar) {
   btnFocusCar.addEventListener('click', () => {
-    const active = getActiveCarIndices().filter((i) => carEntities[i]);
+    const active = getActiveCarIndices().filter((i) => carEntities[i] && carRaceStates[i].status !== 'dnf');
     if (active.length <= 1) return;
     const pos = active.indexOf(state.focusCar);
     state.focusCar = active[(pos + 1) % active.length];
