@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=126';
+import { WHEELS, MODS } from './parts.js?v=127';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1407,8 +1407,8 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   }
 
   // 2) Auto-derive 5-point cross (+) underbody skid-plate (nose, tail, center, left rocker, right rocker):
-  //    Protects bottoming-out in ALL orientations (0°, 45°, or 90° sideways at high-G 360° loop exits!)
-  const skidY = minY + 0.09;
+  //    Protects bottoming-out & prevents nose/tail from ever burying into the deck in ALL orientations!
+  const skidY = minY + 0.025;
   const frontSkidX = maxX - Math.min(0.22, length * 0.07);
   const rearSkidX = minX + Math.min(0.18, length * 0.06);
   const sideSkidOff = Math.max(0.25, halfW - 0.12);
@@ -2145,18 +2145,31 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
     }
 
-    // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
+    // 临界阻尼防倾杆 + 贴地防扎头/防翘尾纵倾稳定（只要车还在赛道通道低空内、未翻车，持续抵抗侧翻与车头/车尾扎地翘起！
     // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
+    const pz = trackSpline ? trackSpline.pitZone : null;
+    const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
       relCenter.subVectors(pThree, trackFrame.pos);
       const hDeck = relCenter.dot(trackFrame.U);
-      const latC = Math.abs(relCenter.dot(trackFrame.R));
-      if (hDeck > -0.1 && hDeck < 0.85 && latC < effTrackHW + 0.25 && upW.dot(trackFrame.U) > 0.20) {
+      const latSigned = relCenter.dot(trackFrame.R);
+      if (hDeck > -0.1 && hDeck < 0.85 && latSigned > -(effTrackHW + 0.25) && latSigned < (effTrackHW + carExtraPitW + 0.25) && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
         const arbTorque = THREE.MathUtils.clamp(rollSin * 75.0 - rollRate * 8.5, -70, 70);
+        // 纵倾防扎地稳姿（仅在至少 1 轮贴地时生效，彻底根治车头扎地翘尾或车尾扎地翘头！）
+        let pitchTorque = 0;
+        if (groundedCount >= 1) {
+          const pitchSin = fwdW.dot(trackFrame.U); // >0 车头翘起, <0 车头扎地
+          const pitchRate = vAng.dot(rightW);
+          pitchTorque = THREE.MathUtils.clamp(-pitchSin * 72.0 - pitchRate * 8.5, -65, 65);
+        }
         body.addTorque(
-          { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
+          {
+            x: fwdW.x * arbTorque + rightW.x * pitchTorque,
+            y: fwdW.y * arbTorque + rightW.y * pitchTorque,
+            z: fwdW.z * arbTorque + rightW.z * pitchTorque,
+          },
           true
         );
       }
@@ -2165,8 +2178,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     // 方案 A 专属电磁道岔：仅对预约/正在进站的本车放开右侧维修道走廊，非进站车右侧护栏严格保持 +cHW 绝不误进！
     let rubbingWall = 0;
-    const pz = trackSpline ? trackSpline.pitZone : null;
-    const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
       relCenter.subVectors(pThree, trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
@@ -2343,7 +2354,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 : trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
               if (sFr.isGap || upW.dot(sFr.U) < 0.35) continue;
               relS.subVectors(sWorld, sFr.pos);
-              if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
+              const sHW = trackHalfWidth * (sFr.widthMult || 1.0);
+              const sPitExtra = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(sFr.s) : 0;
+              const latS = relS.dot(sFr.R);
+              if (latS < -(sHW + 0.30) || latS > (sHW + sPitExtra + 0.30)) continue;
 
               const hS = relS.dot(sFr.U);
               if (hS > -0.18 && hS < 0.055) {

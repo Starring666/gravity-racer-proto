@@ -1,9 +1,9 @@
 export const LATEST_BUILD = {
-  version: 'v1.26',
-  time: '2026-12-20 00:47',
-  title: '根治截图中 body.mass() WASM unreachable 异常（纯 JS 质量缓存 + DNF 无损休眠不破坏 Arena）',
+  version: 'v1.27',
+  time: '2026-12-20 00:54',
+  title: '根治车头扎地翘尾 / 车尾扎地翘头 + 修复手机竖屏排行榜与 BOX 按钮重叠',
   notes: [
-    '精准根治截图报错 RuntimeError: Unreachable code should not be executed (evaluating body.mass())：彻底移除 120Hz 物理循环内所有跨 WASM 的 body.mass() 调用，改为纯 JS 实时维护精确质量；',
-    'DNF 淘汰改为「隐藏 3D 模型 + 禁用休眠刚体（body.setEnabled(false)）」，不再在比赛途中调用 world.removeRigidBody 破坏 Rapier3D 内部刚体 Arena 索引表（重置回车间时统一释放）！',
+    '新增贴地纵倾稳姿阻尼（对称于防倾杆，仅在着地时生效、腾空自动关闭）+ 下移 5 点底盘护板至真实前唇/扩散器底沿并同步扩展至 F1 宽道与维修区全宽，彻底杜绝车头扎进路面车尾翘起或反向跷跷板现象！',
+    '修复手机竖屏模式下顶部 BOX 进站按钮与左上角排行榜轻微重叠的布局问题！',
   ],
 };
