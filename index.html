@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=130" />
+  <link rel="stylesheet" href="./style.css?v=133" />
   <script type="importmap">
     {
       "imports": {
@@ -154,6 +154,15 @@
       </div>
     </div>
 
+    <div id="ai-strategy-section" class="panel-section">
+      <h2>AI 策略托管 F1 STRATEGIST</h2>
+      <button id="btn-ai-toggle" class="option-card ai-toggle-card" type="button">
+        <span class="opt-title" id="ai-toggle-title">AI 托管进站策略：关</span>
+        <span class="opt-sub" id="ai-toggle-sub">不改配重与改装 · 实时分析胎耗/车距/Undercut 决策进站</span>
+      </button>
+      <div id="ai-strategy-status" class="ai-status-line hidden">等待 F1 闭环发车…</div>
+    </div>
+
     <div class="panel-section">
       <h2>2. 真实 3D 配重与质心 (X / Y / Z)</h2>
       <div class="slider-row">
@@ -260,6 +269,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=132"></script>
+  <script type="module" src="./src/main.js?v=133"></script>
 </body>
 </html>

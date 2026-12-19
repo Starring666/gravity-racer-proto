@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=132';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=132';
-import { GhostSystem } from './ghost.js?v=132';
-import { drawAttitudeHUD } from './hud.js?v=132';
-import { LATEST_BUILD } from './changelog.js?v=132';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=133';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=133';
+import { GhostSystem } from './ghost.js?v=133';
+import { drawAttitudeHUD } from './hud.js?v=133';
+import { LATEST_BUILD } from './changelog.js?v=133';
+import { createF1Strategist } from './ai_strategist.js?v=133';
+
+const f1Strategist = createF1Strategist();
 
 function makeDefaultCarConfig() {
   return {
@@ -14,6 +17,7 @@ function makeDefaultCarConfig() {
     comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
     mods: ['doors'], // 默认装配弹射超车门（最多同时安装 3 个配件）
+    aiEnabled: false, // 仅 F1 闭环赛制生效：AI 策略托管进站决策（不改改装/配重）
   };
 }
 
@@ -443,6 +447,7 @@ function ensureF1RowNode(idx) {
     <span class="f1-bar" style="background:${meta.colorCss}"></span>
     <span class="f1-code">${meta.code}</span>
     <span class="f1-name">${meta.name}</span>
+    <span class="f1-ai-badge">AI</span>
     <span class="f1-gap">P1</span>
     <span class="f1-finish-flag" aria-hidden="true"></span>
     <span class="f1-fl-badge" title="最快圈速 (Fastest Lap)">
@@ -528,6 +533,7 @@ function updateF1Leaderboard() {
     row.classList.toggle('is-finished', e.status === 'finished');
     row.classList.toggle('is-p1', rank === 0);
     row.classList.toggle('has-fl', fastestLap.carIdx === e.idx);
+    row.classList.toggle('is-ai', !!(isLoop && state.carConfigs[e.idx]?.aiEnabled));
 
     // 超越瞬间触发绿色脉冲高亮动画！
     const rs = carRaceStates[e.idx];
@@ -649,8 +655,10 @@ function resetToGarage() {
   btnLaunch.textContent = '释放赛车 (Space)';
 
   ghost.hide();
+  f1Strategist.reset(state.carConfigs);
   rebuildCar();
   updateF1Leaderboard();
+  updateAiStrategyUI();
 }
 
 function launchRace() {
@@ -1016,6 +1024,31 @@ function animate(now) {
       if (carEntities[idx]) carEntities[idx].syncPose(interpAlpha, dt);
     }
 
+    // F1 实时 AI 策略师评估（仅 F1 闭环赛制生效；严格不改配重/改装，仅实时决策进站时机）
+    if (currentTrack.spline.isLoop && !raceComplete) {
+      const aiCalls = f1Strategist.update({
+        raceTime: state.raceTime,
+        activeIndices: activeIndicesNow,
+        carConfigs: state.carConfigs,
+        carEntities,
+        carRaceStates,
+        carS,
+        carSpeeds,
+        spline: currentTrack.spline,
+        getCarTotalDist,
+      });
+      if (aiCalls.length > 0) {
+        updateBoxBtnUI();
+        updateF1Leaderboard();
+        const call = aiCalls[aiCalls.length - 1];
+        if (raceBanner) {
+          raceBanner.textContent = `🤖 [AI 策略] ${CAR_META[call.carIdx].name}: BOX! (${call.reason} · 胎命 ${call.wearPct}%)`;
+          raceBanner.classList.remove('hidden');
+        }
+      }
+      updateAiStrategyUI();
+    }
+
     // 所有活跃车辆平等判定圈数、冲线与出界/卡停（支持 F1 五圈闭环正赛制与单程赛道！）
     const isLoop = !!currentTrack.spline.isLoop;
     const totalLaps = currentTrack.spline.totalLaps || 1;
@@ -1049,6 +1082,8 @@ function animate(now) {
             const lapTime = state.raceTime - rs.lapStartTime;
             rs.lapStartTime = state.raceTime;
             const isPurple = recordFastestLap(idx, lapTime);
+            const curWearNow = carEntities[idx] && carEntities[idx].getTireWear ? carEntities[idx].getTireWear() : 1.0;
+            f1Strategist.onLapCompleted(idx, lapTime, Math.min(1.0, curWearNow + 0.06));
             rs.lap++;
             if (rs.lap > totalLaps) {
               onCarFinished(idx);
@@ -1235,6 +1270,63 @@ function getTuneCfg() {
 }
 
 const modCountBadge = document.getElementById('mod-count-badge');
+const aiStrategySection = document.getElementById('ai-strategy-section');
+const btnAiToggle = document.getElementById('btn-ai-toggle');
+const aiToggleTitle = document.getElementById('ai-toggle-title');
+const aiToggleSub = document.getElementById('ai-toggle-sub');
+const aiStrategyStatus = document.getElementById('ai-strategy-status');
+let _lastAiStatusText = '';
+
+function updateAiStrategyUI() {
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  if (aiStrategySection) aiStrategySection.classList.toggle('hidden', !isLoop);
+  if (!isLoop) return;
+
+  const active = getActiveCarIndices();
+  const tuneIdx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+  const cfg = state.carConfigs[tuneIdx];
+  const aiOn = !!(cfg && cfg.aiEnabled);
+  const cName = CAR_META[tuneIdx] ? CAR_META[tuneIdx].name : '红车';
+
+  if (btnAiToggle) btnAiToggle.classList.toggle('active', aiOn);
+  if (aiToggleTitle) aiToggleTitle.textContent = aiOn ? `🤖 AI 托管进站策略：已开启 (${cName})` : `AI 托管进站策略：关闭 (${cName})`;
+  if (aiToggleSub) {
+    aiToggleSub.textContent = aiOn
+      ? '实时评估胎耗 / 圈速衰减 / Undercut / 出站车流自动进站（不改改装）'
+      : '开启后 AI 自动决策何时进站，不改动车辆配重与改装件';
+  }
+  if (aiStrategyStatus) {
+    if (!aiOn) {
+      aiStrategyStatus.classList.add('hidden');
+    } else {
+      aiStrategyStatus.classList.remove('hidden');
+      const ent = carEntities[tuneIdx];
+      const wear = ent && ent.getTireWear ? ent.getTireWear() : 1.0;
+      const st = f1Strategist.getStatus(tuneIdx);
+      const nextText = state.mode === 'racing' && st
+        ? `胎命 ${Math.round(wear * 100)}% · 预估完赛 ${Math.round(st.projectedFinishWear * 100)}% · ${st.reason}`
+        : `待命：发车后 AI 将实时接管 ${cName} 的 F1 进站策略`;
+      if (nextText !== _lastAiStatusText) {
+        _lastAiStatusText = nextText;
+        aiStrategyStatus.textContent = nextText;
+      }
+    }
+  }
+}
+
+if (btnAiToggle) {
+  btnAiToggle.addEventListener('click', () => {
+    const active = getActiveCarIndices();
+    const tuneIdx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const cfg = state.carConfigs[tuneIdx];
+    if (!cfg) return;
+    cfg.aiEnabled = !cfg.aiEnabled;
+    _lastAiStatusText = '';
+    updateAiStrategyUI();
+    updateBoxBtnUI();
+    updateF1Leaderboard();
+  });
+}
 
 function syncTuningUIFromCar() {
   const cfg = getTuneCfg();
@@ -1261,6 +1353,8 @@ function syncTuningUIFromCar() {
     b.classList.toggle('hidden', !active.includes(cIdx));
     b.classList.toggle('active', cIdx === state.tuneCar);
   });
+  _lastAiStatusText = '';
+  updateAiStrategyUI();
 }
 
 const carTuneBar = document.getElementById('car-tune-bar');
@@ -1399,16 +1493,17 @@ function updateBoxBtnUI() {
   const idx = carEntities[state.focusCar] ? state.focusCar : 0;
   const ent = carEntities[idx];
   const cName = carLabels[idx] || '红车';
+  const isAi = !!(state.carConfigs[idx] && state.carConfigs[idx].aiEnabled);
   const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
   const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
   if (pState !== 'none') {
     btnBox.textContent = `IN PIT (${cName})`;
     btnBox.classList.add('active');
   } else if (pReq) {
-    btnBox.textContent = `BOX 已预约 (${cName})`;
+    btnBox.textContent = `${isAi ? '🤖 AI ' : ''}BOX 已预约 (${cName})`;
     btnBox.classList.add('active');
   } else {
-    btnBox.textContent = `BOX 进站 (${cName})`;
+    btnBox.textContent = isAi ? `🤖 AI托管中 (${cName})` : `BOX 进站 (${cName})`;
     btnBox.classList.remove('active');
   }
 }
@@ -1421,7 +1516,11 @@ function toggleFocusedCarBox() {
   if (ent.getPitState() !== 'none') return;
   const nextReq = !ent.isPitRequested();
   ent.requestPit(nextReq);
+  if (state.carConfigs[idx] && state.carConfigs[idx].aiEnabled && carRaceStates[idx]) {
+    f1Strategist.setManualOverride(idx, carRaceStates[idx].lap || 1);
+  }
   updateBoxBtnUI();
+  updateAiStrategyUI();
   updateF1Leaderboard();
   if (raceBanner && state.mode === 'racing' && !raceComplete) {
     raceBanner.textContent = nextReq
