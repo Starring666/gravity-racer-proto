@@ -454,7 +454,7 @@ export function buildTrackSpline(id) {
   let minY = Infinity;
   for (const p of pts) if (p.pos.y < minY) minY = p.pos.y;
 
-  function sample(s) {
+  function sampleInto(s, out) {
     const clamped = isLoop
       ? (((s % length) + length) % length)
       : Math.max(0, Math.min(length - 0.001, s));
@@ -462,19 +462,34 @@ export function buildTrackSpline(id) {
     const u = (clamped - idx * ds) / ds;
     const a = pts[idx];
     const b = pts[idx + 1];
-    return {
-      s: clamped,
-      pos: a.pos.clone().lerp(b.pos, u),
-      yaw: a.yaw + (b.yaw - a.yaw) * u,
-      slope: a.slope + (b.slope - a.slope) * u,
-      curvature: a.curvature + (b.curvature - a.curvature) * u,
-      bank: a.bank + (b.bank - a.bank) * u,
-      isGap: a.isGap || b.isGap,
-      widthMult: a.widthMult + (b.widthMult - a.widthMult) * u,
-      T: a.T.clone().lerp(b.T, u).normalize(),
-      R: a.R.clone().lerp(b.R, u).normalize(),
-      U: a.U.clone().lerp(b.U, u).normalize(),
-    };
+    out.s = clamped;
+    out.pos.lerpVectors(a.pos, b.pos, u);
+    out.yaw = a.yaw + (b.yaw - a.yaw) * u;
+    out.slope = a.slope + (b.slope - a.slope) * u;
+    out.curvature = a.curvature + (b.curvature - a.curvature) * u;
+    out.bank = a.bank + (b.bank - a.bank) * u;
+    out.isGap = a.isGap || b.isGap;
+    out.widthMult = a.widthMult + (b.widthMult - a.widthMult) * u;
+    out.T.lerpVectors(a.T, b.T, u).normalize();
+    out.R.lerpVectors(a.R, b.R, u).normalize();
+    out.U.lerpVectors(a.U, b.U, u).normalize();
+    return out;
+  }
+
+  function sample(s) {
+    return sampleInto(s, {
+      s: 0,
+      pos: new THREE.Vector3(),
+      yaw: 0,
+      slope: 0,
+      curvature: 0,
+      bank: 0,
+      isGap: false,
+      widthMult: 1,
+      T: new THREE.Vector3(),
+      R: new THREE.Vector3(),
+      U: new THREE.Vector3(),
+    });
   }
 
   // Project any 3D world point onto EXACT continuous spline s (with seamless modulo wrap on closed loops!)
@@ -544,7 +559,7 @@ export function buildTrackSpline(id) {
         ]
       : [];
 
-  return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pts, ds, sample, findNearestS, minY };
+  return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pts, ds, sample, sampleInto, findNearestS, minY };
 }
 
 /**

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=116';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=116';
-import { GhostSystem } from './ghost.js?v=116';
-import { drawAttitudeHUD } from './hud.js?v=116';
-import { LATEST_BUILD } from './changelog.js?v=116';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=117';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=117';
+import { GhostSystem } from './ghost.js?v=117';
+import { drawAttitudeHUD } from './hud.js?v=117';
+import { LATEST_BUILD } from './changelog.js?v=117';
 
 function makeDefaultCarConfig() {
   return {
@@ -823,6 +823,24 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
 let lastTime = performance.now();
 const FIXED_DT = 1 / 120;
 let accumulator = 0;
+const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
+const carPosScratch = CAR_META.map(() => new THREE.Vector3());
+const carPosActive = [false, false, false, false, false];
+const carOthersScratch = [];
+const _stepFrame = {
+  s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+  T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+};
+const _checkFrame = {
+  s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+  T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+};
+const _hudFwd = new THREE.Vector3();
+const _hudUp = new THREE.Vector3();
+const _hudRight = new THREE.Vector3();
+const _zeroVec = new THREE.Vector3();
+let lastPillsHtml = '';
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -835,29 +853,35 @@ function animate(now) {
   if (state.mode === 'racing') {
     accumulator += dt;
     let steps = 0;
-    while (accumulator >= FIXED_DT && steps < 6) {
-      for (const idx of activeIndicesNow) {
+    while (accumulator >= FIXED_DT && steps < MAX_PHYS_STEPS) {
+      for (let i = 0; i < activeIndicesNow.length; i++) {
+        const idx = activeIndicesNow[i];
         if (carEntities[idx]) carEntities[idx].capturePrevPose();
       }
 
-      const posMap = new Map();
-      for (const idx of activeIndicesNow) {
+      for (let i = 0; i < carPosActive.length; i++) carPosActive[i] = false;
+      for (let i = 0; i < activeIndicesNow.length; i++) {
+        const idx = activeIndicesNow[i];
         const ent = carEntities[idx];
         if (!ent) continue;
         const tp = ent.body.translation();
-        posMap.set(idx, new THREE.Vector3(tp.x, tp.y, tp.z));
+        carPosScratch[idx].set(tp.x, tp.y, tp.z);
+        carPosActive[idx] = true;
       }
 
-      for (const idx of activeIndicesNow) {
+      for (let i = 0; i < activeIndicesNow.length; i++) {
+        const idx = activeIndicesNow[i];
         const ent = carEntities[idx];
-        const pVec = posMap.get(idx);
-        if (!ent || !pVec) continue;
-        const others = [];
-        for (const [oIdx, oVec] of posMap.entries()) {
-          if (oIdx !== idx) others.push(oVec);
+        if (!ent || !carPosActive[idx]) continue;
+        carOthersScratch.length = 0;
+        for (let j = 0; j < activeIndicesNow.length; j++) {
+          const oIdx = activeIndicesNow[j];
+          if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carPosScratch[oIdx]);
         }
-        carS[idx] = currentTrack.spline.findNearestS(pVec, carS[idx]);
-        const fr = currentTrack.spline.sample(carS[idx]);
+        carS[idx] = currentTrack.spline.findNearestS(carPosScratch[idx], carS[idx]);
+        const fr = currentTrack.spline.sampleInto
+          ? currentTrack.spline.sampleInto(carS[idx], _stepFrame)
+          : currentTrack.spline.sample(carS[idx]);
         const tel = ent.applyForces(
           FIXED_DT,
           state.raceTime,
@@ -866,7 +890,7 @@ function animate(now) {
           currentTrack.hw,
           currentTrack.railH,
           currentTrack.spline,
-          others,
+          carOthersScratch,
           carRaceStates[idx].status === 'finished'
         );
         if (tel) {
@@ -891,14 +915,15 @@ function animate(now) {
         }
       }
 
-      for (const idx of activeIndicesNow) {
+      for (let i = 0; i < activeIndicesNow.length; i++) {
+        const idx = activeIndicesNow[i];
         if (carEntities[idx]) carEntities[idx].captureCurrPose();
       }
       if (!raceComplete) state.raceTime += FIXED_DT;
       accumulator -= FIXED_DT;
       steps++;
     }
-    if (steps >= 6) accumulator = 0; // 防止偶发掉帧导致累加器滞留引起连续多帧一顿一顿
+    if (steps >= MAX_PHYS_STEPS) accumulator = 0; // 防止移动端热降频偶发掉帧导致累加器雪崩卡死！
 
     // 亚帧平滑插值 + 视觉车身防抖解耦（5 辆车统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
@@ -924,7 +949,9 @@ function animate(now) {
         rs.prevS = carS;
         continue;
       }
-      const trackYHere = currentTrack.spline.sample(carS).pos.y;
+      const trackYHere = (currentTrack.spline.sampleInto
+        ? currentTrack.spline.sampleInto(carS, _checkFrame)
+        : currentTrack.spline.sample(carS)).pos.y;
       const fellIntoVoid = tel.pos.y < currentTrack.floorY + 0.8 || tel.pos.y < trackYHere - 14;
       if (fellIntoVoid) {
         onCarDNF(idx);
@@ -1037,20 +1064,27 @@ function animate(now) {
         if (focusMods.includes('spoiler') && viewTel.groundedCount === 0) pills.push('晶体尾翼空中稳姿');
         if (focusMods.includes('soap') && viewTel.isFlipped) pills.push('洗洁精翻车丝滑冲刺!');
         else if (viewTel.isFlipped) pills.push('车辆翻覆!');
-        statusBadges.innerHTML = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+        const pillsHtml = pills.map((p) => `<div class="status-pill">${p}</div>`).join('');
+        if (pillsHtml !== lastPillsHtml) {
+          statusBadges.innerHTML = pillsHtml;
+          lastPillsHtml = pillsHtml;
+        }
       }
 
       updateCamera(dt, viewPos, viewSpeed, viewS);
-      const rFwd = new THREE.Vector3(1, 0, 0).applyQuaternion(viewQuat);
-      const rUp = new THREE.Vector3(0, 1, 0).applyQuaternion(viewQuat);
-      const rRight = new THREE.Vector3(0, 0, 1).applyQuaternion(viewQuat);
-      drawAttitudeHUD(hudCanvas, rFwd, rRight, rUp, state.camMode !== 4);
+      _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
+      _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
+      _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
+      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
       hudSpeed.innerHTML = `0<small>km/h</small>`;
-      statusBadges.innerHTML = '';
-      if (state.camMode === 4) updateCamera(dt, new THREE.Vector3(), 0, 0);
+      if (lastPillsHtml !== '') {
+        statusBadges.innerHTML = '';
+        lastPillsHtml = '';
+      }
+      if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
     }
 
     updateF1Leaderboard();
@@ -1062,13 +1096,13 @@ function animate(now) {
     if (viewCar) {
       const pos = viewCar.rootGroup.position;
       const q = viewCar.rootGroup.quaternion;
-      const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-      const right = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      _hudFwd.set(1, 0, 0).applyQuaternion(q);
+      _hudUp.set(0, 1, 0).applyQuaternion(q);
+      _hudRight.set(0, 0, 1).applyQuaternion(q);
       const viewHintS = getCarSByIdx(viewIdx);
       const viewS = currentTrack.spline.findNearestS(pos, viewHintS);
       updateCamera(dt, pos, 0, viewS);
-      drawAttitudeHUD(hudCanvas, fwd, right, up, state.camMode !== 4);
+      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
     }
   }
 

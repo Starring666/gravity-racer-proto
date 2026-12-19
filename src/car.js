@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=116';
+import { WHEELS, MODS } from './parts.js?v=117';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1872,6 +1872,43 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const fwdProj = new THREE.Vector3();
   const rightProj = new THREE.Vector3();
   const totalForce = new THREE.Vector3();
+  // Zero-allocation scratch pools for 120Hz physics hot loop (prevents mobile GC / OOM freeze on long races!)
+  const comVec = new THREE.Vector3();
+  const relW = new THREE.Vector3();
+  const relCenter = new THREE.Vector3();
+  const cWorld = new THREE.Vector3();
+  const cRel = new THREE.Vector3();
+  const cForcePt = new THREE.Vector3();
+  const tmpCross = new THREE.Vector3();
+  const sWorld = new THREE.Vector3();
+  const relS = new THREE.Vector3();
+  const rSkid = new THREE.Vector3();
+  const toLead = new THREE.Vector3();
+  const maxPenNormal = new THREE.Vector3();
+  const maxSkidUp = new THREE.Vector3();
+  const makeScratchFrame = () => ({
+    s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+    T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+  });
+  const _wheelFr = makeScratchFrame();
+  const _cornerFr = makeScratchFrame();
+  const _skidFr = makeScratchFrame();
+  const contactPool = Array.from({ length: Math.max(16, cornerOffsets.length) }, () => ({
+    rHoriz: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    rCrossN: 0,
+    pen: 0,
+    mEff: 0,
+  }));
+  const _telOut = {
+    groundedCount: 0, isFlipped: false, rubbingWall: 0, draftFactor: 0,
+    iceRemain: 1, magnetActive: false, doorActive: false, boostActive: false, speedKmh: 0,
+    pos: new THREE.Vector3(), quat: new THREE.Quaternion(),
+    fwd: new THREE.Vector3(), up: new THREE.Vector3(), right: new THREE.Vector3(),
+  };
+  const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
     interpPos.lerpVectors(prevPos, currPos, alpha);
@@ -1975,9 +2012,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     let groundedCount = 0;
     const comW = body.worldCom();
-    const comVec = new THREE.Vector3(comW.x, comW.y, comW.z);
+    comVec.set(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
-    const relW = new THREE.Vector3();
 
     for (let i = 0; i < 4; i++) {
       anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
@@ -1987,7 +2023,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
       if (trackSpline && trackFrame && trackHalfWidth) {
         const sW = trackSpline.findNearestS(anchorW, trackFrame.s);
-        const wFr = trackSpline.sample(sW);
+        const wFr = trackSpline.sampleInto ? trackSpline.sampleInto(sW, _wheelFr) : trackSpline.sample(sW);
         if (!wFr.isGap) {
           relW.subVectors(anchorW, wFr.pos);
           const latW = relW.dot(wFr.R);
@@ -2004,8 +2040,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
       } else {
-        const ray = new RAPIER.Ray({ x: anchorW.x, y: anchorW.y, z: anchorW.z }, downDir);
-        const hit = world.castRayAndGetNormal(ray, maxRay, false, excludeDynFlag);
+        _reusableRay.origin.x = anchorW.x; _reusableRay.origin.y = anchorW.y; _reusableRay.origin.z = anchorW.z;
+        _reusableRay.dir.x = downDir.x; _reusableRay.dir.y = downDir.y; _reusableRay.dir.z = downDir.z;
+        const hit = world.castRayAndGetNormal(_reusableRay, maxRay, false, excludeDynFlag);
         const rawToi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : Infinity;
         const isTrack = hit && (!trackColliderHandle || !hit.collider || hit.collider.handle === trackColliderHandle);
         if (isTrack && rawToi > 0.02 && rawToi <= maxRay) {
@@ -2106,7 +2143,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     let rubbingWall = 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
-      const relCenter = pThree.clone().sub(trackFrame.pos);
+      relCenter.subVectors(pThree, trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
 
       const latCenterAbs = Math.abs(relCenter.dot(trackFrame.R));
@@ -2115,58 +2152,54 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const invMass = 1.0 / Math.max(0.5, mass);
         const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
         const invInertiaY = 1.0 / Math.max(1.2, trueIy);
-        const contacts = [];
+        let contactCount = 0;
         let maxPen = 0;
-        let maxPenNormal = null;
+        let hasMaxPenNormal = false;
 
-        for (const c of cornerOffsets) {
-          const cWorld = new THREE.Vector3(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
-          // 对每个角点单独采样其真实所在的弯道护栏截面与动态局部宽度 cHW！
+        for (let ci = 0; ci < cornerOffsets.length; ci++) {
+          const c = cornerOffsets[ci];
+          cWorld.set(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
+          // 对每个角点单独采样其真实所在的弯道护栏截面与动态局部宽度 cHW！（零分配 sampleInto！）
           const cFr = trackSpline
-            ? trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s))
+            ? (trackSpline.sampleInto ? trackSpline.sampleInto(trackSpline.findNearestS(cWorld, trackFrame.s), _cornerFr) : trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s)))
             : trackFrame;
           if (cFr.isGap) continue;
           const cHW = trackHalfWidth * (cFr.widthMult || 1.0);
           const contactStart = Math.max(0.10, cHW - 0.025);
           const contactMaxLat = cHW + 2.2;
 
-          const latC = cWorld.clone().sub(cFr.pos).dot(cFr.R);
+          cRel.subVectors(cWorld, cFr.pos);
+          const latC = cRel.dot(cFr.R);
           const absLat = Math.abs(latC);
-          if (absLat > contactStart && absLat < contactMaxLat) {
+          if (absLat > contactStart && absLat < contactMaxLat && contactCount < contactPool.length) {
             const wallSign = Math.sign(latC);
             rubbingWall = wallSign;
             const pen = Math.max(0, absLat - cHW);
-            const normal = cFr.R.clone().multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
+            const ct = contactPool[contactCount++];
+            ct.normal.copy(cFr.R).multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
+            ct.tangent.copy(cFr.T);
+            ct.up.copy(cFr.U);
 
             // 施力点垂直对齐质心，保留完整水平力臂 r 用于真实偏航冲量 τ = r × J
-            const cRelCom = cWorld.clone().sub(comVec);
-            const cForcePt = cWorld.clone().addScaledVector(upW, -cRelCom.dot(upW));
-            const rHoriz = cForcePt.clone().sub(comVec);
-            const rCrossN = new THREE.Vector3().crossVectors(rHoriz, normal).dot(cFr.U);
+            cRel.subVectors(cWorld, comVec);
+            cForcePt.copy(cWorld).addScaledVector(upW, -cRel.dot(upW));
+            ct.rHoriz.subVectors(cForcePt, comVec);
+            ct.rCrossN = tmpCross.crossVectors(ct.rHoriz, ct.normal).dot(cFr.U);
             // 0.72 欠松弛系数确保单轮冲量严格耗散动能（ΔE ≤ 0），数学上绝不可能过冲反弹或把车炸飞！
-            const mEff = 0.72 / (invMass + rCrossN * rCrossN * invInertiaY);
-
-            contacts.push({
-              cForcePt,
-              rHoriz,
-              rCrossN,
-              normal,
-              tangent: cFr.T,
-              up: cFr.U,
-              pen,
-              mEff,
-            });
+            ct.mEff = 0.72 / (invMass + ct.rCrossN * ct.rCrossN * invInertiaY);
+            ct.pen = pen;
 
             if (pen > maxPen) {
               maxPen = pen;
-              maxPenNormal = normal;
+              maxPenNormal.copy(ct.normal);
+              hasMaxPenNormal = true;
             }
           }
         }
 
         // Split-Impulse（速度冲量与位置修正彻底分离）：
         // 1) 速度冲量只抵消真实撞墙速度 vInto（不掺入 Baumgarte 虚拟速度），3 轮迭代将撞墙速度从正侧单调归零（零反弹！）
-        if (contacts.length > 0) {
+        if (contactCount > 0) {
           const muWall = isSoap ? 0.0005 : wheelSpec.rollDrag;
           for (let iter = 0; iter < 3; iter++) {
             const curLv = body.linvel();
@@ -2174,7 +2207,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             vLin.set(curLv.x, curLv.y, curLv.z);
             vAng.set(curAv.x, curAv.y, curAv.z);
 
-            for (const ct of contacts) {
+            for (let k = 0; k < contactCount; k++) {
+              const ct = contactPool[k];
               ptVel.copy(vAng).cross(ct.rHoriz).add(vLin);
               const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
               if (vInto > 0.001) {
@@ -2212,7 +2246,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
 
           // 2) 纯位置防穿模修正：严格沿车身质心所在截面的平行路面方向 trackFrame.R 推回（绝不沿车尾倾斜法线把底盘硬按进路面 Trimesh 炸飞！）
-          if (maxPen > 0.002 && maxPenNormal) {
+          if (maxPen > 0.002 && hasMaxPenNormal) {
             const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
             const push = Math.min(0.06, rawPush);
             const pushDir = Math.sign(maxPenNormal.dot(trackFrame.R)) || 1;
@@ -2254,13 +2288,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         }
 
-        // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy）---
+        // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy，零分配！）---
         if (trackSpline) {
           const skidInvMass = 1.0 / Math.max(0.5, mass);
           const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + config.weightMass * config.comX * config.comX);
           const skidMu = isSoap ? 0.002 : 0.015;
           let maxSkidPen = 0;
-          let maxSkidUp = null;
+          let hasMaxSkidUp = false;
 
           for (let iter = 0; iter < 2; iter++) {
             const curLv = body.linvel();
@@ -2268,11 +2302,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             vLin.set(curLv.x, curLv.y, curLv.z);
             vAng.set(curAv.x, curAv.y, curAv.z);
 
-            for (const sp of skidPts) {
-              const sWorld = new THREE.Vector3(sp.x, sp.y, sp.z).applyQuaternion(qThree).add(pThree);
-              const sFr = trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
+            for (let si = 0; si < skidPts.length; si++) {
+              const sp = skidPts[si];
+              sWorld.set(sp.x, sp.y, sp.z).applyQuaternion(qThree).add(pThree);
+              const sFr = trackSpline.sampleInto
+                ? trackSpline.sampleInto(trackSpline.findNearestS(sWorld, trackFrame.s), _skidFr)
+                : trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
               if (sFr.isGap || upW.dot(sFr.U) < 0.35) continue;
-              const relS = sWorld.clone().sub(sFr.pos);
+              relS.subVectors(sWorld, sFr.pos);
               if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
 
               const hS = relS.dot(sFr.U);
@@ -2280,13 +2317,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const pen = Math.max(0, 0.045 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
-                  maxSkidUp = sFr.U;
+                  maxSkidUp.copy(sFr.U);
+                  hasMaxSkidUp = true;
                 }
-                const rSkid = sWorld.clone().sub(comVec);
+                rSkid.subVectors(sWorld, comVec);
                 ptVel.copy(vAng).cross(rSkid).add(vLin);
                 const vInto = -ptVel.dot(sFr.U);
                 if (vInto > 0.001) {
-                  const rCrossN = new THREE.Vector3().crossVectors(rSkid, sFr.U).dot(sFr.R);
+                  const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(sFr.R);
                   const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
                   const jn = Math.min(mass * 36, mEff * vInto);
                   const vTan = ptVel.dot(sFr.T);
@@ -2320,7 +2358,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             }
           }
 
-          if (maxSkidPen > 0.004 && maxSkidUp) {
+          if (maxSkidPen > 0.004 && hasMaxSkidUp) {
             const lift = Math.min(0.07, maxSkidPen * 0.55);
             pThree.addScaledVector(maxSkidUp, lift);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
@@ -2334,8 +2372,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
     // 尾流区间扩展为 1.7 倍长度（3.8m ~ 52.0m，核心满增益区延展至 23.0m）
     if (otherList.length > 0 && speed > 5.0 && groundedCount >= 3) {
-      for (const otherPos of otherList) {
-        const toLead = otherPos.clone().sub(pThree);
+      for (let oi = 0; oi < otherList.length; oi++) {
+        toLead.subVectors(otherList[oi], pThree);
         const distAhead = toLead.dot(fwdW);
         const latGap = Math.abs(toLead.dot(rightW));
         const vertGap = Math.abs(toLead.dot(upW));
@@ -2463,15 +2501,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 6. Magnet Track Attraction (casts a center ray downward to pull car toward track surface!)
+    // 6. Magnet Track Attraction (analytical track-frame suction when on track -> zero WASM ray leak!)
     let magnetActive = false;
     if (hasMod('magnet')) {
-      const mRay = new RAPIER.Ray({ x: pThree.x, y: pThree.y, z: pThree.z }, downDir);
-      const mHit = world.castRayAndGetNormal(mRay, 2.8, false, excludeDynFlag);
-      if (mHit) {
-        magnetActive = true;
-        const mf = MODS.magnet.magForce * mass * 0.22;
-        body.addForce({ x: -mHit.normal.x * mf, y: -mHit.normal.y * mf, z: -mHit.normal.z * mf }, true);
+      if (trackFrame && !trackFrame.isGap) {
+        relCenter.subVectors(pThree, trackFrame.pos);
+        const hM = relCenter.dot(trackFrame.U);
+        if (hM > -0.2 && hM < 2.8 && Math.abs(relCenter.dot(trackFrame.R)) < (effTrackHW || 2.5) + 0.6) {
+          magnetActive = true;
+          const mf = MODS.magnet.magForce * mass * 0.22;
+          body.addForce({ x: -trackFrame.U.x * mf, y: -trackFrame.U.y * mf, z: -trackFrame.U.z * mf }, true);
+        }
+      } else {
+        _reusableRay.origin.x = pThree.x; _reusableRay.origin.y = pThree.y; _reusableRay.origin.z = pThree.z;
+        _reusableRay.dir.x = downDir.x; _reusableRay.dir.y = downDir.y; _reusableRay.dir.z = downDir.z;
+        const mHit = world.castRayAndGetNormal(_reusableRay, 2.8, false, excludeDynFlag);
+        if (mHit) {
+          magnetActive = true;
+          const mf = MODS.magnet.magForce * mass * 0.22;
+          body.addForce({ x: -mHit.normal.x * mf, y: -mHit.normal.y * mf, z: -mHit.normal.z * mf }, true);
+        }
       }
     }
 
@@ -2612,8 +2661,21 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
-    const isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
-    return { groundedCount, isFlipped, rubbingWall, draftFactor, iceRemain, magnetActive, doorActive, boostActive, speedKmh: speed * 3.6, pos: pThree.clone(), quat: qThree.clone(), fwd: fwdW.clone(), up: upW.clone(), right: rightW.clone() };
+    _telOut.groundedCount = groundedCount;
+    _telOut.isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
+    _telOut.rubbingWall = rubbingWall;
+    _telOut.draftFactor = draftFactor;
+    _telOut.iceRemain = iceRemain;
+    _telOut.magnetActive = magnetActive;
+    _telOut.doorActive = doorActive;
+    _telOut.boostActive = boostActive;
+    _telOut.speedKmh = speed * 3.6;
+    _telOut.pos.copy(pThree);
+    _telOut.quat.copy(qThree);
+    _telOut.fwd.copy(fwdW);
+    _telOut.up.copy(upW);
+    _telOut.right.copy(rightW);
+    return _telOut;
   }
 
   syncPose(1.0);
@@ -2629,8 +2691,24 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     syncPose,
     applyForces,
     dispose() {
+      const disposeObj = (obj) => {
+        obj.traverse((child) => {
+          if (child.isMesh) {
+            if (child.geometry) child.geometry.dispose();
+            if (Array.isArray(child.material)) {
+              child.material.forEach((m) => m && m.dispose());
+            } else if (child.material) {
+              child.material.dispose();
+            }
+          }
+        });
+      };
       scene.remove(rootGroup);
-      wheelMeshes.forEach((m) => scene.remove(m));
+      disposeObj(rootGroup);
+      wheelMeshes.forEach((m) => {
+        scene.remove(m);
+        disposeObj(m);
+      });
       world.removeRigidBody(body);
     },
   };
@@ -2643,9 +2721,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
  */
 const _sepPosA = new THREE.Vector3();
 const _sepPosB = new THREE.Vector3();
+const _sepMid = new THREE.Vector3();
 const _sepDelta = new THREE.Vector3();
 const _sepVelA = new THREE.Vector3();
 const _sepVelB = new THREE.Vector3();
+const _sepFr = {
+  s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+  T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+};
 export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint) {
   if (!carA || !carB || !trackSpline) return;
   const tA = carA.body.translation();
@@ -2656,11 +2739,9 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   // Fast broad-phase reject
   if (_sepDelta.lengthSq() > 16.0) return;
 
-  const sMid = trackSpline.findNearestS(
-    new THREE.Vector3((tA.x + tB.x) * 0.5, (tA.y + tB.y) * 0.5, (tA.z + tB.z) * 0.5),
-    sHint
-  );
-  const fr = trackSpline.sample(sMid);
+  _sepMid.set((tA.x + tB.x) * 0.5, (tA.y + tB.y) * 0.5, (tA.z + tB.z) * 0.5);
+  const sMid = trackSpline.findNearestS(_sepMid, sHint);
+  const fr = trackSpline.sampleInto ? trackSpline.sampleInto(sMid, _sepFr) : trackSpline.sample(sMid);
   if (fr.isGap) return;
 
   const dT = _sepDelta.dot(fr.T);

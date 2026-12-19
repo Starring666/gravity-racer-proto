@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { createFerrariF40Visual } from './car.js?v=116';
+import { createFerrariF40Visual } from './car.js?v=117';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
+const MAX_GHOST_FRAMES = 2400; // 上限 2400 帧（~120s），防止长距离多圈比赛在移动端内存无限增长
+const _ghostQ0 = new THREE.Quaternion();
+const _ghostQ1 = new THREE.Quaternion();
 
 export class GhostSystem {
   constructor(scene) {
@@ -49,6 +52,7 @@ export class GhostSystem {
   }
 
   recordFrame(t, s, pos, quat) {
+    if (this.recording.length >= MAX_GHOST_FRAMES) return;
     if (t - this.lastSampleTime < 0.05) return;
     this.lastSampleTime = t;
     this.recording.push([
@@ -85,9 +89,9 @@ export class GhostSystem {
       f0[3] + (f1[3] - f0[3]) * alpha,
       f0[4] + (f1[4] - f0[4]) * alpha
     );
-    const q0 = new THREE.Quaternion(f0[5], f0[6], f0[7], f0[8]);
-    const q1 = new THREE.Quaternion(f1[5], f1[6], f1[7], f1[8]);
-    this.mesh.quaternion.slerpQuaternions(q0, q1, alpha);
+    _ghostQ0.set(f0[5], f0[6], f0[7], f0[8]);
+    _ghostQ1.set(f1[5], f1[6], f1[7], f1[8]);
+    this.mesh.quaternion.slerpQuaternions(_ghostQ0, _ghostQ1, alpha);
 
     return s;
   }
