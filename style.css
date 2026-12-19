@@ -1129,9 +1129,3 @@ input[type="range"] {
   from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: translateX(0); }
 }
-
-@media (max-width: 640px) {
-  .f1-board {
-    top: 116px;
-  }
-}

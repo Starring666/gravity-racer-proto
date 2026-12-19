@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=129';
+import { WHEELS, MODS } from './parts.js?v=130';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1407,10 +1407,10 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   }
 
   // 2) Auto-derive 5-point cross (+) underbody skid-plate (nose, tail, center, left rocker, right rocker):
-  //    Single nose + single tail prevents double-impulse bouncing in 360° loops while protecting all orientations!
-  const skidY = minY + 0.020;
-  const frontSkidX = maxX - Math.min(0.16, length * 0.05);
-  const rearSkidX = minX + Math.min(0.16, length * 0.05);
+  //    Protects bottoming-out in ALL orientations (0°, 45°, or 90° sideways at high-G 360° loop exits!)
+  const skidY = minY + 0.09;
+  const frontSkidX = maxX - Math.min(0.22, length * 0.07);
+  const rearSkidX = minX + Math.min(0.18, length * 0.06);
   const sideSkidOff = Math.max(0.25, halfW - 0.12);
   const skidPts = [
     { x: frontSkidX, y: skidY, z: centerZ },
@@ -2145,14 +2145,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
     }
 
-    // 临界阻尼防倾杆（仅抗侧翻，不做任何人工俯仰压制，保留跳跃落地自然前后抬头/点头手感！）
-    const pz = trackSpline ? trackSpline.pitZone : null;
-    const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
+    // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
+    // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
       relCenter.subVectors(pThree, trackFrame.pos);
       const hDeck = relCenter.dot(trackFrame.U);
-      const latSigned = relCenter.dot(trackFrame.R);
-      if (hDeck > -0.1 && hDeck < 0.85 && latSigned > -(effTrackHW + 0.25) && latSigned < (effTrackHW + carExtraPitW + 0.25) && upW.dot(trackFrame.U) > 0.20) {
+      const latC = Math.abs(relCenter.dot(trackFrame.R));
+      if (hDeck > -0.1 && hDeck < 0.85 && latC < effTrackHW + 0.25 && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
         const arbTorque = THREE.MathUtils.clamp(rollSin * 75.0 - rollRate * 8.5, -70, 70);
@@ -2166,6 +2165,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     // 方案 A 专属电磁道岔：仅对预约/正在进站的本车放开右侧维修道走廊，非进站车右侧护栏严格保持 +cHW 绝不误进！
     let rubbingWall = 0;
+    const pz = trackSpline ? trackSpline.pitZone : null;
+    const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
       relCenter.subVectors(pThree, trackFrame.pos);
       const heightAboveDeck = relCenter.dot(trackFrame.U);
@@ -2342,15 +2343,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 : trackSpline.sample(trackSpline.findNearestS(sWorld, trackFrame.s));
               if (sFr.isGap || upW.dot(sFr.U) < 0.35) continue;
               relS.subVectors(sWorld, sFr.pos);
-              const sHW = trackHalfWidth * (sFr.widthMult || 1.0);
-              const sPitExtra = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(sFr.s) : 0;
-              const latS = relS.dot(sFr.R);
-              if (latS < -(sHW + 0.30) || latS > (sHW + sPitExtra + 0.30)) continue;
+              if (Math.abs(relS.dot(sFr.R)) > trackHalfWidth + 0.22) continue;
 
               const hS = relS.dot(sFr.U);
-              // 深度覆盖 (-0.65m .. +0.055m)：常规触底保持 100% 顺滑无反弹（不干扰 360° 大回环）；
-              // 仅当真正扎入路面 1.5cm 以下 (hS < -0.015m) 时，沿车身俯仰轴 rightW 施加零阻力托出冲量，根治扎地滑行！
-              if (hS > -0.65 && hS < 0.055) {
+              if (hS > -0.18 && hS < 0.055) {
                 const pen = Math.max(0, 0.045 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
@@ -2360,16 +2356,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 rSkid.subVectors(sWorld, comVec);
                 ptVel.copy(vAng).cross(rSkid).add(vLin);
                 const vInto = -ptVel.dot(sFr.U);
-                const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(rightW);
-                const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
-                let applied = false;
-
-                // 1) 常规非弹性触底支撑（与 v1.26 一致，仅把俯仰力矩轴改为车身自身的 rightW，横车也能托起）
                 if (vInto > 0.001) {
+                  const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(sFr.R);
+                  const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
                   const jn = Math.min(mass * 36, mEff * vInto);
                   const vTan = ptVel.dot(sFr.T);
                   const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
 
+                  // 精确分解为纯法向/切向线冲量 + 沿赛道横向轴 sFr.R 的纯俯仰角冲量（零侧翻力矩！横车过 360° 环底也绝不翻滚弹飞）
                   body.applyImpulse(
                     {
                       x: sFr.U.x * jn + sFr.T.x * jt,
@@ -2381,41 +2375,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                   const pitchImpulse = rCrossN * jn;
                   body.applyTorqueImpulse(
                     {
-                      x: rightW.x * pitchImpulse,
-                      y: rightW.y * pitchImpulse,
-                      z: rightW.z * pitchImpulse,
+                      x: sFr.R.x * pitchImpulse,
+                      y: sFr.R.y * pitchImpulse,
+                      z: sFr.R.z * pitchImpulse,
                     },
                     true
                   );
-                  applied = true;
-                }
 
-                // 2) 深度扎地托出（仅在 iter === 0 且真正陷入路面 1.5cm 以下时触发，零切向阻力，完全不干扰大回环！）
-                if (iter === 0 && hS < -0.015) {
-                  const penDeep = -0.015 - hS;
-                  const vPushOut = Math.min(1.6, penDeep * 8.0);
-                  const jnPush = Math.min(mass * 12, mEff * vPushOut);
-                  body.applyImpulse(
-                    {
-                      x: sFr.U.x * jnPush,
-                      y: sFr.U.y * jnPush,
-                      z: sFr.U.z * jnPush,
-                    },
-                    true
-                  );
-                  const pitchPush = rCrossN * jnPush;
-                  body.applyTorqueImpulse(
-                    {
-                      x: rightW.x * pitchPush,
-                      y: rightW.y * pitchPush,
-                      z: rightW.z * pitchPush,
-                    },
-                    true
-                  );
-                  applied = true;
-                }
-
-                if (applied) {
                   const nLv = body.linvel();
                   const nAv = body.angvel();
                   vLin.set(nLv.x, nLv.y, nLv.z);
