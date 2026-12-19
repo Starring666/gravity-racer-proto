@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=137';
+import { WHEELS, MODS } from './parts.js?v=138';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2596,6 +2596,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               },
               true
             );
+            // 弹射超车门强行横向变道会额外搓耗 2% 轮胎寿命（仅 F1 闭环赛制生效）
+            if (trackSpline && trackSpline.isLoop && !isFinished && pitState === 'none') {
+              tireWear = Math.max(0.0, tireWear - 0.02);
+            }
             break;
           }
         }
