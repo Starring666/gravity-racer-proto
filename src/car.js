@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=127';
+import { WHEELS, MODS } from './parts.js?v=128';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1406,16 +1406,18 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
     );
   }
 
-  // 2) Auto-derive 5-point cross (+) underbody skid-plate (nose, tail, center, left rocker, right rocker):
-  //    Protects bottoming-out & prevents nose/tail from ever burying into the deck in ALL orientations!
-  const skidY = minY + 0.025;
-  const frontSkidX = maxX - Math.min(0.22, length * 0.07);
-  const rearSkidX = minX + Math.min(0.18, length * 0.06);
+  // 2) Auto-derive 6-point perimeter underbody skid-plate (front-L/R chin, rear-L/R diffuser, mid-L/R rockers):
+  //    Physically stops nose/tail corners from EVER burying into the road deck in ANY orientation (0°, 45°, 90°)!
+  const skidY = minY + 0.012;
+  const frontSkidX = maxX - Math.min(0.14, length * 0.045);
+  const rearSkidX = minX + Math.min(0.14, length * 0.045);
+  const cornerSkidZ = Math.max(0.24, halfW - 0.18);
   const sideSkidOff = Math.max(0.25, halfW - 0.12);
   const skidPts = [
-    { x: frontSkidX, y: skidY, z: centerZ },
-    { x: rearSkidX,  y: skidY, z: centerZ },
-    { x: centerX,    y: skidY, z: centerZ },
+    { x: frontSkidX, y: skidY, z: centerZ - cornerSkidZ },
+    { x: frontSkidX, y: skidY, z: centerZ + cornerSkidZ },
+    { x: rearSkidX,  y: skidY, z: centerZ - cornerSkidZ },
+    { x: rearSkidX,  y: skidY, z: centerZ + cornerSkidZ },
     { x: centerX,    y: skidY, z: centerZ - sideSkidOff },
     { x: centerX,    y: skidY, z: centerZ + sideSkidOff },
   ];
@@ -2145,8 +2147,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
     }
 
-    // 临界阻尼防倾杆 + 贴地防扎头/防翘尾纵倾稳定（只要车还在赛道通道低空内、未翻车，持续抵抗侧翻与车头/车尾扎地翘起！
-    // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
+    // 临界阻尼防倾杆（仅抗侧翻，不做任何人工俯仰压制，保留跳跃落地自然前后抬头/点头手感！）
     const pz = trackSpline ? trackSpline.pitZone : null;
     const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
@@ -2157,19 +2158,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
         const arbTorque = THREE.MathUtils.clamp(rollSin * 75.0 - rollRate * 8.5, -70, 70);
-        // 纵倾防扎地稳姿（仅在至少 1 轮贴地时生效，彻底根治车头扎地翘尾或车尾扎地翘头！）
-        let pitchTorque = 0;
-        if (groundedCount >= 1) {
-          const pitchSin = fwdW.dot(trackFrame.U); // >0 车头翘起, <0 车头扎地
-          const pitchRate = vAng.dot(rightW);
-          pitchTorque = THREE.MathUtils.clamp(-pitchSin * 72.0 - pitchRate * 8.5, -65, 65);
-        }
         body.addTorque(
-          {
-            x: fwdW.x * arbTorque + rightW.x * pitchTorque,
-            y: fwdW.y * arbTorque + rightW.y * pitchTorque,
-            z: fwdW.z * arbTorque + rightW.z * pitchTorque,
-          },
+          { x: fwdW.x * arbTorque, y: fwdW.y * arbTorque, z: fwdW.z * arbTorque },
           true
         );
       }
@@ -2360,8 +2350,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               if (latS < -(sHW + 0.30) || latS > (sHW + sPitExtra + 0.30)) continue;
 
               const hS = relS.dot(sFr.U);
-              if (hS > -0.18 && hS < 0.055) {
-                const pen = Math.max(0, 0.045 - hS);
+              // 深度覆盖 (-0.65m .. +0.025m)：只要车头/车尾任意底角扎进路面，立刻施加真实地面支撑法向冲量 + 沿车身自身俯仰轴 rightW 的托起力矩，彻底根治扎地滑行！
+              if (hS > -0.65 && hS < 0.025) {
+                const pen = Math.max(0, 0.020 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
                   maxSkidUp.copy(sFr.U);
@@ -2370,14 +2361,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 rSkid.subVectors(sWorld, comVec);
                 ptVel.copy(vAng).cross(rSkid).add(vLin);
                 const vInto = -ptVel.dot(sFr.U);
-                if (vInto > 0.001) {
-                  const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(sFr.R);
+                // 真实地面托起速度需求：既抵消下砸速度 vInto，也把已经扎入路面的底角柔和托回地面 (hS = 0)！
+                const vPushOut = pen > 0.004 ? Math.min(2.4, pen * 15.0) : 0;
+                const vNeed = vInto + vPushOut;
+                if (vNeed > 0.001) {
+                  // 关键：沿车身自身的俯仰轴 rightW 投影力臂 (rSkid × U)·rightW！无论正开还是 90° 横滑，扎地的车头/车尾都会被真实路面支反力稳稳托起！
+                  const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(rightW);
                   const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
-                  const jn = Math.min(mass * 36, mEff * vInto);
+                  const jn = Math.min(mass * 36, mEff * vNeed);
                   const vTan = ptVel.dot(sFr.T);
                   const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
 
-                  // 精确分解为纯法向/切向线冲量 + 沿赛道横向轴 sFr.R 的纯俯仰角冲量（零侧翻力矩！横车过 360° 环底也绝不翻滚弹飞）
                   body.applyImpulse(
                     {
                       x: sFr.U.x * jn + sFr.T.x * jt,
@@ -2389,9 +2383,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                   const pitchImpulse = rCrossN * jn;
                   body.applyTorqueImpulse(
                     {
-                      x: sFr.R.x * pitchImpulse,
-                      y: sFr.R.y * pitchImpulse,
-                      z: sFr.R.z * pitchImpulse,
+                      x: rightW.x * pitchImpulse,
+                      y: rightW.y * pitchImpulse,
+                      z: rightW.z * pitchImpulse,
                     },
                     true
                   );
@@ -2406,7 +2400,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
 
           if (maxSkidPen > 0.004 && hasMaxSkidUp) {
-            const lift = Math.min(0.07, maxSkidPen * 0.55);
+            const lift = Math.min(0.12, maxSkidPen * 0.75);
             pThree.addScaledVector(maxSkidUp, lift);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
