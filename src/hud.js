@@ -2,9 +2,10 @@
  * Minimalist Translucent Centered Aircraft Attitude Indicator HUD (水平仪)
  * Shows Pitch, Roll/Bank, and Heading readouts ABOVE the ring.
  */
+const _isMobileHud = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 export function drawAttitudeHUD(canvas, fwd, right, up, visible) {
   const ctx = canvas.getContext('2d');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, _isMobileHud ? 1.5 : 2);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!visible) return;
 

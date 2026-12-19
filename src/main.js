@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=117';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=117';
-import { GhostSystem } from './ghost.js?v=117';
-import { drawAttitudeHUD } from './hud.js?v=117';
-import { LATEST_BUILD } from './changelog.js?v=117';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=118';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=118';
+import { GhostSystem } from './ghost.js?v=118';
+import { drawAttitudeHUD } from './hud.js?v=118';
+import { LATEST_BUILD } from './changelog.js?v=118';
 
 function makeDefaultCarConfig() {
   return {
@@ -60,18 +60,27 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xedf0f5);
 scene.fog = new THREE.Fog(0xedf0f5, 160, 560);
 
+const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 850);
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.86; // 整体亮度压低至原来的 75%
 container.appendChild(renderer.domElement);
 
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  if (raceBanner) {
+    raceBanner.textContent = '⚠️ 浏览器显存被系统回收，请刷新页面继续';
+    raceBanner.classList.remove('hidden');
+  }
+});
+
 function resizeHud() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2);
   hudCanvas.width = Math.floor(window.innerWidth * dpr);
   hudCanvas.height = Math.floor(window.innerHeight * dpr);
 }
@@ -121,8 +130,8 @@ const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
 dirLight.position.set(65, 130, -25);
 dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = 2048;
-dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.mapSize.width = isMobileDevice ? 1024 : 2048;
+dirLight.shadow.mapSize.height = isMobileDevice ? 1024 : 2048;
 dirLight.shadow.camera.near = 10;
 dirLight.shadow.camera.far = 300;
 const shadowD = 95;
@@ -422,6 +431,8 @@ function ensureF1RowNode(idx) {
     </span>
   `;
   f1RowsEl.appendChild(row);
+  row._posEl = row.querySelector('.f1-pos');
+  row._gapEl = row.querySelector('.f1-gap');
   f1RowNodes.set(idx, row);
   return row;
 }
@@ -499,8 +510,8 @@ function updateF1Leaderboard() {
     }
     rs.prevRank = rank;
 
-    row.querySelector('.f1-pos').textContent = String(rank + 1);
-    const gapEl = row.querySelector('.f1-gap');
+    row._posEl.textContent = String(rank + 1);
+    const gapEl = row._gapEl;
     gapEl.className = 'f1-gap';
     if (e.status === 'dnf') {
       gapEl.classList.add('out');
@@ -743,6 +754,12 @@ function updateFreeCam(dt) {
   camera.lookAt(fc.x + fwd.x * 10, fc.y + fwd.y * 10, fc.z + fwd.z * 10);
 }
 
+const _camFrame = {
+  s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+  T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+};
+const _camTargetUp = new THREE.Vector3();
+
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
   sunDisc.lookAt(camera.position);
@@ -752,7 +769,9 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
     return;
   }
 
-  const fr = currentTrack.spline.sample(trackS);
+  const fr = currentTrack.spline.sampleInto
+    ? currentTrack.spline.sampleInto(trackS, _camFrame)
+    : currentTrack.spline.sample(trackS);
   const smRot = 1 - Math.exp(-16.0 * dt);
   const smIso = 1 - Math.exp(-5.0 * dt);
   const smFov = 1 - Math.exp(-6.0 * dt);
@@ -809,10 +828,12 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
 
   // 过 360° 垂直大回环时（camDirU.y <= 0.35），相机上方向完全跟随赛道向心法线，丝滑倒立翻环不鬼畜！
   const worldUpBlend = THREE.MathUtils.clamp((camDirU.y - 0.2) * 0.35, 0, 0.26);
-  const targetUp = camDirU.clone().multiplyScalar(1 - worldUpBlend).add(new THREE.Vector3(0, worldUpBlend, 0)).normalize();
+  _camTargetUp.copy(camDirU).multiplyScalar(1 - worldUpBlend);
+  _camTargetUp.y += worldUpBlend;
+  _camTargetUp.normalize();
   camera.position.copy(camTargetPos);
   camLookSmooth.copy(camTargetLook);
-  camUpSmooth.lerp(targetUp, smRot).normalize();
+  camUpSmooth.lerp(_camTargetUp, smRot).normalize();
 
   camera.up.copy(camUpSmooth);
   camera.updateProjectionMatrix();
@@ -823,7 +844,8 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
 let lastTime = performance.now();
 const FIXED_DT = 1 / 120;
 let accumulator = 0;
-const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let f1BoardAccum = 0;
+let hudFrameCount = 0;
 const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
 const carPosScratch = CAR_META.map(() => new THREE.Vector3());
 const carPosActive = [false, false, false, false, false];
@@ -1021,8 +1043,8 @@ function animate(now) {
       const viewSpeed = getCarSpeedByIdx(viewIdx);
       const viewTel = carRaceStates[viewIdx].telemetry;
 
-      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-      hudSpeed.innerHTML = `${Math.round(viewSpeed)}<small>km/h</small>`;
+      if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
+      if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = String(Math.round(viewSpeed));
 
       const goalTotal = isLoop ? totalLaps * lapLen : finS;
       const startOffset = isLoop ? 0 : currentTrack.spline.startS;
@@ -1072,14 +1094,17 @@ function animate(now) {
       }
 
       updateCamera(dt, viewPos, viewSpeed, viewS);
-      _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
-      _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
-      _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
-      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
+      hudFrameCount++;
+      if (!isMobileDevice || (hudFrameCount & 1) === 0) {
+        _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
+        _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
+        _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
+        drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
+      }
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
-      hudTime.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
-      hudSpeed.innerHTML = `0<small>km/h</small>`;
+      if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
+      if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = '0';
       if (lastPillsHtml !== '') {
         statusBadges.innerHTML = '';
         lastPillsHtml = '';
@@ -1087,7 +1112,11 @@ function animate(now) {
       if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
     }
 
-    updateF1Leaderboard();
+    f1BoardAccum += dt;
+    if (f1BoardAccum >= 0.10) {
+      f1BoardAccum = 0;
+      updateF1Leaderboard();
+    }
   } else {
     const viewIdx = carEntities[state.focusCar]
       ? state.focusCar

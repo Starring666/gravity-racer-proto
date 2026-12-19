@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=117';
+import { WHEELS, MODS } from './parts.js?v=118';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2102,14 +2102,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           .addScaledVector(rightProj, fLat)
           .addScaledVector(fwdProj, fRoll);
 
-        // 水平方向保持真实轮胎接触点力臂（提供真实偏航回正），仅将垂向施力高度贴近质心防侧翻
-        const relContact = contactW.clone().sub(comVec);
-        const vertOff = relContact.dot(upW);
-        const gripPt = contactW.clone().addScaledVector(upW, -vertOff * 0.86);
+        // 水平方向保持真实轮胎接触点力臂（提供真实偏航回正），仅将垂向施力高度贴近质心防侧翻（零分配）
+        relW.subVectors(contactW, comVec);
+        const vertOff = relW.dot(upW);
+        cForcePt.copy(contactW).addScaledVector(upW, -vertOff * 0.86);
 
         body.addForceAtPoint(
           { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: gripPt.x, y: gripPt.y, z: gripPt.z },
+          { x: cForcePt.x, y: cForcePt.y, z: cForcePt.z },
           true
         );
       } else {
@@ -2126,9 +2126,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
     // 飞跃断桥或冲出赛道后自动关闭，保留完整 6-DOF 空中翻滚）
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
-      const relC = pThree.clone().sub(trackFrame.pos);
-      const hDeck = relC.dot(trackFrame.U);
-      const latC = Math.abs(relC.dot(trackFrame.R));
+      relCenter.subVectors(pThree, trackFrame.pos);
+      const hDeck = relCenter.dot(trackFrame.U);
+      const latC = Math.abs(relCenter.dot(trackFrame.R));
       if (hDeck > -0.1 && hDeck < 0.85 && latC < effTrackHW + 0.25 && upW.dot(trackFrame.U) > 0.20) {
         const rollSin = rightW.dot(trackFrame.U); // >0 表示右侧翘起
         const rollRate = vAng.dot(fwdW);
@@ -2440,9 +2440,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       // 360° 垂直大回环全程方向稳定（覆盖爬升、最高点倒立与过顶后高速俯冲改出段 U.y < 0.85）：
       // 按质量比例缩放偏航回正与侧滑阻尼（即使车轮在最高点短暂减载也持续生效，彻底稳住过顶后下坠段的方向！）
       if (trackFrame && !trackFrame.isGap && trackHalfWidth && trackFrame.U.y < 0.85 && speed > 10.0) {
-        const relL = pThree.clone().sub(trackFrame.pos);
-        const hLoop = relL.dot(trackFrame.U);
-        const latLoop = Math.abs(relL.dot(trackFrame.R));
+        relCenter.subVectors(pThree, trackFrame.pos);
+        const hLoop = relCenter.dot(trackFrame.U);
+        const latLoop = Math.abs(relCenter.dot(trackFrame.R));
         if (hLoop > -0.15 && hLoop < 1.25 && latLoop < trackHalfWidth + 0.35 && upW.dot(trackFrame.U) > 0.35) {
           const loopFactor = THREE.MathUtils.clamp((0.85 - trackFrame.U.y) / 0.55, 0, 1);
           const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
@@ -2480,13 +2480,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const vAirFwd = Math.max(0, vLin.dot(fwdW));
       const df = Math.min(mass * 38, MODS.spoiler.downforce * vAirFwd * vAirFwd);
       if (df > 0.1) {
-        const vHat = vLin.clone().divideScalar(speed);
-        const dfDir = upW.clone().negate();
+        fwdProj.copy(vLin).divideScalar(speed);
+        rightProj.copy(upW).negate();
         // 剥离任何沿速度方向的分量，保证下压力严格垂直于气流、永远不会凭空加速！
-        dfDir.addScaledVector(vHat, -dfDir.dot(vHat));
-        if (dfDir.lengthSq() > 1e-4) {
-          dfDir.normalize();
-          body.addForce({ x: dfDir.x * df, y: dfDir.y * df, z: dfDir.z * df }, true);
+        rightProj.addScaledVector(fwdProj, -rightProj.dot(fwdProj));
+        if (rightProj.lengthSq() > 1e-4) {
+          rightProj.normalize();
+          body.addForce({ x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df }, true);
         }
       }
       if (groundedCount === 0) {
@@ -2532,14 +2532,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
       // 严格收紧触发区：仅当本车最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
       if (doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
-        for (const otherPos of otherList) {
-          const toLead = otherPos.clone().sub(pThree);
+        for (let oi = 0; oi < otherList.length; oi++) {
+          const otherPos = otherList[oi];
+          toLead.subVectors(otherPos, pThree);
           const distAhead = toLead.dot(fwdW);
           const latDiff = Math.abs(toLead.dot(rightW));
           const vertDiff = Math.abs(toLead.dot(upW));
           if (distAhead > 2.85 && distAhead < 3.58 && latDiff < 0.82 && vertDiff < 0.65) {
             // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
-            const leadLat = otherPos.clone().sub(trackFrame.pos).dot(trackFrame.R);
+            relCenter.subVectors(otherPos, trackFrame.pos);
+            const leadLat = relCenter.dot(trackFrame.R);
             const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
             const spaceRight = (trackHalfWidth || 2.0) - leadLat;
             doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
@@ -2791,8 +2793,10 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   }
 
   // 2) Guardrail-aware Split-Impulse position separation (never pushes either car through its guardrail!)
-  const latA = _sepPosA.clone().sub(fr.pos).dot(fr.R);
-  const latB = _sepPosB.clone().sub(fr.pos).dot(fr.R);
+  _sepVelA.subVectors(_sepPosA, fr.pos);
+  _sepVelB.subVectors(_sepPosB, fr.pos);
+  const latA = _sepVelA.dot(fr.R);
+  const latB = _sepVelB.dot(fr.R);
   const effHw = trackHw * (fr.widthMult || 1.0);
   const wallLimitA = Math.max(0, effHw - halfWA);
   const wallLimitB = Math.max(0, effHw - halfWB);
