@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=122';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=122';
-import { GhostSystem } from './ghost.js?v=122';
-import { drawAttitudeHUD } from './hud.js?v=122';
-import { LATEST_BUILD } from './changelog.js?v=122';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=123';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=123';
+import { GhostSystem } from './ghost.js?v=123';
+import { drawAttitudeHUD } from './hud.js?v=123';
+import { LATEST_BUILD } from './changelog.js?v=123';
 
 function makeDefaultCarConfig() {
   return {
@@ -311,7 +311,8 @@ function loadTrack(trackId) {
     recreatePhysicsWorld();
   }
   if (currentTrack) currentTrack.dispose();
-  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER);
+  const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor }));
+  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
   if (currentTrack.spline.isLoop) {
     currentTrack.spline.totalLaps = state.config.f1Laps || 5;
   }
@@ -390,7 +391,7 @@ function rebuildCar() {
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
+      { carIdx: idx, paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
   }
   state.currentS = carS[0];

@@ -33,7 +33,7 @@ export const TRACK_META = {
   },
 };
 
-export function buildTrackSpline(id) {
+export function buildTrackSpline(id, pitCars = null) {
   const isLoop = id === 'f1circuit' || id === 'f1gravity';
   const totalLaps = isLoop ? 5 : 1;
   const finishS = isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
@@ -559,24 +559,47 @@ export function buildTrackSpline(id) {
         ]
       : [];
 
-  const pitZone = isLoop
-    ? {
-        guideStart: 512,
-        entryStart: 530,
-        laneStart:  546,
-        boxStart:   562,
-        boxEnd:     572,
-        laneEnd:    584,
-        exitEnd:    598,
-        laneOffset: 2.55,
-        laneHalfW:  1.45,
-        stopDur:    2.2,
-      }
-    : null;
+  // Dynamic multi-box 2-lane F1 Pit Lane (Fast Lane + Working/Box Lane, sized to exact active car count!)
+  const activePitCars = Array.isArray(pitCars) && pitCars.length > 0
+    ? pitCars
+    : [{ idx: 0, paintColor: 0xd40e0e }];
+  let pitZone = null;
+  if (isLoop) {
+    const nBoxes = activePitCars.length;
+    const boxPitch = 7.6;
+    const boxLen = 5.2;
+    const midS = 563.0;
+    const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
+    const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
+    const laneStart = Math.max(538.0, firstBoxS - 8.5);
+    const laneEnd = Math.min(587.5, lastBoxS + 8.5);
+    const entryStart = Math.max(526.0, laneStart - 12.5);
+    const exitEnd = Math.min(599.0, laneEnd + 11.5);
+    const boxes = activePitCars.map((c, slot) => ({
+      carIdx: c.idx,
+      paintColor: c.paintColor ?? 0xf59e0b,
+      slot,
+      centerS: firstBoxS + slot * boxPitch,
+      boxLen,
+    }));
+    pitZone = {
+      guideStart: entryStart - 16.0,
+      entryStart,
+      laneStart,
+      laneEnd,
+      exitEnd,
+      fastLaneOffset: 1.75, // 过车通道中心 (宽 2.70m)
+      boxLaneOffset:  4.35, // 换胎工位道中心 (宽 2.70m)
+      dividerOffset:  3.05, // Fast Lane 与 Working Lane 分界白虚线
+      totalWidth:     5.75, // 维修区总宽 (两条完整车道!)
+      stopDur:        2.2,
+      boxes,
+    };
+  }
 
   function getPitExtraWidth(sVal) {
     if (!pitZone) return 0;
-    const maxW = pitZone.laneOffset + pitZone.laneHalfW; // 4.00m
+    const maxW = pitZone.totalWidth; // 5.75m (2 full lanes!)
     if (sVal < pitZone.entryStart || sVal > pitZone.exitEnd) return 0;
     if (sVal < pitZone.laneStart) {
       const u = (sVal - pitZone.entryStart) / (pitZone.laneStart - pitZone.entryStart);
@@ -594,8 +617,8 @@ export function buildTrackSpline(id) {
  * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
  * AND returns the exact matching Rapier3D Trimesh collider!
  */
-export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER) {
-  const spline = buildTrackSpline(trackId);
+export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null) {
+  const spline = buildTrackSpline(trackId, pitCars);
   const group = new THREE.Group();
 
   const hw = (CAR_WIDTH * trackWidthMult) * 0.5;
@@ -857,19 +880,19 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
 
-  // --- Right-Side Parallel F1 Pit Lane & Pit Box Visuals (for closed-loop F1 circuits!) ---
+  // --- Right-Side 2-Lane Parallel F1 Pit Lane (Fast Lane + Working Lane) & Per-Car Pit Boxes! ---
   if (spline.pitZone) {
     const pz = spline.pitZone;
-    const pitAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x262a34, roughness: 0.72, metalness: 0.12 });
-    const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.45, metalness: 0.35 });
+    const pitAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x232732, roughness: 0.72, metalness: 0.12 });
+    const pitWorkMat = new THREE.MeshStandardMaterial({ color: 0x1c202a, roughness: 0.78, metalness: 0.10 });
+    const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.45, metalness: 0.35 });
+    const whiteDashMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb, transparent: true, opacity: 0.85 });
     const pitLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-    const pitBoxMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.55, roughness: 0.35,
-    });
     const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.78 });
     const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.78 });
 
     const pitSegStep = 2.0;
+    let dashToggle = 0;
     for (let ps = pz.entryStart; ps < pz.exitEnd - 0.1; ps += pitSegStep) {
       const sMid = Math.min(pz.exitEnd, ps + pitSegStep * 0.5);
       const segLen = Math.min(pitSegStep, pz.exitEnd - ps) + 0.08;
@@ -879,7 +902,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const mainHW = hw * (fr.widthMult || 1.0);
       const qSeg = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
 
-      // Dark asphalt Pit Lane deck extending right from main track edge
+      // Dark asphalt 2-lane Pit Lane deck extending right from main track edge
       const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen, deckThick, wExtra), pitAsphaltMat);
       deckMesh.position.copy(fr.pos)
         .addScaledVector(fr.R, mainHW + wExtra * 0.5)
@@ -888,7 +911,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       deckMesh.receiveShadow = true;
       group.add(deckMesh);
 
-      // Outer Pit Lane safety wall
+      // Outer Pit Garage safety wall
       const outerWall = new THREE.Mesh(new THREE.BoxGeometry(segLen, railH, railThick), pitWallMat);
       outerWall.position.copy(fr.pos)
         .addScaledVector(fr.R, mainHW + wExtra + railThick * 0.5)
@@ -898,19 +921,40 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       outerWall.receiveShadow = true;
       group.add(outerWall);
 
-      // Entry / Exit glowing guide stripe
-      if (sMid < pz.laneStart) {
+      // Inside full-width 2-lane zone: distinct Working Lane surface + F1 white dashed Fast/Working Lane divider!
+      if (sMid >= pz.laneStart && sMid <= pz.laneEnd) {
+        const workW = pz.totalWidth - pz.dividerOffset;
+        const workOverlay = new THREE.Mesh(new THREE.PlaneGeometry(segLen, workW), pitWorkMat);
+        workOverlay.position.copy(fr.pos)
+          .addScaledVector(fr.R, mainHW + pz.dividerOffset + workW * 0.5)
+          .addScaledVector(fr.U, 0.015);
+        workOverlay.quaternion.copy(qSeg);
+        workOverlay.rotateX(-Math.PI / 2);
+        group.add(workOverlay);
+
+        if ((dashToggle++ % 2) === 0) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.65, 0.14), whiteDashMat);
+          dash.position.copy(fr.pos)
+            .addScaledVector(fr.R, mainHW + pz.dividerOffset)
+            .addScaledVector(fr.U, 0.020);
+          dash.quaternion.copy(qSeg);
+          dash.rotateX(-Math.PI / 2);
+          group.add(dash);
+        }
+      } else if (sMid < pz.laneStart) {
+        // Entry glowing guide stripe leading into Fast Lane
         const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitEntryGlowMat);
         gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + wExtra * 0.55)
+          .addScaledVector(fr.R, mainHW + Math.min(wExtra * 0.55, pz.fastLaneOffset))
           .addScaledVector(fr.U, 0.024);
         gLine.quaternion.copy(qSeg);
         gLine.rotateX(-Math.PI / 2);
         group.add(gLine);
       } else if (sMid > pz.laneEnd) {
+        // Exit glowing guide stripe merging back to main straight
         const gLine = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.22), pitExitGlowMat);
         gLine.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + wExtra * 0.55)
+          .addScaledVector(fr.R, mainHW + Math.min(wExtra * 0.55, pz.fastLaneOffset))
           .addScaledVector(fr.U, 0.024);
         gLine.quaternion.copy(qSeg);
         gLine.rotateX(-Math.PI / 2);
@@ -918,40 +962,53 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       }
     }
 
-    // Highlighted F1 Pit Box Bay (s = boxStart..boxEnd) + Pit Gantry Light!
-    const boxMidS = (pz.boxStart + pz.boxEnd) * 0.5;
-    const boxLen = pz.boxEnd - pz.boxStart;
-    const boxFr = spline.sample(boxMidS);
-    const boxMainHW = hw * (boxFr.widthMult || 1.0);
-    const boxCenterR = boxMainHW + pz.laneOffset;
-    const boxQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(boxFr.T, boxFr.U, boxFr.R));
+    // Build ONE dedicated team-colored Pit Box per active car in the Working Lane!
+    for (const bx of pz.boxes) {
+      const boxFr = spline.sample(bx.centerS);
+      const boxMainHW = hw * (boxFr.widthMult || 1.0);
+      const boxCenterR = boxMainHW + pz.boxLaneOffset;
+      const boxQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(boxFr.T, boxFr.U, boxFr.R));
 
-    // Pit Box floor frame (bright amber borders)
-    const boxPad = new THREE.Mesh(new THREE.PlaneGeometry(boxLen, pz.laneHalfW * 1.55), pitBoxMat);
-    boxPad.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.022);
-    boxPad.quaternion.copy(boxQ);
-    boxPad.rotateX(-Math.PI / 2);
-    group.add(boxPad);
+      const teamMat = new THREE.MeshStandardMaterial({
+        color: bx.paintColor,
+        emissive: bx.paintColor,
+        emissiveIntensity: 0.42,
+        roughness: 0.35,
+      });
 
-    const boxInner = new THREE.Mesh(new THREE.PlaneGeometry(boxLen - 0.6, pz.laneHalfW * 1.25), pitAsphaltMat);
-    boxInner.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.026);
-    boxInner.quaternion.copy(boxQ);
-    boxInner.rotateX(-Math.PI / 2);
-    group.add(boxInner);
+      // Outer team-colored Pit Box frame
+      const boxW = 2.25;
+      const boxFrame = new THREE.Mesh(new THREE.PlaneGeometry(bx.boxLen, boxW), teamMat);
+      boxFrame.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.022);
+      boxFrame.quaternion.copy(boxQ);
+      boxFrame.rotateX(-Math.PI / 2);
+      group.add(boxFrame);
 
-    // Overhead Pit Gantry Arch above the Pit Box
-    const gantry = new THREE.Group();
-    gantry.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR);
-    gantry.quaternion.copy(boxQ);
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), pitWallMat);
-      post.position.set(0, 1.6, side * (pz.laneHalfW + 0.1));
-      gantry.add(post);
+      // Inner dark asphalt bay
+      const boxInner = new THREE.Mesh(new THREE.PlaneGeometry(bx.boxLen - 0.44, boxW - 0.44), pitWorkMat);
+      boxInner.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.026);
+      boxInner.quaternion.copy(boxQ);
+      boxInner.rotateX(-Math.PI / 2);
+      group.add(boxInner);
+
+      // Crisp yellow center-stop alignment bar (exact centerS!)
+      const stopBar = new THREE.Mesh(new THREE.PlaneGeometry(0.18, boxW - 0.52), pitLineMat);
+      stopBar.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR).addScaledVector(boxFr.U, 0.029);
+      stopBar.quaternion.copy(boxQ);
+      stopBar.rotateX(-Math.PI / 2);
+      group.add(stopBar);
+
+      // Overhead team-colored Pit Gantry Arm on outer garage wall
+      const gantry = new THREE.Group();
+      gantry.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR);
+      gantry.quaternion.copy(boxQ);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.0, 0.22), pitWallMat);
+      post.position.set(0, 1.5, boxW * 0.5 + 0.22);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, boxW + 0.3), teamMat);
+      arm.position.set(0, 3.0, 0.12);
+      gantry.add(post, arm);
+      group.add(gantry);
     }
-    const gBeam = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, (pz.laneHalfW + 0.25) * 2), pitLineMat);
-    gBeam.position.set(0, 3.2, 0);
-    gantry.add(gBeam);
-    group.add(gantry);
   }
 
   // --- Speed Booster Chevron Pads for Closed-Loop F1 Circuit ---
