@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=128';
+import { WHEELS, MODS } from './parts.js?v=129';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1406,18 +1406,16 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
     );
   }
 
-  // 2) Auto-derive 6-point perimeter underbody skid-plate (front-L/R chin, rear-L/R diffuser, mid-L/R rockers):
-  //    Physically stops nose/tail corners from EVER burying into the road deck in ANY orientation (0°, 45°, 90°)!
-  const skidY = minY + 0.012;
-  const frontSkidX = maxX - Math.min(0.14, length * 0.045);
-  const rearSkidX = minX + Math.min(0.14, length * 0.045);
-  const cornerSkidZ = Math.max(0.24, halfW - 0.18);
+  // 2) Auto-derive 5-point cross (+) underbody skid-plate (nose, tail, center, left rocker, right rocker):
+  //    Single nose + single tail prevents double-impulse bouncing in 360° loops while protecting all orientations!
+  const skidY = minY + 0.020;
+  const frontSkidX = maxX - Math.min(0.16, length * 0.05);
+  const rearSkidX = minX + Math.min(0.16, length * 0.05);
   const sideSkidOff = Math.max(0.25, halfW - 0.12);
   const skidPts = [
-    { x: frontSkidX, y: skidY, z: centerZ - cornerSkidZ },
-    { x: frontSkidX, y: skidY, z: centerZ + cornerSkidZ },
-    { x: rearSkidX,  y: skidY, z: centerZ - cornerSkidZ },
-    { x: rearSkidX,  y: skidY, z: centerZ + cornerSkidZ },
+    { x: frontSkidX, y: skidY, z: centerZ },
+    { x: rearSkidX,  y: skidY, z: centerZ },
+    { x: centerX,    y: skidY, z: centerZ },
     { x: centerX,    y: skidY, z: centerZ - sideSkidOff },
     { x: centerX,    y: skidY, z: centerZ + sideSkidOff },
   ];
@@ -2350,9 +2348,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               if (latS < -(sHW + 0.30) || latS > (sHW + sPitExtra + 0.30)) continue;
 
               const hS = relS.dot(sFr.U);
-              // 深度覆盖 (-0.65m .. +0.025m)：只要车头/车尾任意底角扎进路面，立刻施加真实地面支撑法向冲量 + 沿车身自身俯仰轴 rightW 的托起力矩，彻底根治扎地滑行！
-              if (hS > -0.65 && hS < 0.025) {
-                const pen = Math.max(0, 0.020 - hS);
+              // 深度覆盖 (-0.65m .. +0.055m)：常规触底保持 100% 顺滑无反弹（不干扰 360° 大回环）；
+              // 仅当真正扎入路面 1.5cm 以下 (hS < -0.015m) 时，沿车身俯仰轴 rightW 施加零阻力托出冲量，根治扎地滑行！
+              if (hS > -0.65 && hS < 0.055) {
+                const pen = Math.max(0, 0.045 - hS);
                 if (pen > maxSkidPen) {
                   maxSkidPen = pen;
                   maxSkidUp.copy(sFr.U);
@@ -2361,14 +2360,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 rSkid.subVectors(sWorld, comVec);
                 ptVel.copy(vAng).cross(rSkid).add(vLin);
                 const vInto = -ptVel.dot(sFr.U);
-                // 真实地面托起速度需求：既抵消下砸速度 vInto，也把已经扎入路面的底角柔和托回地面 (hS = 0)！
-                const vPushOut = pen > 0.004 ? Math.min(2.4, pen * 15.0) : 0;
-                const vNeed = vInto + vPushOut;
-                if (vNeed > 0.001) {
-                  // 关键：沿车身自身的俯仰轴 rightW 投影力臂 (rSkid × U)·rightW！无论正开还是 90° 横滑，扎地的车头/车尾都会被真实路面支反力稳稳托起！
-                  const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(rightW);
-                  const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
-                  const jn = Math.min(mass * 36, mEff * vNeed);
+                const rCrossN = tmpCross.crossVectors(rSkid, sFr.U).dot(rightW);
+                const mEff = 0.72 / (skidInvMass + rCrossN * rCrossN * skidInvPitchI);
+                let applied = false;
+
+                // 1) 常规非弹性触底支撑（与 v1.26 一致，仅把俯仰力矩轴改为车身自身的 rightW，横车也能托起）
+                if (vInto > 0.001) {
+                  const jn = Math.min(mass * 36, mEff * vInto);
                   const vTan = ptVel.dot(sFr.T);
                   const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * skidMu * jn : 0;
 
@@ -2389,7 +2387,35 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                     },
                     true
                   );
+                  applied = true;
+                }
 
+                // 2) 深度扎地托出（仅在 iter === 0 且真正陷入路面 1.5cm 以下时触发，零切向阻力，完全不干扰大回环！）
+                if (iter === 0 && hS < -0.015) {
+                  const penDeep = -0.015 - hS;
+                  const vPushOut = Math.min(1.6, penDeep * 8.0);
+                  const jnPush = Math.min(mass * 12, mEff * vPushOut);
+                  body.applyImpulse(
+                    {
+                      x: sFr.U.x * jnPush,
+                      y: sFr.U.y * jnPush,
+                      z: sFr.U.z * jnPush,
+                    },
+                    true
+                  );
+                  const pitchPush = rCrossN * jnPush;
+                  body.applyTorqueImpulse(
+                    {
+                      x: rightW.x * pitchPush,
+                      y: rightW.y * pitchPush,
+                      z: rightW.z * pitchPush,
+                    },
+                    true
+                  );
+                  applied = true;
+                }
+
+                if (applied) {
                   const nLv = body.linvel();
                   const nAv = body.angvel();
                   vLin.set(nLv.x, nLv.y, nLv.z);
@@ -2400,7 +2426,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
 
           if (maxSkidPen > 0.004 && hasMaxSkidUp) {
-            const lift = Math.min(0.12, maxSkidPen * 0.75);
+            const lift = Math.min(0.07, maxSkidPen * 0.55);
             pThree.addScaledVector(maxSkidUp, lift);
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
