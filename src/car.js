@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=124';
+import { WHEELS, MODS } from './parts.js?v=125';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2721,7 +2721,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         } else if (pitState === 'pulling_out' && sCur >= pz.laneEnd) {
           pitState = 'exiting';
           pitPhaseTimer = 0;
-        } else if (pitState === 'exiting' && (sCur >= pz.exitEnd - 1.0 || sCur < 40)) {
+        } else if (pitState === 'exiting' && ((sCur >= pz.exitEnd - 0.8 && curLat < effTrackHW - 0.65) || sCur < 40)) {
           pitState = 'none';
           pitPhaseTimer = 0;
         }
@@ -2734,21 +2734,37 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const slopeGravityFF = 42.0 * trackFrame.T.y * mass;
           let targetLat = fastLaneLat;
           let targetSpd = 28.0; // 干脆利落的 100 km/h 维修区过车道限速
+          let desiredSlopeR = 0.0; // 真实切线转向角 tan(theta) = dLat/ds（彻底告别难看的平移！）
 
           if (pitState === 'entering') {
-            targetLat = sCur < pz.entryStart ? (effTrackHW - 0.65) : fastLaneLat;
+            // 真实 F1 斜向切入 Fast Lane：车身沿余弦路径切线自然右转 ~22°，入道后平滑回正
+            const uEnt = THREE.MathUtils.clamp((sCur - pz.entryStart) / Math.max(1, pz.laneStart - pz.entryStart), 0, 1);
+            const startLatE = effTrackHW - 0.65;
+            if (sCur < pz.entryStart) {
+              targetLat = startLatE;
+              desiredSlopeR = THREE.MathUtils.clamp((startLatE - curLat) * 0.08, -0.30, 0.30);
+            } else {
+              const smoothE = 0.5 * (1.0 - Math.cos(Math.PI * uEnt));
+              targetLat = startLatE + (fastLaneLat - startLatE) * smoothE;
+              const dLatDs = ((fastLaneLat - startLatE) * Math.PI * 0.5 / Math.max(1, pz.laneStart - pz.entryStart)) * Math.sin(Math.PI * uEnt);
+              desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.45, 0.45);
+            }
             targetSpd = 32.0;
           } else if (pitState === 'in_pit') {
             targetLat = fastLaneLat;
+            desiredSlopeR = THREE.MathUtils.clamp((fastLaneLat - curLat) * 0.12, -0.25, 0.25);
             targetSpd = 28.0;
           } else if (pitState === 'pulling_in') {
-            // 距自己车位 5.2m 内干脆斜切入右侧 Working Lane 并精准线性减速
-            const uIn = THREE.MathUtils.clamp(1.0 - distToBox / 5.2, 0, 1);
+            // 真实 F1 右转切入车位：车身自然右转 ~32° 切入 Working Lane，临近停靠线平滑回正至 0°！
+            const pullLen = 5.8;
+            const uIn = THREE.MathUtils.clamp(1.0 - distToBox / pullLen, 0, 1);
             const smoothIn = 0.5 * (1.0 - Math.cos(Math.PI * uIn));
             targetLat = fastLaneLat + (boxLaneLat - fastLaneLat) * smoothIn;
-            targetSpd = THREE.MathUtils.clamp(distToBox * 3.4, 4.5, 22.0);
+            const dLatDs = ((boxLaneLat - fastLaneLat) * Math.PI * 0.5 / pullLen) * Math.sin(Math.PI * uIn);
+            desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.62, 0.62);
+            targetSpd = THREE.MathUtils.clamp(distToBox * 3.2, 4.5, 22.0);
           } else if (pitState === 'stopping') {
-            // 1.1s 闪电换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat)！
+            // 1.1s 闪电换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat, 航向 0° 回正)！
             pitStopTimer -= dt;
             const sErr = myBoxS - sCur;
             const latErrBox = boxLaneLat - curLat;
@@ -2781,22 +2797,49 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               pitState = 'pulling_out';
             }
           } else if (pitState === 'pulling_out') {
-            // 换完胎干脆弹射斜切回 Fast Lane 驶向出口
+            // 真实 F1 左转出位：车身自然左转 ~30° 驶出车位汇入 Fast Lane，汇入后平滑回正！
+            const outLen = 5.4;
             const distOut = Math.max(0, sCur - myBoxS);
-            const uOut = THREE.MathUtils.clamp(distOut / 4.8, 0, 1);
+            const uOut = THREE.MathUtils.clamp(distOut / outLen, 0, 1);
             const smoothOut = 0.5 * (1.0 - Math.cos(Math.PI * uOut));
             targetLat = boxLaneLat + (fastLaneLat - boxLaneLat) * smoothOut;
-            targetSpd = 30.0;
+            const dLatDs = ((fastLaneLat - boxLaneLat) * Math.PI * 0.5 / outLen) * Math.sin(Math.PI * uOut);
+            desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.58, 0.58);
+            targetSpd = 28.0;
           } else if (pitState === 'exiting') {
-            // 出口平滑汇入主道 + 强力出口加速带补速
-            const uExit = THREE.MathUtils.clamp((sCur - pz.laneEnd) / (pz.exitEnd - pz.laneEnd), 0, 1);
-            targetLat = fastLaneLat * (1 - uExit) + (effTrackHW * 0.45) * uExit;
-            targetSpd = 42.0;
+            // 提前 3.5m 完成左转汇入主道（在灰色外墙收口前就稳稳回到主道内侧，彻底杜绝出站撞墙翻飞！）
+            const mergeLen = Math.max(4.0, (pz.exitEnd - 3.5) - pz.laneEnd);
+            const uExit = THREE.MathUtils.clamp((sCur - pz.laneEnd) / mergeLen, 0, 1);
+            const smoothEx = 0.5 * (1.0 - Math.cos(Math.PI * uExit));
+            const mainTargetLat = Math.max(0.0, effTrackHW * 0.35);
+            targetLat = fastLaneLat + (mainTargetLat - fastLaneLat) * smoothEx;
+            const dLatDs = uExit < 1.0
+              ? ((mainTargetLat - fastLaneLat) * Math.PI * 0.5 / mergeLen) * Math.sin(Math.PI * uExit)
+              : 0.0;
+            desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.45, 0.45);
+            targetSpd = 40.0;
           }
 
           if (pitState !== 'stopping') {
+            // 按真实转向角构造目标朝向 desiredFwd = normalize(T + desiredSlopeR * R)，车头真正转向而不是螃蟹平移！
+            const normInv = 1.0 / Math.hypot(1.0, desiredSlopeR);
+            const desFwdT = normInv;
+            const desFwdR = desiredSlopeR * normInv;
+            // 计算当前车头 fwdW 相对目标朝向 desiredFwd 的偏航角正弦误差（右手系 +U 转左、-U 转右）
+            const curFwdT = fwdW.dot(trackFrame.T);
+            const curFwdR = fwdW.dot(trackFrame.R);
+            const yawErrTurn = curFwdR * desFwdT - curFwdT * desFwdR;
+            const yawRateP = vAng.dot(trackFrame.U);
+            const pitStabT = THREE.MathUtils.clamp((yawErrTurn * 46.0 - yawRateP * 9.5) * mass, -mass * 42, mass * 42);
+            body.addTorque(
+              { x: trackFrame.U.x * pitStabT, y: trackFrame.U.y * pitStabT, z: trackFrame.U.z * pitStabT },
+              true
+            );
+
+            // 横向轨迹精准跟踪（沿真实速度切线配合横向阻尼，自然顺着车头滚动过弯，绝不发飘或撞墙）
             const latErr = targetLat - curLat;
-            const fLatGuide = THREE.MathUtils.clamp((latErr * 32.0 - vAlongR * 12.0) * mass, -mass * 85, mass * 85);
+            const targetLatVel = vAlongT * desiredSlopeR;
+            const fLatGuide = THREE.MathUtils.clamp((latErr * 28.0 + (targetLatVel - vAlongR) * 11.0) * mass, -mass * 85, mass * 85);
             const spdErr = targetSpd - vAlongT;
             const fLongCtrl = slopeGravityFF + THREE.MathUtils.clamp(spdErr * 11.0 * mass, -mass * 105, mass * 95);
             body.addForce(
@@ -2805,13 +2848,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 y: trackFrame.R.y * fLatGuide + trackFrame.T.y * fLongCtrl,
                 z: trackFrame.R.z * fLatGuide + trackFrame.T.z * fLongCtrl,
               },
-              true
-            );
-            const yawErrP = fwdW.dot(trackFrame.R);
-            const yawRateP = vAng.dot(trackFrame.U);
-            const pitStabT = THREE.MathUtils.clamp((yawErrP * 36.0 - yawRateP * 8.5) * mass, -mass * 34, mass * 34);
-            body.addTorque(
-              { x: trackFrame.U.x * pitStabT, y: trackFrame.U.y * pitStabT, z: trackFrame.U.z * pitStabT },
               true
             );
           }
