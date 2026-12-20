@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=161';
-import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=161';
+import { WHEELS, MODS } from './parts.js?v=162';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=162';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1954,9 +1954,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let staticBodyMass = 3.6 + 0.8 + Math.max(0.001, curWeightMass) + Math.max(0.001, nonIceModMass);
   let cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
 
-  // Next pit-stop live re-tuning & mod-swap config (adds +1.0s stop time when enabled!)
+  // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
   let nextPitSetup = null;
-  let pitSwapJustDone = false;
+  let pitSwapJustDone = null; // null | 'tire' | 'setup'
+
+  function needsExtraSwapTime(setup) {
+    if (!setup || !setup.enabled) return false;
+    // 仅更换轮胎种类（wheel）属于正常换胎，不需要额外 +1.0s！
+    // 只有调整了配重质量、重心坐标或改装件时才增加 +1.0s 技师改装时间
+    if (setup.weightMass !== undefined && Math.abs(setup.weightMass - curWeightMass) > 1e-3) return true;
+    if (setup.comX !== undefined && Math.abs(setup.comX - curComX) > 1e-3) return true;
+    if (setup.comY !== undefined && Math.abs(setup.comY - curComY) > 1e-3) return true;
+    if (setup.comZ !== undefined && Math.abs(setup.comZ - curComZ) > 1e-3) return true;
+    if (Array.isArray(setup.mods)) {
+      const nextMods = setup.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3);
+      if (nextMods.length !== activeMods.length) return true;
+      for (let i = 0; i < nextMods.length; i++) {
+        if (nextMods[i] !== activeMods[i]) return true;
+      }
+    }
+    return false;
+  }
 
   function applyLiveSetup(setup, curRaceTime, springRefObj) {
     if (!setup) return;
@@ -2886,8 +2904,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           pitPhaseTimer = 0;
         } else if (pitState === 'pulling_in' && (distToBox <= 0.55 || pitPhaseTimer > 2.0)) {
           pitState = 'stopping';
-          // 若预约了进站改装/调校切换，停站换胎时长额外 +1.0s！
-          const extraSwapTime = (nextPitSetup && nextPitSetup.enabled) ? 1.0 : 0.0;
+          // 仅更换轮胎种类不额外加时；改动配重/质心/改装件才额外 +1.0s！
+          const extraSwapTime = needsExtraSwapTime(nextPitSetup) ? 1.0 : 0.0;
           pitStopTimer = pz.stopDur + extraSwapTime;
           pitPhaseTimer = 0;
           pitHoldTimer = 0;
@@ -2970,11 +2988,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               cleanAirTime = 0;     // 进站换胎后重置干净空气散热与节奏增益，出站重新累计！
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
-              // 若开启了进站改装/调校预配 (+1.0s)，在此瞬间热切换全部配重/轮组/改装件（零 WASM 碰撞体增删！）
+              // 若开启了进站预配（仅换胎 0s 加时 / 改配重或改装件 +1.0s），在此瞬间热切换（零 WASM 碰撞体增删！）
               if (nextPitSetup && nextPitSetup.enabled) {
+                const isSetupSwap = needsExtraSwapTime(nextPitSetup);
+                const wheelChanged = !!(nextPitSetup.wheel && WHEELS[nextPitSetup.wheel] && nextPitSetup.wheel !== curWheelId);
                 applyLiveSetup(nextPitSetup, raceTime, springFiredRef);
                 nextPitSetup.enabled = false;
-                pitSwapJustDone = true;
+                if (isSetupSwap) {
+                  pitSwapJustDone = 'setup';
+                } else if (wheelChanged) {
+                  pitSwapJustDone = 'tire';
+                }
               }
 
               // F1 真实「安全放行（Safe Release）」棒棒糖检测：
@@ -3173,12 +3197,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     getWheelType: () => curWheelId,
     getActiveMods: () => activeMods.slice(),
     setNextPitSetup(setup) {
-      nextPitSetup = setup ? { ...setup, mods: Array.isArray(setup.mods) ? [...setup.mods] : [] } : null;
+      if (!setup) {
+        nextPitSetup = null;
+        return;
+      }
+      const next = { ...setup };
+      if (Array.isArray(setup.mods)) next.mods = [...setup.mods];
+      nextPitSetup = next;
     },
     getNextPitSetup: () => nextPitSetup,
     consumePitSwapFlag() {
       const f = pitSwapJustDone;
-      pitSwapJustDone = false;
+      pitSwapJustDone = null;
       return f;
     },
     getMass: () => cachedTotalMass,

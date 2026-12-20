@@ -13,8 +13,9 @@
  *  5) Live F1 Tactics: Undercut, Rival Cover, Position/Lead Management, Clean-Air Overcut & Critical Tire Rescue
  */
 
-// 暂时冻结 AI 进站换装（换轮组/换改装件）能力，保留玩家手动「进站预配 (+1s)」功能；后续随时可改为 true 重新开启
-const AI_ALLOW_PIT_SWAP = false;
+// AI 进站换胎种类（软胎S / 中性M / 硬胎H）已开放且不额外加时；进站改配重/换改装件仍保持冻结
+const AI_ALLOW_TIRE_CHOICE = true;
+const AI_ALLOW_MOD_SWAP = false;
 
 // 刀锋轮(ceramic)=软胎 S(快但磨损快 1.35x), 标准胎=中性 M(1.0x), 大脚轮(monster)=硬胎 H(耐用 0.65x)
 const COMPOUND_PRIOR_WEAR_PER_LAP = {
@@ -174,6 +175,15 @@ export function createF1Strategist() {
         m.pitStopsDone++;
         m.stintStartWear = wear;
         m.stintStartDist = totalDist;
+        // 出站后若更换了新配方轮胎，按当前赛道实测磨损倍率平滑切换到新配方的基准胎耗
+        const newWheel = (ent.getWheelType && ent.getWheelType()) || (carConfigs[idx] && carConfigs[idx].wheel) || 'standard';
+        const prevPrior = m.lastWheelPrior || (COMPOUND_PRIOR_WEAR_PER_LAP[newWheel] || 0.122);
+        const newPrior = COMPOUND_PRIOR_WEAR_PER_LAP[newWheel] || 0.122;
+        if (Math.abs(newPrior - prevPrior) > 1e-4) {
+          const trackRatio = Math.max(0.65, Math.min(1.55, m.estWearPerLap / prevPrior));
+          m.estWearPerLap = Math.max(0.045, Math.min(0.38, newPrior * trackRatio));
+        }
+        m.lastWheelPrior = newPrior;
         const pitDuration = raceTime - m.pitEnterTime;
         if (pitDuration > 2.0 && pitDuration < 16.0) {
           const normalTransit = (pz.exitEnd - pz.entryStart) / Math.max(22, (carSpeeds[idx] || 110) / 3.6);
@@ -184,8 +194,9 @@ export function createF1Strategist() {
 
       const stintLaps = (totalDist - m.stintStartDist) / lapLen;
       if (stintLaps >= 0.35 && wear < m.stintStartWear - 0.01) {
-        const wheel = (carConfigs[idx] && carConfigs[idx].wheel) || 'standard';
+        const wheel = (ent.getWheelType && ent.getWheelType()) || (carConfigs[idx] && carConfigs[idx].wheel) || 'standard';
         const prior = COMPOUND_PRIOR_WEAR_PER_LAP[wheel] || 0.122;
+        m.lastWheelPrior = prior;
         const emp = (m.stintStartWear - wear) / stintLaps;
         const blend = Math.min(0.82, stintLaps * 0.45);
         m.estWearPerLap = Math.max(0.045, Math.min(0.38, emp * blend + prior * (1.0 - blend)));
@@ -268,46 +279,10 @@ export function createF1Strategist() {
 
       const pastPitEntry = sCur > pz.entryStart + 1.5;
 
-      // --- A. Multi-Stop Convex DP with Fresh-Air -20%..-30% & Stage-2 Flow + Optional +1s Pit Wheel & Mod Swap ---
+      // --- A. Game-Native Race Situation Analysis FIRST (so tire compound selection knows traffic, lead, & clean air!) ---
       const wearAtPitEntry = Math.max(0, wear - Math.max(0, (pz.entryStart - sCur) / lapLen) * stayWearRate);
       const userLockedPitSetup = !!(cfg.pitSetup && cfg.pitSetup.enabled);
-      const keepWheelTotal = calibratedPitLossSec + optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, lapsAfterThis, calibratedPitLossSec);
-      let pitNowTotal = keepWheelTotal;
-      let chosenPitWheel = liveWheel;
-      let wheelGainSec = 0;
 
-      if (AI_ALLOW_PIT_SWAP && !userLockedPitSetup && lapsAfterThis >= 1) {
-        const candidates = ['ceramic', 'standard', 'monster'];
-        const wearRatioScale = m.estWearPerLap / (COMPOUND_PRIOR_WEAR_PER_LAP[liveWheel] || 0.122);
-        for (let ci = 0; ci < candidates.length; ci++) {
-          const candW = candidates[ci];
-          if (candW === liveWheel) continue;
-          const candLap = normalizedBaseLap * COMPOUND_PACE_MULT[candW];
-          const candWear = Math.max(0.05, Math.min(0.35, COMPOUND_PRIOR_WEAR_PER_LAP[candW] * wearRatioScale * 0.90));
-          const candTotalNoFee = calibratedPitLossSec + optimalFreshFinishTime(candLap, candWear, lapsAfterThis, calibratedPitLossSec);
-          const gain = keepWheelTotal - candTotalNoFee;
-          if (gain > wheelGainSec) {
-            wheelGainSec = gain;
-            chosenPitWheel = candW;
-          }
-        }
-      }
-
-      let bestStayOutTotal = stintTime(stayLapBase, wearAtPitEntry, stayWearRate, lapsAfterThis);
-      let bestPlannedPitLap = 0;
-
-      for (let waitLaps = 1; waitLaps < lapsAfterThis; waitLaps++) {
-        const tStay =
-          stintTime(stayLapBase, wearAtPitEntry, stayWearRate, waitLaps) +
-          calibratedPitLossSec +
-          optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, lapsAfterThis - waitLaps, calibratedPitLossSec);
-        if (tStay < bestStayOutTotal) {
-          bestStayOutTotal = tStay;
-          bestPlannedPitLap = curLap + waitLaps;
-        }
-      }
-
-      // --- B. Game-Native Race Situation Analysis (Slipstream Trains, Rejoin Pack, Rivals) ---
       const myDist = getCarTotalDist(idx);
       const mySpdMs = Math.max(16, (carSpeeds[idx] || avgFieldKmh) / 3.6);
       const pitLossDist = calibratedPitLossSec * mySpdMs;
@@ -370,48 +345,103 @@ export function createF1Strategist() {
 
       const isLeader = carsAheadTotal === 0;
 
-      // --- B2. Situational Pit-Stop Mod Package Optimizer (shares the SAME +1.0s swap fee with wheel change!) ---
+      // --- B. Multi-Stop Convex DP + Situation & Lap-Aware Tire Compound Selector (0s extra stop penalty!) ---
+      const wearRatioScale = Math.max(0.65, Math.min(1.55, m.estWearPerLap / (COMPOUND_PRIOR_WEAR_PER_LAP[liveWheel] || 0.122)));
+      // 出站后预期空气环境：领跑/空旷干净空气省胎 (-20%..-30%)，汇入车阵脏空气+缠斗蹭胎磨损略高
+      const expectRejoinCleanAir = (isLeader && rivalBehindGap > 35) || (rejoinFastDraftTargets === 0 && rejoinSlowJamCount === 0 && closestAheadGap > 65);
+      const postPitAirWearMult = expectRejoinCleanAir ? 0.78 : (rejoinSlowJamCount > 0 ? 1.04 : 0.96);
+
+      function evaluateCompoundForLaps(candW, remLaps) {
+        const candLap = normalizedBaseLap * (COMPOUND_PACE_MULT[candW] || 1.0);
+        const candWear = Math.max(0.048, Math.min(0.36, (COMPOUND_PRIOR_WEAR_PER_LAP[candW] || 0.122) * wearRatioScale * postPitAirWearMult));
+        let scoreSec = optimalFreshFinishTime(candLap, candWear, remLaps, calibratedPitLossSec);
+        // 局势战术修正：
+        // 1) 短程冲刺 / 追击超车 / Undercut：软胎 S 瞬间爆发力更利于抢位与甩开对手
+        if (candW === 'ceramic' && (remLaps <= 3 || (!isLeader && closestAheadGap < 65) || closeRivalPitting)) {
+          scoreSec -= (remLaps <= 3 ? 0.38 : 0.22);
+        }
+        // 2) 领跑且身后紧咬的收官阶段：避免换上偏慢的硬胎 H 被对手轻松生吃
+        if (candW === 'monster' && isLeader && rivalBehindGap < 48 && remLaps <= 5) {
+          scoreSec += 0.38;
+        }
+        // 3) 中长赛段深陷车阵脏空气：中性 M / 硬胎 H 抗缠斗蹭胎容错更高
+        if (!expectRejoinCleanAir && remLaps >= 6 && (candW === 'standard' || candW === 'monster')) {
+          scoreSec -= 0.18;
+        }
+        return scoreSec;
+      }
+
+      const keepWheelTotal = calibratedPitLossSec + evaluateCompoundForLaps(liveWheel, lapsAfterThis);
+      let pitNowTotal = keepWheelTotal;
+      let chosenPitWheel = liveWheel;
+      let wheelGainSec = 0;
+
+      if (AI_ALLOW_TIRE_CHOICE && !userLockedPitSetup && lapsAfterThis >= 1) {
+        const candidates = ['ceramic', 'standard', 'monster'];
+        let bestCompTotal = keepWheelTotal;
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const candW = candidates[ci];
+          const candTotal = calibratedPitLossSec + evaluateCompoundForLaps(candW, lapsAfterThis);
+          // 换胎种类 0s 额外罚时：只有当其他配方比当前配方快至少 0.15s 时才切换，避免临界点反复横跳
+          const switchMargin = candW === liveWheel ? 0 : 0.15;
+          if (candTotal + switchMargin < bestCompTotal) {
+            bestCompTotal = candTotal;
+            chosenPitWheel = candW;
+          }
+        }
+        wheelGainSec = Math.max(0, keepWheelTotal - bestCompTotal);
+        pitNowTotal = bestCompTotal;
+      }
+
+      let bestStayOutTotal = stintTime(stayLapBase, wearAtPitEntry, stayWearRate, lapsAfterThis);
+      let bestPlannedPitLap = 0;
+
+      for (let waitLaps = 1; waitLaps < lapsAfterThis; waitLaps++) {
+        const remAfterWait = lapsAfterThis - waitLaps;
+        let bestFutureFinish = optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, remAfterWait, calibratedPitLossSec);
+        if (AI_ALLOW_TIRE_CHOICE && !userLockedPitSetup) {
+          const cands = ['ceramic', 'standard', 'monster'];
+          for (let ci = 0; ci < cands.length; ci++) {
+            const tCand = evaluateCompoundForLaps(cands[ci], remAfterWait);
+            if (tCand < bestFutureFinish) bestFutureFinish = tCand;
+          }
+        }
+        const tStay =
+          stintTime(stayLapBase, wearAtPitEntry, stayWearRate, waitLaps) +
+          calibratedPitLossSec +
+          bestFutureFinish;
+        if (tStay < bestStayOutTotal) {
+          bestStayOutTotal = tStay;
+          bestPlannedPitLap = curLap + waitLaps;
+        }
+      }
+
+      // --- B2. Optional Situational Mod Package Optimizer (frozen while AI_ALLOW_MOD_SWAP = false) ---
       let targetMods = mods.slice();
       let modGainSec = 0;
-      let wantPitPackageSwap = false;
-      let finalPitWheel = liveWheel;
+      let wantPitModSwap = false;
+      let finalPitWheel = chosenPitWheel;
 
-      if (AI_ALLOW_PIT_SWAP && !userLockedPitSetup && lapsAfterThis >= 1) {
+      if (AI_ALLOW_MOD_SWAP && !userLockedPitSetup && lapsAfterThis >= 1) {
         const desired = [];
         const isFinalSprint = lapsAfterThis <= 2;
         const inTrafficOrChasing = !isLeader || rejoinFastDraftTargets > 0 || rejoinSlowJamCount > 0;
         const isTwistyTrack = spline.id === 'silverstone' || spline.id === 'f1gravity';
 
-        // 1) 晶体GT尾翼（-30% 风阻 + 稳姿）：几乎所有高节奏赛段的核心首选
         desired.push('spoiler');
-        // 2) 冲刺/短赛段或出站抢位置：装上全新「定时推进器」出站 2 秒后瞬间弹射弥补进站损失！
-        if (isFinalSprint || lapsAfterThis <= 4 || closeRivalPitting) {
-          desired.push('spring');
-        }
-        // 3) 追击/车阵中必带「弹射超车门」；单飞领跑无前车时果断卸下超车门换成纯速度/防磨件！
-        if (inTrafficOrChasing) {
-          desired.push('doors');
-        } else {
-          desired.push('soap');
-        }
-        // 补满 3 个槽位：刀锋软胎在多弯赛道配磁力吸轨稳抓地防滑磨胎，其余补洗洁精涂层减阻防蹭墙
+        if (isFinalSprint || lapsAfterThis <= 4 || closeRivalPitting) desired.push('spring');
+        if (inTrafficOrChasing) desired.push('doors');
+        else desired.push('soap');
         if (desired.length < 3) {
-          const nextWheelCandidate = wheelGainSec > 0.35 ? chosenPitWheel : liveWheel;
-          if (nextWheelCandidate === 'ceramic' && isTwistyTrack && !desired.includes('magnet')) {
-            desired.push('magnet');
-          } else if (!desired.includes('soap')) {
-            desired.push('soap');
-          } else if (!desired.includes('doors')) {
-            desired.push('doors');
-          }
+          if (chosenPitWheel === 'ceramic' && isTwistyTrack && !desired.includes('magnet')) desired.push('magnet');
+          else if (!desired.includes('soap')) desired.push('soap');
+          else if (!desired.includes('doors')) desired.push('doors');
         }
         targetMods = desired.slice(0, 3);
 
-        // 计算这套进站改装包相对当前装备的等效收益（秒）
         const hadMod = (id) => mods.includes(id);
         const wantMod = (id) => targetMods.includes(id);
         if (wantMod('spoiler') && !hadMod('spoiler')) modGainSec += 0.62 * Math.min(lapsAfterThis, 6);
-        // 每次进站重装/刷新推进器都能获得一次全新 +120 弹射脉冲（约抵消 1.35s 进站损失！）
         if (wantMod('spring')) modGainSec += 1.35;
         if (wantMod('doors') && !hadMod('doors') && inTrafficOrChasing) modGainSec += 0.42 * Math.min(lapsAfterThis, 5);
         if (!wantMod('doors') && hadMod('doors') && !inTrafficOrChasing) modGainSec += 0.15;
@@ -420,12 +450,9 @@ export function createF1Strategist() {
           modGainSec += 0.20 * Math.min(lapsAfterThis, 5);
         }
 
-        const totalSwapGain = wheelGainSec + modGainSec;
-        // 轮组 + 改装共享同一笔 +1.0s 停站代价：只要综合净收益 > 1.35s（扣除 1.0s 后仍净赚 > 0.35s）就果断执行进站换装！
-        if (totalSwapGain > 1.35) {
-          wantPitPackageSwap = true;
-          finalPitWheel = wheelGainSec > 0.25 ? chosenPitWheel : liveWheel;
-          pitNowTotal = keepWheelTotal - totalSwapGain + 1.0;
+        if (modGainSec > 1.35) {
+          wantPitModSwap = true;
+          pitNowTotal = pitNowTotal - modGainSec + 1.0;
         }
       }
 
@@ -524,16 +551,22 @@ export function createF1Strategist() {
 
       if (!pastPitEntry && sCur >= 240) {
         if (wantBox && !pReq) {
-          // 若 AI 评估出花 +1.0s 换轮组/改装包更划算（且玩家未手动锁定进站预配），自动预约整套进站改装方案！
+          // 仅更换轮胎配方（软S/中性M/硬H）无需额外 +1s！若玩家未手动锁定进站预配，AI 自动按局势与剩余圈数选胎！
           let swapTag = '';
-          if (AI_ALLOW_PIT_SWAP && wantPitPackageSwap && !userLockedPitSetup && ent.setNextPitSetup) {
-            ent.setNextPitSetup({ enabled: true, wheel: finalPitWheel, mods: targetMods });
-            const modShort = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
-            const wTag = finalPitWheel !== liveWheel
-              ? (finalPitWheel === 'ceramic' ? '软胎S' : finalPitWheel === 'monster' ? '硬胎H' : '中性M')
-              : '';
-            const mTag = targetMods.map((id) => modShort[id] || id).join('+');
-            swapTag = ` +换装(${wTag ? wTag + '/' : ''}${mTag})`;
+          if (!userLockedPitSetup && ent.setNextPitSetup) {
+            const wName = finalPitWheel === 'ceramic' ? '软胎S' : finalPitWheel === 'monster' ? '硬胎H' : '中性M';
+            if (AI_ALLOW_MOD_SWAP && wantPitModSwap) {
+              ent.setNextPitSetup({ enabled: true, wheel: finalPitWheel, mods: targetMods });
+              const modShort = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
+              const mTag = targetMods.map((id) => modShort[id] || id).join('+');
+              swapTag = ` +换装(${wName}/${mTag})`;
+            } else if (AI_ALLOW_TIRE_CHOICE && finalPitWheel !== liveWheel) {
+              ent.setNextPitSetup({ enabled: true, wheel: finalPitWheel });
+              swapTag = ` · 换${wName}`;
+            } else {
+              // 沿用当前配方换新胎，清除旧的 AI 临时预配
+              ent.setNextPitSetup(null);
+            }
           }
           ent.requestPit(true);
           if (m.lastDecisionLap !== curLap) {

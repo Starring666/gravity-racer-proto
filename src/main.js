@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=161';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=161';
-import { GhostSystem } from './ghost.js?v=161';
-import { drawAttitudeHUD } from './hud.js?v=161';
-import { LATEST_BUILD } from './changelog.js?v=161';
-import { createF1Strategist } from './ai_strategist.js?v=161';
-import { createCrystalShardFX } from './fx.js?v=161';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=162';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=162';
+import { GhostSystem } from './ghost.js?v=162';
+import { drawAttitudeHUD } from './hud.js?v=162';
+import { LATEST_BUILD } from './changelog.js?v=162';
+import { createF1Strategist } from './ai_strategist.js?v=162';
+import { createCrystalShardFX } from './fx.js?v=162';
 
 const f1Strategist = createF1Strategist();
 
@@ -1094,14 +1094,19 @@ function animate(now) {
           tel.wallPressNorm || 1.0
         );
       }
-      if (ent.consumePitSwapFlag && ent.consumePitSwapFlag()) {
+      const swapKind = ent.consumePitSwapFlag ? ent.consumePitSwapFlag() : null;
+      if (swapKind) {
         if (state.carConfigs[idx]?.pitSetup) state.carConfigs[idx].pitSetup.enabled = false;
         const wNow = ent.getWheelType ? ent.getWheelType() : 'standard';
         const wName = wNow === 'ceramic' ? '软胎S' : wNow === 'monster' ? '硬胎H' : '中性M';
-        const mNow = ent.getActiveMods ? ent.getActiveMods() : [];
-        const mMap = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
-        const mStr = mNow.length > 0 ? mNow.map((id) => mMap[id] || id).join('+') : '无改装';
-        showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`);
+        if (swapKind === 'setup') {
+          const mNow = ent.getActiveMods ? ent.getActiveMods() : [];
+          const mMap = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
+          const mStr = mNow.length > 0 ? mNow.map((id) => mMap[id] || id).join('+') : '无改装';
+          showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`);
+        } else {
+          showPitBanner(`🛞 ${CAR_META[idx].code} 进站换胎完成 · 切换${wName}`);
+        }
         updatePitSetupUI();
         updateF1Leaderboard();
       }
@@ -1383,8 +1388,8 @@ function updatePitSetupUI() {
     btnPitSetupEnable.classList.toggle('active', !!ps.enabled);
     if (pitSetupEnableTitle) {
       pitSetupEnableTitle.textContent = ps.enabled
-        ? '🔧 下次进站启用改装 (+1.0s)：已开启'
-        : '下次进站启用改装 (+1.0s)：关';
+        ? '🔧 下次进站启用预配：已开启'
+        : '下次进站启用预配：关';
     }
   }
 }

@@ -183,12 +183,12 @@
       <h2>调校模式 SETUP TARGET</h2>
       <div class="segmented" id="tune-mode-selector">
         <button data-tune-mode="garage" class="active" type="button">发车调校</button>
-        <button data-tune-mode="pit" type="button">进站预配 (+1s)</button>
+        <button data-tune-mode="pit" type="button">进站预配</button>
       </div>
       <div id="pit-setup-controls" class="pit-setup-controls hidden">
         <button id="btn-pit-setup-enable" class="option-card pit-enable-card" type="button">
-          <span class="opt-title" id="pit-setup-enable-title">下次进站启用改装 (+1.0s)：关</span>
-          <span class="opt-sub">开启后进站多停 1 秒，热切换下方预配的配重/轮组/改装（不重置比赛）</span>
+          <span class="opt-title" id="pit-setup-enable-title">下次进站启用预配：关</span>
+          <span class="opt-sub">仅换轮胎种类不加时；改配重/质心/改装件额外 +1.0s（不重置比赛）</span>
         </button>
         <button id="btn-pit-setup-copy" class="chip-btn pit-copy-btn" type="button">同步当前发车配置</button>
       </div>
@@ -300,6 +300,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=161"></script>
+  <script type="module" src="./src/main.js?v=162"></script>
 </body>
 </html>
