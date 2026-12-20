@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=140';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=140';
-import { GhostSystem } from './ghost.js?v=140';
-import { drawAttitudeHUD } from './hud.js?v=140';
-import { LATEST_BUILD } from './changelog.js?v=140';
-import { createF1Strategist } from './ai_strategist.js?v=140';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=141';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=141';
+import { GhostSystem } from './ghost.js?v=141';
+import { drawAttitudeHUD } from './hud.js?v=141';
+import { LATEST_BUILD } from './changelog.js?v=141';
+import { createF1Strategist } from './ai_strategist.js?v=141';
 
 const f1Strategist = createF1Strategist();
 
@@ -448,6 +448,14 @@ function ensureF1RowNode(idx) {
     <span class="f1-code">${meta.code}</span>
     <span class="f1-ai-badge">AI</span>
     <span class="f1-gap">P1</span>
+    <span class="f1-tire-wrap" title="轮胎剩余寿命">
+      <svg class="f1-tire-svg" viewBox="0 0 28 28" aria-hidden="true">
+        <circle class="f1-tire-body" cx="14" cy="14" r="9.2"></circle>
+        <circle class="f1-tire-ring-bg" cx="14" cy="14" r="11.6"></circle>
+        <circle class="f1-tire-ring-fg" cx="14" cy="14" r="11.6" stroke-dasharray="72.885" stroke-dashoffset="0"></circle>
+      </svg>
+      <span class="f1-tire-letter">M</span>
+    </span>
     <span class="f1-finish-flag" aria-hidden="true"></span>
     <span class="f1-fl-badge" title="最快圈速 (Fastest Lap)">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -458,13 +466,13 @@ function ensureF1RowNode(idx) {
         <polyline points="12 13.5 15.8 10.2"></polyline>
       </svg>
     </span>
-    <span class="f1-wear-track"><span class="f1-wear-fill"></span></span>
   `;
   f1RowsEl.appendChild(row);
   row._posEl = row.querySelector('.f1-pos');
   row._gapEl = row.querySelector('.f1-gap');
-  row._wearTrackEl = row.querySelector('.f1-wear-track');
-  row._wearFillEl = row.querySelector('.f1-wear-fill');
+  row._tireWrapEl = row.querySelector('.f1-tire-wrap');
+  row._tireRingEl = row.querySelector('.f1-tire-ring-fg');
+  row._tireLetterEl = row.querySelector('.f1-tire-letter');
   f1RowNodes.set(idx, row);
   return row;
 }
@@ -551,11 +559,16 @@ function updateF1Leaderboard() {
     const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
     const wear = ent && ent.getTireWear ? ent.getTireWear() : 1.0;
 
-    if (row._wearTrackEl && row._wearFillEl) {
-      row._wearTrackEl.style.display = isLoop ? 'block' : 'none';
+    if (row._tireWrapEl && row._tireRingEl && row._tireLetterEl) {
+      row._tireWrapEl.style.display = isLoop ? 'inline-flex' : 'none';
       if (isLoop) {
-        row._wearFillEl.style.width = `${Math.round(wear * 100)}%`;
-        row._wearFillEl.style.backgroundColor = wear > 0.60 ? '#22c55e' : wear > 0.30 ? '#f59e0b' : '#ef4444';
+        const clampedWear = Math.max(0, Math.min(1, wear));
+        const ringCirc = 72.885; // 2 * PI * 11.6
+        row._tireRingEl.style.strokeDashoffset = (ringCirc * (1 - clampedWear)).toFixed(2);
+        const ringColor = clampedWear > 0.60 ? '#22c55e' : clampedWear > 0.30 ? '#f59e0b' : '#ef4444';
+        row._tireRingEl.style.stroke = ringColor;
+        const wType = state.carConfigs[e.idx]?.wheel || 'standard';
+        row._tireLetterEl.textContent = wType === 'ceramic' ? 'H' : wType === 'monster' ? 'S' : 'M';
       }
     }
 

@@ -366,7 +366,7 @@ body.panel-collapsed .hud-top {
   top: 76px;
   left: 16px;
   z-index: 18;
-  width: 166px;
+  width: 190px;
   --f1-row-h: 32px;
   background: transparent;
   border-radius: 0;
@@ -686,21 +686,56 @@ body.panel-collapsed .hud-top {
   letter-spacing: 0.06em;
 }
 
-.f1-wear-track {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  pointer-events: none;
+.f1-tire-wrap {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
 }
 
-.f1-wear-fill {
-  height: 100%;
+.f1-tire-svg {
   width: 100%;
-  background: #22c55e;
-  transition: width 0.15s linear, background-color 0.25s ease;
+  height: 100%;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.f1-tire-body {
+  fill: #1b1d27;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 1;
+}
+
+.f1-tire-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 2.5;
+}
+
+.f1-tire-ring-fg {
+  fill: none;
+  stroke: #22c55e;
+  stroke-width: 2.5;
+  stroke-linecap: butt;
+  transition: stroke-dashoffset 0.16s linear, stroke 0.25s ease;
+}
+
+.f1-tire-letter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  pointer-events: none;
 }
 
 .f1-gap.finished {
@@ -1297,7 +1332,7 @@ input[type="range"] {
 /* Mobile Portrait: Smaller Compact F1 Timing Tower */
 @media (max-width: 680px) and (orientation: portrait) {
   .f1-board {
-    width: 132px;
+    width: 152px;
     top: 108px;
     left: 8px;
     --f1-row-h: 24px;
@@ -1344,6 +1379,16 @@ input[type="range"] {
 
   .f1-gap {
     font-size: 9.5px;
+  }
+
+  .f1-tire-wrap {
+    width: 17px;
+    height: 17px;
+    margin-left: 1px;
+  }
+
+  .f1-tire-letter {
+    font-size: 8px;
   }
 
   .f1-fl-badge,
