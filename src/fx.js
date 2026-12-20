@@ -10,6 +10,9 @@ import * as THREE from 'three';
  * 2) Shared Soft Underbody Contact AO Shadow Texture (1 quad per car, zero overhead)
  */
 
+// 暂存开关：独角兽蹭墙羽翼特效（v1.60 完整贴图与 Shader 已保留，日后改为 true 即可一键恢复）
+export const ENABLE_WALL_RUB_WINGS = false;
+
 let _cachedContactShadowTex = null;
 let _cachedUnicornWingTex = null;
 
@@ -169,6 +172,9 @@ const WING_FRAG = /* glsl */`
  * with solid-root -> fragmented-tip aerodynamic shedding and independent 3-blade root flutter.
  */
 export function attachUnicornWallWings(rootGroup) {
+  if (!ENABLE_WALL_RUB_WINGS) {
+    return { update() {}, reset() {} };
+  }
   const wingTex = getUnicornWingTexture();
 
   // Single clean aerodynamic wing plane: root anchored at (0, 0, 0), sweeping sleekly backward along -X!

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=160';
-import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=160';
+import { WHEELS, MODS } from './parts.js?v=161';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=161';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
