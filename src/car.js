@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=144';
+import { WHEELS, MODS } from './parts.js?v=145';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1922,7 +1922,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitState = 'none';     // 'none' | 'entering' | 'in_pit' | 'pulling_in' | 'stopping' | 'pulling_out' | 'exiting'
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
-  let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.60s so it never stalls!)
+  let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.40s so it never stalls!)
+  let cleanAirTime = 0;      // 连续干净空气散热充能计时 (0..8s -> -20% 平滑加深至 -30%，进脏空气 5x 速回落)
   const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
@@ -2732,7 +2733,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           // 轻蹭墙约 +40%，高速重压墙约 +120%，被旁车死死夹在墙上最高 +270%（纯胎耗惩罚，零减速影响！）
           wallPenalty = 0.35 + Math.min(2.75, wallPressure) * 0.85;
         }
-        const freshAirWearMult = draftFactor < 0.05 ? 0.80 : 1.0;
+        // 连续干净空气散热充能：刚入干净空气 -20%，连续 0..8s 平滑加深至 -30%；一旦进脏空气以 5x 速度迅速升温回落！
+        if (draftFactor < 0.05) {
+          cleanAirTime = Math.min(8.0, cleanAirTime + dt);
+        } else {
+          cleanAirTime = Math.max(0.0, cleanAirTime - dt * 5.0);
+        }
+        const cleanAirBonus = cleanAirTime / 8.0; // 0..1
+        const freshAirWearMult = draftFactor < 0.05 ? (0.80 - 0.10 * cleanAirBonus) : 1.0;
         const wearDelta = speed * dt * 0.000145 * compoundWearRate * freshAirWearMult * (1.0 + turnPenalty + slidePenalty + wallPenalty);
         tireWear = Math.max(0.0, tireWear - wearDelta);
       }
@@ -3001,6 +3009,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     _telOut.isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
     _telOut.rubbingWall = rubbingWall;
     _telOut.draftFactor = draftFactor;
+    _telOut.cleanAirTime = cleanAirTime;
     _telOut.iceRemain = iceRemain;
     _telOut.magnetActive = magnetActive;
     _telOut.doorActive = doorActive;

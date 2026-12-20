@@ -203,6 +203,7 @@ export function createF1Strategist() {
       const wear = ent.getTireWear ? ent.getTireWear() : 1.0;
       const tel = rs.telemetry;
       const curDraft = (tel && tel.draftFactor) || 0;
+      const curCleanAirTime = (tel && tel.cleanAirTime) || 0;
       const inFreshAir = curDraft < 0.05;
       const sCur = carS[idx] || 0;
       const curLap = rs.lap || 1;
@@ -216,10 +217,12 @@ export function createF1Strategist() {
       const hasSpoiler = mods.includes('spoiler');
       const emergencyWearFloor = hasSpoiler ? 0.14 : 0.17;
 
-      // Effective wear rate accounts for the real -20% Fresh Air Tire Saving mechanic!
-      const stayWearRate = inFreshAir ? m.estWearPerLap * 0.80 : m.estWearPerLap;
-      // Post-pit fresh stint assumes blended air (0.92x) unless we predict rejoining a draft train
-      const postPitBaseWearRate = m.estWearPerLap * 0.92;
+      // Effective wear rate accounts for the real -20% .. -30% sustained Fresh Air Tire Saving mechanic!
+      const freshSavingMult = 0.80 - 0.10 * Math.min(1.0, curCleanAirTime / 8.0);
+      const freshPctLabel = Math.round((1.0 - freshSavingMult) * 100);
+      const stayWearRate = inFreshAir ? m.estWearPerLap * freshSavingMult : m.estWearPerLap;
+      // Post-pit fresh stint assumes blended air (0.90x) unless we predict rejoining a draft train
+      const postPitBaseWearRate = m.estWearPerLap * 0.90;
 
       m.projectedFinishWear = Math.max(0, wear - totalLapsLeft * stayWearRate);
 
@@ -410,9 +413,9 @@ export function createF1Strategist() {
           reason = '避开出站残胎慢车阵 · 延后1圈';
           m.plannedPitLap = curLap + 1;
         } else if (inFreshAir && bestPlannedPitLap === 0) {
-          reason = '新鲜空气省胎(-20%) · 计划不进站';
+          reason = `新鲜空气省胎(-${freshPctLabel}%) · 计划不进站`;
         } else if (inFreshAir && bestPlannedPitLap > 0) {
-          reason = `新鲜空气省胎(-20%) · 计划第 ${bestPlannedPitLap} 圈进站`;
+          reason = `新鲜空气省胎(-${freshPctLabel}%) · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else if (bestPlannedPitLap > 0) {
           reason = `尾流跟跑中 · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else {
