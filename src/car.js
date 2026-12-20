@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=145';
+import { WHEELS, MODS } from './parts.js?v=146';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1923,7 +1923,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
   let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.40s so it never stalls!)
-  let cleanAirTime = 0;      // 连续干净空气散热充能计时 (0..8s -> -20% 平滑加深至 -30%，进脏空气 5x 速回落)
+  let cleanAirTime = 0;      // 连续干净空气计时 (0..8s 省胎 -20%->-30%；8..16s 满额后再持续 8s 激活微幅速度加成；进脏空气 5x 速回落)
   const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
@@ -2450,13 +2450,25 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const wearLossAero = 1.0 - tireWear;
       effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
       // 尾流减阻（满胎最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
-      const dragMult = 1.0 - 0.624 * effDraftFactor;
+      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发轻微速度加成（-10% 风阻 + 0.85*mass 柔和推进，约 +3~5 km/h）
+      const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
+        ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
+        : 0.0;
+      const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.10 * cleanAirSpeedBonus);
       const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLossAero * wearLossAero * mass * 4.2) : 0;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult + wearScrubF);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
         true
       );
+
+      if (cleanAirSpeedBonus > 0.01) {
+        const flowF = mass * 0.85 * cleanAirSpeedBonus;
+        body.addForce(
+          { x: fwdW.x * flowF, y: fwdW.y * flowF, z: fwdW.z * flowF },
+          true
+        );
+      }
 
       if (effDraftFactor > 0.02) {
         const draftBoostF = Math.min(mass * 11.09, (mass * 4.16 + 0.00624 * speed * speed) * effDraftFactor);
@@ -2733,13 +2745,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           // 轻蹭墙约 +40%，高速重压墙约 +120%，被旁车死死夹在墙上最高 +270%（纯胎耗惩罚，零减速影响！）
           wallPenalty = 0.35 + Math.min(2.75, wallPressure) * 0.85;
         }
-        // 连续干净空气散热充能：刚入干净空气 -20%，连续 0..8s 平滑加深至 -30%；一旦进脏空气以 5x 速度迅速升温回落！
+        // 连续干净空气两阶段充能：
+        // 阶段 1 (0..8s)：省胎从 -20% 平滑加深至 -30%；
+        // 阶段 2 (8..16s)：满 -30% 后再持续 8s，激活微幅干净空气速度加成；一旦进脏空气以 5x 速度回落！
         if (draftFactor < 0.05) {
-          cleanAirTime = Math.min(8.0, cleanAirTime + dt);
+          cleanAirTime = Math.min(16.0, cleanAirTime + dt);
         } else {
           cleanAirTime = Math.max(0.0, cleanAirTime - dt * 5.0);
         }
-        const cleanAirBonus = cleanAirTime / 8.0; // 0..1
+        const cleanAirBonus = Math.min(1.0, cleanAirTime / 8.0); // 0..1
         const freshAirWearMult = draftFactor < 0.05 ? (0.80 - 0.10 * cleanAirBonus) : 1.0;
         const wearDelta = speed * dt * 0.000145 * compoundWearRate * freshAirWearMult * (1.0 + turnPenalty + slidePenalty + wallPenalty);
         tireWear = Math.max(0.0, tireWear - wearDelta);

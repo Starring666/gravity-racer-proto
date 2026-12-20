@@ -369,9 +369,10 @@ export function createF1Strategist() {
         : 0;
 
       // 6) Clean-Air Fresh-Tire Extension Bonus:
-      //    When leading or cruising in clean air (-15% wear!), prefer extending slightly unless pit gain is decisive
-      const cleanAirHoldPenalty = (inFreshAir && wearAtPitEntry > 0.42 && !closeRivalPitting)
-        ? (isLeader ? 0.45 : 0.25)
+      //    When leading or cruising in clean air (-20%..-30% wear, plus speed rhythm bonus at >=16s!), prefer extending slightly unless pit gain is decisive
+      const hasFlowSpeedBonus = inFreshAir && curCleanAirTime >= 15.5;
+      const cleanAirHoldPenalty = (inFreshAir && wearAtPitEntry > 0.38 && !closeRivalPitting)
+        ? ((isLeader ? 0.45 : 0.25) + (hasFlowSpeedBonus ? 0.30 : 0))
         : 0;
 
       // Total net pit utility (> 0.25s => BOX THIS LAP!)
@@ -413,9 +414,9 @@ export function createF1Strategist() {
           reason = '避开出站残胎慢车阵 · 延后1圈';
           m.plannedPitLap = curLap + 1;
         } else if (inFreshAir && bestPlannedPitLap === 0) {
-          reason = `新鲜空气省胎(-${freshPctLabel}%) · 计划不进站`;
+          reason = hasFlowSpeedBonus ? '新鲜空气满省胎(-30%+微提速) · 不进站' : `新鲜空气省胎(-${freshPctLabel}%) · 计划不进站`;
         } else if (inFreshAir && bestPlannedPitLap > 0) {
-          reason = `新鲜空气省胎(-${freshPctLabel}%) · 计划第 ${bestPlannedPitLap} 圈进站`;
+          reason = hasFlowSpeedBonus ? `新鲜空气满省胎(-30%+微提速) · 第 ${bestPlannedPitLap} 圈进站` : `新鲜空气省胎(-${freshPctLabel}%) · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else if (bestPlannedPitLap > 0) {
           reason = `尾流跟跑中 · 计划第 ${bestPlannedPitLap} 圈进站`;
         } else {
