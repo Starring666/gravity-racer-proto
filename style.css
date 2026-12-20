@@ -721,7 +721,62 @@ body.panel-collapsed .hud-top {
   stroke: #22c55e;
   stroke-width: 2.5;
   stroke-linecap: butt;
-  transition: stroke-dashoffset 0.16s linear, stroke 0.25s ease;
+  transition: stroke-dashoffset 0.16s linear, stroke 0.25s ease, filter 0.35s ease;
+}
+
+.f1-tire-pulse-glow,
+.f1-tire-pulse-core {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.f1-tire-pulse-glow {
+  stroke: rgba(165, 243, 252, 0.58);
+  stroke-width: 2.9;
+  stroke-dasharray: 22 50.885;
+}
+
+.f1-tire-pulse-core {
+  stroke: rgba(255, 255, 255, 0.94);
+  stroke-width: 1.8;
+  stroke-dasharray: 9 63.885;
+}
+
+.f1-tire-wrap.clean-flow .f1-tire-ring-fg {
+  animation: f1TireRingBreathe 2.6s ease-in-out infinite;
+}
+
+.f1-tire-wrap.clean-flow .f1-tire-pulse-glow {
+  opacity: 1;
+  animation: f1TirePulseFlow 2.6s linear infinite;
+}
+
+.f1-tire-wrap.clean-flow .f1-tire-pulse-core {
+  opacity: 1;
+  animation: f1TirePulseFlowCore 2.6s linear infinite;
+}
+
+.f1-tire-wrap.clean-flow .f1-tire-letter {
+  color: #ecfeff;
+  text-shadow: 0 0 5px rgba(103, 232, 249, 0.72);
+}
+
+@keyframes f1TirePulseFlow {
+  from { stroke-dashoffset: 0; }
+  to   { stroke-dashoffset: -72.885; }
+}
+
+@keyframes f1TirePulseFlowCore {
+  from { stroke-dashoffset: -6.5; }
+  to   { stroke-dashoffset: -79.385; }
+}
+
+@keyframes f1TireRingBreathe {
+  0%, 100% { filter: drop-shadow(0 0 1.4px rgba(125, 249, 255, 0.35)); }
+  50%      { filter: drop-shadow(0 0 3.6px rgba(165, 243, 252, 0.85)); }
 }
 
 .f1-tire-letter {

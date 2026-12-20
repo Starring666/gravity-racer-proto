@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=147';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=147';
-import { GhostSystem } from './ghost.js?v=147';
-import { drawAttitudeHUD } from './hud.js?v=147';
-import { LATEST_BUILD } from './changelog.js?v=147';
-import { createF1Strategist } from './ai_strategist.js?v=147';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=148';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=148';
+import { GhostSystem } from './ghost.js?v=148';
+import { drawAttitudeHUD } from './hud.js?v=148';
+import { LATEST_BUILD } from './changelog.js?v=148';
+import { createF1Strategist } from './ai_strategist.js?v=148';
 
 const f1Strategist = createF1Strategist();
 
@@ -450,9 +450,18 @@ function ensureF1RowNode(idx) {
     <span class="f1-gap">P1</span>
     <span class="f1-tire-wrap" title="轮胎剩余寿命">
       <svg class="f1-tire-svg" viewBox="0 0 28 28" aria-hidden="true">
+        <defs>
+          <mask id="f1-tire-mask-${idx}" maskUnits="userSpaceOnUse" x="0" y="0" width="28" height="28">
+            <circle class="f1-tire-mask-ring" cx="14" cy="14" r="11.6" fill="none" stroke="#ffffff" stroke-width="4" stroke-dasharray="72.885" stroke-dashoffset="0"></circle>
+          </mask>
+        </defs>
         <circle class="f1-tire-body" cx="14" cy="14" r="9.2"></circle>
         <circle class="f1-tire-ring-bg" cx="14" cy="14" r="11.6"></circle>
         <circle class="f1-tire-ring-fg" cx="14" cy="14" r="11.6" stroke-dasharray="72.885" stroke-dashoffset="0"></circle>
+        <g mask="url(#f1-tire-mask-${idx})">
+          <circle class="f1-tire-pulse-glow" cx="14" cy="14" r="11.6"></circle>
+          <circle class="f1-tire-pulse-core" cx="14" cy="14" r="11.6"></circle>
+        </g>
       </svg>
       <span class="f1-tire-letter">M</span>
     </span>
@@ -472,6 +481,7 @@ function ensureF1RowNode(idx) {
   row._gapEl = row.querySelector('.f1-gap');
   row._tireWrapEl = row.querySelector('.f1-tire-wrap');
   row._tireRingEl = row.querySelector('.f1-tire-ring-fg');
+  row._tireMaskRingEl = row.querySelector('.f1-tire-mask-ring');
   row._tireLetterEl = row.querySelector('.f1-tire-letter');
   f1RowNodes.set(idx, row);
   return row;
@@ -564,11 +574,23 @@ function updateF1Leaderboard() {
       if (isLoop) {
         const clampedWear = Math.max(0, Math.min(1, wear));
         const ringCirc = 72.885; // 2 * PI * 11.6
-        row._tireRingEl.style.strokeDashoffset = (ringCirc * (1 - clampedWear)).toFixed(2);
+        const dashOff = (ringCirc * (1 - clampedWear)).toFixed(2);
+        row._tireRingEl.style.strokeDashoffset = dashOff;
+        if (row._tireMaskRingEl) row._tireMaskRingEl.style.strokeDashoffset = dashOff;
         const ringColor = clampedWear > 0.60 ? '#22c55e' : clampedWear > 0.30 ? '#f59e0b' : '#ef4444';
         row._tireRingEl.style.stroke = ringColor;
         const wType = state.carConfigs[e.idx]?.wheel || 'standard';
         row._tireLetterEl.textContent = wType === 'ceramic' ? 'H' : wType === 'monster' ? 'S' : 'M';
+        // 干净空气二阶段能量脉冲（严格遮罩裁剪在剩余胎命弧段内部缓慢涌动！）
+        const telRow = rs.telemetry;
+        const isCleanFlow = !!(
+          e.status === 'racing' &&
+          pState === 'none' &&
+          telRow &&
+          telRow.draftFactor < 0.05 &&
+          telRow.cleanAirTime >= 15.5
+        );
+        row._tireWrapEl.classList.toggle('clean-flow', isCleanFlow);
       }
     }
 
