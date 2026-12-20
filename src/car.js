@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=153';
+import { WHEELS, MODS } from './parts.js?v=154';
+import { getContactShadowTexture } from './fx.js?v=154';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1748,6 +1749,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   draftGroup.visible = false;
   rootGroup.add(draftGroup);
 
+  // Soft Underbody Contact AO Shadow (1 lightweight quad per car -> instant planted weight on desktop & mobile!)
+  const contactShadowGeo = new THREE.PlaneGeometry(profile.length * 1.12, profile.width * 1.24);
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const contactShadowMesh = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadowMesh.renderOrder = 2;
+  scene.add(contactShadowMesh);
+  let smoothShadowOpacity = 0.76;
+
   scene.add(rootGroup);
 
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
@@ -2032,6 +2050,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelMeshes[i].quaternion.copy(visualQuat);
       wheelMeshes[i].rotateZ(-wheelSpin);
     }
+
+    // Update soft underbody contact AO shadow right beneath the tires (fades smoothly when airborne!)
+    const gCnt = _telOut.groundedCount || 0;
+    const targetShOp = gCnt >= 2 ? 0.78 : gCnt === 1 ? 0.44 : 0.08;
+    smoothShadowOpacity += (targetShOp - smoothShadowOpacity) * Math.min(1, dt * 14.0);
+    contactShadowMat.opacity = smoothShadowOpacity;
+    const avgDrop = (wheelState[0].smoothDist + wheelState[1].smoothDist + wheelState[2].smoothDist + wheelState[3].smoothDist) * 0.25;
+    const shadowOffset = Math.max(0.12, avgDrop + wheelSpec.radius - 0.19);
+    contactShadowMesh.position.copy(visualPos).addScaledVector(upW, -shadowOffset);
+    contactShadowMesh.quaternion.copy(visualQuat);
   }
 
   /**
@@ -3095,6 +3123,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     _telOut.groundedCount = groundedCount;
     _telOut.isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
     _telOut.rubbingWall = rubbingWall;
+    _telOut.wallPressNorm = rubbingWall !== 0
+      ? Math.min(2.2, 0.7 + (wallImpulseSum / Math.max(1e-4, mass * dt)) / 42.0 + wallPenDepth * 16.0)
+      : 0;
     _telOut.draftFactor = draftFactor;
     _telOut.cleanAirTime = cleanAirTime;
     _telOut.iceRemain = iceRemain;
@@ -3152,6 +3183,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     retireVisualAndSleep() {
       // DNF 时仅隐藏 3D 模型并休眠禁用刚体，不在比赛过程中调用 world.removeRigidBody 破坏 Rapier WASM 内部 Arena！
       rootGroup.visible = false;
+      contactShadowMesh.visible = false;
       wheelMeshes.forEach((m) => { m.visible = false; });
       try {
         body.setLinvel({ x: 0, y: 0, z: 0 }, false);
@@ -3175,6 +3207,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       };
       scene.remove(rootGroup);
       disposeObj(rootGroup);
+      scene.remove(contactShadowMesh);
+      contactShadowGeo.dispose();
+      contactShadowMat.dispose();
       wheelMeshes.forEach((m) => {
         scene.remove(m);
         disposeObj(m);

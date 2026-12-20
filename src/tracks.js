@@ -2,6 +2,80 @@ import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
 
+// Cached high-craft procedural 512x512 seamless Micro-Roughness & Micro-Bump textures (0 extra draw calls, mobile-friendly!)
+let _cachedTrackMicroTex = null;
+function getTrackMicroSurfaceTextures() {
+  if (_cachedTrackMicroTex) return _cachedTrackMicroTex;
+  const size = 512;
+
+  const roughC = document.createElement('canvas');
+  roughC.width = size;
+  roughC.height = size;
+  const rCtx = roughC.getContext('2d');
+
+  const bumpC = document.createElement('canvas');
+  bumpC.width = size;
+  bumpC.height = size;
+  const bCtx = bumpC.getContext('2d');
+
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+  const rData = rImg.data;
+  const bData = bImg.data;
+
+  // Deterministic fast hash for crisp tileable mineral / brushed micro-grain
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Pre-generate subtle longitudinal tire-track / brushed-anodized streaks along U (track direction)
+  const colStreak = new Float32Array(size);
+  for (let y = 0; y < size; y++) {
+    colStreak[y] = (rand() - 0.5) * 18.0 + Math.sin((y / size) * Math.PI * 12) * 5.0;
+  }
+
+  for (let y = 0; y < size; y++) {
+    const streak = colStreak[y];
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      // Fine high-frequency mineral grain + subtle directional micro-sheen
+      const fine = (rand() - 0.5) * 34.0;
+      const microWave = Math.sin((x / size) * Math.PI * 16 + (y / size) * Math.PI * 8) * 6.0;
+
+      // Roughness value (0.64..0.88 range -> silky matte satin with delicate specular breakup!)
+      const rVal = Math.max(135, Math.min(238, Math.round(192 + fine * 0.85 + streak * 0.75 + microWave)));
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+
+      // Bump heightfield (crisp tactile surface micro-relief under grazing light!)
+      const bVal = Math.max(40, Math.min(220, Math.round(128 + fine * 1.15 + streak * 0.45)));
+      bData[idx] = bVal;
+      bData[idx + 1] = bVal;
+      bData[idx + 2] = bVal;
+      bData[idx + 3] = 255;
+    }
+  }
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  const roughTex = new THREE.CanvasTexture(roughC);
+  roughTex.wrapS = THREE.RepeatWrapping;
+  roughTex.wrapT = THREE.RepeatWrapping;
+  roughTex.anisotropy = 4;
+
+  const bumpTex = new THREE.CanvasTexture(bumpC);
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.wrapT = THREE.RepeatWrapping;
+  bumpTex.anisotropy = 4;
+
+  _cachedTrackMicroTex = { roughTex, bumpTex };
+  return _cachedTrackMicroTex;
+}
+
 export const TRACK_META = {
   hotwheels: {
     name: '立体U弯盘山',
@@ -685,14 +759,16 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const deckThick = 0.30;  // Solid track deck thickness
   const outHW = hw + railThick;
 
-  // Build welded visual track geometry with Face-Area² Weighted Normals so guardrail C-bevels are 100% smooth!
+  // Build welded visual track geometry with Face-Area² Weighted Normals + Seamless Track-Space UVs!
   const weldedPos = [];
+  const weldedUV = [];
   const weldedMap = new Map();
   const getWIdx = (p) => {
     const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
     if (weldedMap.has(k)) return weldedMap.get(k);
     const id = weldedPos.length;
     weldedPos.push(p.clone());
+    weldedUV.push(p._u !== undefined ? p._u : 0, p._v !== undefined ? p._v : 0);
     weldedMap.set(k, id);
     return id;
   };
@@ -736,8 +812,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const outHWA = hwA + railThick;
     const outHWB = hwB + railThick;
 
-    const pt = (fr, rOff, uOff) =>
-      fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
+    const pt = (fr, rOff, uOff) => {
+      const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
+      // 4m × 4m 无缝赛道表面 UV（零拉伸、适配 360° 回环与任意弯道！）
+      v._u = (fr.s || 0) * 0.25;
+      v._v = (rOff + uOff) * 0.25;
+      return v;
+    };
 
     // 8 cross-section points of the thick U-channel at a and b (with dynamic width!)
     const aInL = pt(a, -hwA, 0),          bInL = pt(b, -hwB, 0);
@@ -855,17 +936,22 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const physPosArr = new Float32Array(physPositions);
   const physIdxArr = new Uint32Array(physIndices);
 
-  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal with smooth welded C-bevels!)
+  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal with Micro-Roughness & Bump Relief!)
+  const { roughTex, bumpTex } = getTrackMicroSurfaceTextures();
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   trackGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  trackGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(weldedUV), 2));
   trackGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
 
   const trackMat = new THREE.MeshStandardMaterial({
     color: 0xee4818, // 经典风火轮橙红色
-    roughness: 0.78, // 哑光金属质感（压低环境反射，把镜面高光留给车身！）
-    metalness: 0.22,
-    envMapIntensity: 0.18,
+    roughness: 0.92,
+    roughnessMap: roughTex,
+    bumpMap: bumpTex,
+    bumpScale: 0.018,
+    metalness: 0.24,
+    envMapIntensity: 0.26,
     side: THREE.DoubleSide,
   });
 
@@ -950,8 +1036,22 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   // --- Right-Side 2-Lane Parallel F1 Pit Lane (Fast Lane + Working Lane) & Per-Car Pit Boxes! ---
   if (spline.pitZone) {
     const pz = spline.pitZone;
-    const pitAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x232732, roughness: 0.72, metalness: 0.12 });
-    const pitWorkMat = new THREE.MeshStandardMaterial({ color: 0x1c202a, roughness: 0.78, metalness: 0.10 });
+    const pitAsphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x232732,
+      roughness: 0.90,
+      roughnessMap: roughTex,
+      bumpMap: bumpTex,
+      bumpScale: 0.022,
+      metalness: 0.12,
+    });
+    const pitWorkMat = new THREE.MeshStandardMaterial({
+      color: 0x1c202a,
+      roughness: 0.94,
+      roughnessMap: roughTex,
+      bumpMap: bumpTex,
+      bumpScale: 0.024,
+      metalness: 0.10,
+    });
     const pitWallMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.45, metalness: 0.35 });
     const whiteDashMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb, transparent: true, opacity: 0.85 });
     const pitLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -1066,6 +1166,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     const pitDeckGeo = new THREE.BufferGeometry();
     pitDeckGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitDeckPos, 3));
+    const pitDeckUV = new Float32Array((pitDeckPos.length / 3) * 2);
+    for (let i = 0; i < pitDeckPos.length; i += 3) {
+      pitDeckUV[(i / 3) * 2] = pitDeckPos[i] * 0.25;
+      pitDeckUV[(i / 3) * 2 + 1] = pitDeckPos[i + 2] * 0.25;
+    }
+    pitDeckGeo.setAttribute('uv', new THREE.BufferAttribute(pitDeckUV, 2));
     pitDeckGeo.computeVertexNormals();
     const pitDeckMesh = new THREE.Mesh(pitDeckGeo, pitAsphaltMat);
     pitDeckMesh.receiveShadow = true;

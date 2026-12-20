@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=153';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=153';
-import { GhostSystem } from './ghost.js?v=153';
-import { drawAttitudeHUD } from './hud.js?v=153';
-import { LATEST_BUILD } from './changelog.js?v=153';
-import { createF1Strategist } from './ai_strategist.js?v=153';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=154';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=154';
+import { GhostSystem } from './ghost.js?v=154';
+import { drawAttitudeHUD } from './hud.js?v=154';
+import { LATEST_BUILD } from './changelog.js?v=154';
+import { createF1Strategist } from './ai_strategist.js?v=154';
+import { createCrystalShardFX } from './fx.js?v=154';
 
 const f1Strategist = createF1Strategist();
 
@@ -144,18 +145,23 @@ const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
 dirLight.position.set(65, 130, -25);
 dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = 2048;
-dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.mapSize.width = isMobileDevice ? 1024 : 2048;
+dirLight.shadow.mapSize.height = isMobileDevice ? 1024 : 2048;
 dirLight.shadow.camera.near = 10;
-dirLight.shadow.camera.far = 300;
-const shadowD = 95;
+dirLight.shadow.camera.far = 220;
+// 动态聚焦跟随阴影框（52m × 52m 紧锁跟拍车周围 -> 阴影精度提升 12 倍，手机 1024 贴图也能拉出超锐利晶体投影！）
+const shadowD = 26;
 dirLight.shadow.camera.left = -shadowD;
 dirLight.shadow.camera.right = shadowD;
 dirLight.shadow.camera.top = shadowD;
 dirLight.shadow.camera.bottom = -shadowD;
-dirLight.shadow.bias = -0.0004;
+dirLight.shadow.bias = -0.0005;
+dirLight.shadow.normalBias = 0.025;
 scene.add(dirLight);
 scene.add(dirLight.target);
+
+// 单 DrawCall 写实蓝紫高光水晶碎屑贴图特效系统（零 3D 粒子实体开销！）
+const crystalFX = createCrystalShardFX(scene, isMobileDevice ? 130 : 200);
 
 // --- Visible 3D Overhead Studio Softbox Lights & 100% Static World-Space PointLights (NEVER move with car!) ---
 const studioLightsGroup = new THREE.Group();
@@ -706,6 +712,7 @@ function resetToGarage() {
   btnLaunch.textContent = '释放赛车 (Space)';
 
   ghost.hide();
+  crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
   rebuildCar();
   updateF1Leaderboard();
@@ -867,6 +874,15 @@ const _camTargetUp = new THREE.Vector3();
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
   sunDisc.lookAt(camera.position);
+
+  // 动态跟随主光源阴影框（按 0.5m 量化防阴影闪烁，跟拍车周围 52m 内始终拥有 12 倍锐利实时晶体投影！）
+  const shTarget = carPos || camera.position;
+  const snapX = Math.round(shTarget.x * 2) * 0.5;
+  const snapY = Math.round(shTarget.y * 2) * 0.5;
+  const snapZ = Math.round(shTarget.z * 2) * 0.5;
+  dirLight.target.position.set(snapX, snapY, snapZ);
+  dirLight.position.set(snapX + 32, snapY + 86, snapZ - 26);
+  dirLight.target.updateMatrixWorld();
 
   if (state.camMode === 4) {
     updateFreeCam(dt);
@@ -1060,12 +1076,24 @@ function animate(now) {
       }
     }
 
-    // 亚帧平滑插值 + 视觉车身防抖解耦（5 辆车统一丝滑！）
+    // 亚帧平滑插值 + 视觉车身防抖解耦（5 辆车统一丝滑！）+ 蹭墙密集蓝紫水晶碎屑迸发
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     for (const idx of activeIndicesNow) {
       const ent = carEntities[idx];
       if (!ent) continue;
       ent.syncPose(interpAlpha, dt);
+      const tel = carRaceStates[idx].telemetry;
+      if (tel && tel.rubbingWall !== 0 && tel.speedKmh > 22 && carRaceStates[idx].status === 'racing') {
+        crystalFX.emitWallBurst(
+          tel.pos,
+          tel.fwd,
+          tel.right,
+          tel.up,
+          tel.rubbingWall,
+          tel.speedKmh / 3.6,
+          tel.wallPressNorm || 1.0
+        );
+      }
       if (ent.consumePitSwapFlag && ent.consumePitSwapFlag()) {
         if (state.carConfigs[idx]?.pitSetup) state.carConfigs[idx].pitSetup.enabled = false;
         const wNow = ent.getWheelType ? ent.getWheelType() : 'standard';
@@ -1253,6 +1281,7 @@ function animate(now) {
     }
   }
 
+  crystalFX.update(dt);
   renderer.render(scene, camera);
 }
 
