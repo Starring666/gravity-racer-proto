@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=148';
+import { WHEELS, MODS } from './parts.js?v=149';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -3062,6 +3062,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     isPitting: () => pitState !== 'none',
     getTireWear: () => tireWear,
     getMass: () => cachedTotalMass,
+    clearCleanAirStage2() {
+      // 只要与其他车辆发生任意碰撞（追尾/被追尾/侧碰），立即清除干净空气二阶段节奏增益，需重新连续跑满 8 秒才能再次激活！
+      if (cleanAirTime > 8.0) cleanAirTime = 8.0;
+    },
     retireVisualAndSleep() {
       // DNF 时仅隐藏 3D 模型并休眠禁用刚体，不在比赛过程中调用 world.removeRigidBody 破坏 Rapier WASM 内部 Arena！
       rootGroup.visible = false;
@@ -3144,13 +3148,20 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
 
   // Only resolve TRUE side-by-side squeezes (Minimum Translation Vector must be lateral: penR < penT)!
   // Prevents rear-end bumper collisions (small penT, huge penR ~1.5m) from teleporting cars sideways like a fake lane-change!
-  if (Math.abs(dU) > 0.76) return;
+  if (Math.abs(dU) > 0.80) return;
   const minLong = halfLA + halfLB - 0.10;
   const absT = Math.abs(dT);
-  if (absT >= minLong) return;
-
   const minLat = halfWA + halfWB + 0.04;
   const absR = Math.abs(dR);
+
+  // 任意车体接触碰撞检测（含追尾、被追尾、并排侧碰、角点剐蹭）：一旦发生碰撞，双方立即清除干净空气二阶段提速状态！
+  if (absT < halfLA + halfLB + 0.06 && absR < halfWA + halfWB + 0.06) {
+    if (carA.clearCleanAirStage2) carA.clearCleanAirStage2();
+    if (carB.clearCleanAirStage2) carB.clearCleanAirStage2();
+  }
+
+  if (Math.abs(dU) > 0.76) return;
+  if (absT >= minLong) return;
   if (absR >= minLat) return;
 
   const penT = minLong - absT;
