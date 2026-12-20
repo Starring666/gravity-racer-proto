@@ -3,10 +3,11 @@ import * as THREE from 'three';
 /**
  * Mobile-Optimized Visual Polish Module (src/fx.js)
  *
- * 1) Gundam Unicorn Psycho-Frame Inspired Swept Crystal-Wing Wall FX (1 single Draw Call, 0 per-frame GC!)
- *    - Procedural 512x512 2x2 Stepped Angular Crystal-Feather Atlas (Unicorn NT-D circuit-cut crystal vanes)
- *    - Single InstancedMesh of oriented 2-triangle crystal-feather blades aligned in true 3D along a unified swept-back fan
- *    - Zero gravity droop, zero random bug-like spinning, compact living regenerating wing metabolism (0.14..0.24s)
+ * 1) Authentic Gundam Unicorn NT-D Psycho-Frame UI Wing FX (1 single Draw Call, 0 per-frame GC!)
+ *    - Procedural 512x512 2x2 Stepped Angular Unicorn HUD Feather Atlas (luminous emerald-cyan + white-hot core)
+ *    - Single InstancedMesh of crossed 2-plane X-blades (4 tris/instance) -> 100% visible from Chase Cam & Side Cam!
+ *    - Pure THREE.AdditiveBlending -> blazing luminous energy (NEVER dark/muddy like trash!)
+ *    - Unified 4-tier swept-back fan with 82% car velocity carry -> tight living regenerating Unicorn wing (~1.2m span)
  * 2) Shared Soft Underbody Contact AO Shadow Texture (1 quad per car, zero overhead)
  */
 
@@ -50,147 +51,150 @@ export function getContactShadowTexture() {
 }
 
 /**
- * Generates a 512x512 2x2 texture atlas of 4 sleek, stepped-angular Unicorn Psycho-Frame crystal feather vanes.
- * Oriented horizontally: root at left (u=0.05) -> needle-sharp swept crystal tip at right (u=0.96).
- * Features authentic 45-degree stepped notches, internal luminous circuit-crystal veins, and faceted gem highlights.
+ * Generates a 512x512 2x2 glowing Gundam Unicorn NT-D Psycho-Frame UI Wing Feather Atlas.
+ * Designed for pure AdditiveBlending: pure black background, blazing emerald-cyan neon bloom,
+ * hollow 45-degree stepped HUD frames, segmented energy blocks, reticle & incandescent white cores!
  */
-function buildPsychoCrystalWingAtlas() {
+function buildUnicornUIWingAtlas() {
   const size = 512;
   const half = size / 2;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
 
-  // 4 distinct stepped Unicorn Psycho-Frame crystal-feather silhouettes (x in [0..1], y in [-1..1])
-  const vanes = [
-    // Tile 0: Primary stepped wing-feather blade (classic Unicorn notched silhouette)
-    {
-      poly: [
-        [0.03, 0.00], [0.16, -0.34], [0.42, -0.34], [0.50, -0.52], [0.76, -0.44], [0.97, -0.06],
-        [0.84, 0.28], [0.56, 0.34], [0.46, 0.20], [0.20, 0.24],
-      ],
-      circuits: [
-        [[0.08, 0.00], [0.34, 0.00], [0.44, -0.18], [0.74, -0.18], [0.90, -0.04]],
-        [[0.26, 0.00], [0.36, 0.14], [0.64, 0.14], [0.78, 0.04]],
-      ],
-    },
-    // Tile 1: Slim needle-cut double-notch crystal vane
-    {
-      poly: [
-        [0.04, 0.02], [0.22, -0.26], [0.48, -0.26], [0.56, -0.42], [0.96, -0.02],
-        [0.72, 0.26], [0.42, 0.22], [0.34, 0.34], [0.14, 0.22],
-      ],
-      circuits: [
-        [[0.10, 0.02], [0.42, 0.02], [0.52, -0.14], [0.88, -0.02]],
-        [[0.22, -0.12], [0.40, -0.12], [0.48, 0.08], [0.68, 0.08]],
-      ],
-    },
-    // Tile 2: Stepped chevron sub-feather (inner wing layer)
-    {
-      poly: [
-        [0.04, 0.06], [0.20, -0.42], [0.54, -0.42], [0.66, -0.24], [0.95, -0.08],
-        [0.78, 0.32], [0.44, 0.32], [0.34, 0.18], [0.16, 0.26],
-      ],
-      circuits: [
-        [[0.12, 0.04], [0.28, -0.18], [0.58, -0.18], [0.84, -0.06]],
-        [[0.28, 0.06], [0.48, 0.06], [0.56, 0.18], [0.72, 0.18]],
-      ],
-    },
-    // Tile 3: Razor-thin precision crystal filament (accent outer feather)
-    {
-      poly: [
-        [0.02, 0.00], [0.18, -0.22], [0.60, -0.24], [0.98, 0.00],
-        [0.64, 0.22], [0.24, 0.20],
-      ],
-      circuits: [
-        [[0.06, 0.00], [0.50, 0.00], [0.60, -0.08], [0.92, 0.00]],
-      ],
-    },
-  ];
+  const drawGlowPath = (pts, glowColor, glowW, coreW) => {
+    ctx.save();
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'square';
+    // Outer blazing neon bloom stroke
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = glowW;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p[0], p[1]);
+      else ctx.lineTo(p[0], p[1]);
+    });
+    ctx.stroke();
+
+    // Inner incandescent white-hot core stroke
+    ctx.shadowBlur = 4;
+    ctx.strokeStyle = '#f0fffc';
+    ctx.lineWidth = coreW;
+    ctx.stroke();
+    ctx.restore();
+  };
 
   for (let t = 0; t < 4; t++) {
     const ox = (t % 2) * half;
     const oy = Math.floor(t / 2) * half;
     const cy = oy + half * 0.5;
-    const v = vanes[t];
-    const P = (pt) => [ox + pt[0] * half, cy + pt[1] * (half * 0.34)];
+    const P = (x, y) => [ox + x * half, cy + y * (half * 0.44)];
 
-    // 1) Crisp clipped faceted crystal-feather body
-    ctx.save();
-    ctx.beginPath();
-    v.poly.forEach((pt, idx) => {
-      const [px, py] = P(pt);
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.closePath();
-    ctx.clip();
+    if (t === 0) {
+      // Tile 0: Primary Unicorn NT-D Stepped Wing Frame + Segmented Energy Blocks
+      const outerTop = [P(0.03, 0.0), P(0.14, -0.55), P(0.38, -0.55), P(0.48, -0.82), P(0.76, -0.82), P(0.96, -0.15)];
+      const outerBot = [P(0.03, 0.0), P(0.16,  0.42), P(0.44,  0.42), P(0.54,  0.68), P(0.78,  0.52), P(0.96, -0.15)];
+      const spine    = [P(0.05, 0.0), P(0.28,  0.0),  P(0.38, -0.28), P(0.66, -0.28), P(0.76, -0.08), P(0.93, -0.12)];
+      const subLine  = [P(0.22, 0.18), P(0.52, 0.18), P(0.60, 0.34), P(0.76, 0.22)];
 
-    // High-contrast translucent crystal gradient: luminous ice-cyan top -> sapphire/violet core -> deep gem shadow bottom
-    const bodyGrad = ctx.createLinearGradient(ox, cy - half * 0.28, ox + half * 0.9, cy + half * 0.28);
-    bodyGrad.addColorStop(0.0, 'rgba(235, 250, 255, 0.96)');
-    bodyGrad.addColorStop(0.28, 'rgba(110, 215, 255, 0.88)');
-    bodyGrad.addColorStop(0.62, 'rgba(72, 118, 255, 0.84)');
-    bodyGrad.addColorStop(1.0, 'rgba(98, 42, 214, 0.90)');
-    ctx.fillStyle = bodyGrad;
-    ctx.fillRect(ox, oy, half, half);
-
-    // Upper bevel specular highlight facet (gives true carved crystal thickness!)
-    const bevelGrad = ctx.createLinearGradient(ox, cy - half * 0.26, ox, cy + half * 0.04);
-    bevelGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.82)');
-    bevelGrad.addColorStop(0.55, 'rgba(186, 240, 255, 0.25)');
-    bevelGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-    ctx.fillStyle = bevelGrad;
-    ctx.fillRect(ox, cy - half * 0.28, half, half * 0.32);
-
-    // Stepped 45° Unicorn Psycho-Frame internal circuit-crystal energy lines!
-    for (let ci = 0; ci < v.circuits.length; ci++) {
-      const line = v.circuits[ci];
-      // Soft luminous glow under the circuit groove
-      ctx.strokeStyle = 'rgba(165, 243, 252, 0.55)';
-      ctx.lineWidth = ci === 0 ? 5.5 : 3.5;
-      ctx.lineJoin = 'miter';
+      // Translucent luminous psycho-frame inner fill
+      ctx.fillStyle = 'rgba(0, 255, 195, 0.24)';
       ctx.beginPath();
-      line.forEach((pt, idx) => {
-        const [px, py] = P(pt);
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.stroke();
+      const loopPts = outerTop.concat(outerBot.slice().reverse());
+      loopPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fill();
 
-      // Razor-sharp pure-white specular crystal ridge core
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.lineWidth = ci === 0 ? 2.0 : 1.3;
-      ctx.stroke();
-    }
+      // Glowing segmented HUD energy blocks
+      ctx.save();
+      ctx.shadowColor = '#00ffbf';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#c8fff3';
+      for (const bx of [0.18, 0.26, 0.52, 0.60, 0.68]) {
+        const bp = [P(bx, -0.46), P(bx + 0.05, -0.46), P(bx + 0.08, -0.34), P(bx + 0.03, -0.34)];
+        ctx.beginPath();
+        bp.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
 
-    // Fine stepped geometric micro-cut accents across the blade
-    ctx.strokeStyle = 'rgba(224, 247, 255, 0.45)';
-    ctx.lineWidth = 1.2;
-    for (let k = 0; k < 3; k++) {
-      const x0 = ox + (0.24 + k * 0.20) * half;
+      drawGlowPath(outerTop, '#00ffbb', 5.0, 2.4);
+      drawGlowPath(outerBot, '#00e8c8', 4.5, 2.0);
+      drawGlowPath(spine,    '#22ffaa', 5.5, 2.6);
+      drawGlowPath(subLine,  '#00f0ff', 3.5, 1.6);
+    } else if (t === 1) {
+      // Tile 1: Dual Parallel Stepped Psycho-Frame Feathers + Diagonal Tech Struts
+      const topBar = [P(0.04, -0.12), P(0.18, -0.68), P(0.54, -0.68), P(0.66, -0.42), P(0.96, -0.18)];
+      const midBar = [P(0.03,  0.02), P(0.32,  0.02), P(0.44, -0.22), P(0.74, -0.22), P(0.96, -0.18)];
+      const botBar = [P(0.08,  0.22), P(0.26,  0.62), P(0.58,  0.62), P(0.72,  0.26), P(0.92, -0.06)];
+
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.22)';
       ctx.beginPath();
-      ctx.moveTo(x0, cy - half * 0.20);
-      ctx.lineTo(x0 + half * 0.06, cy + half * 0.16);
+      topBar.concat(midBar.slice().reverse()).forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fill();
+
+      for (const sx of [0.24, 0.36, 0.48, 0.62]) {
+        drawGlowPath([P(sx, -0.64), P(sx + 0.08, -0.22)], '#00f5e8', 3.2, 1.5);
+      }
+      drawGlowPath(topBar, '#00f0ff', 5.0, 2.4);
+      drawGlowPath(midBar, '#00ffba', 5.5, 2.6);
+      drawGlowPath(botBar, '#00e6aa', 4.2, 1.8);
+    } else if (t === 2) {
+      // Tile 2: Jagged Lightning-Circuit Unicorn Telemetry Vane + Holographic Reticle
+      const arc1 = [P(0.02, 0.0), P(0.14, -0.48), P(0.26, -0.48), P(0.34, -0.78), P(0.58, -0.78), P(0.68, -0.38), P(0.97, -0.08)];
+      const arc2 = [P(0.04, 0.06), P(0.20, 0.44), P(0.38, 0.44), P(0.48, 0.74), P(0.68, 0.50), P(0.84, 0.16), P(0.97, -0.08)];
+      const core = [P(0.04, 0.02), P(0.22, -0.16), P(0.38, -0.16), P(0.46, 0.18), P(0.64, 0.18), P(0.76, -0.08), P(0.94, -0.08)];
+
+      ctx.fillStyle = 'rgba(0, 255, 175, 0.22)';
+      ctx.beginPath();
+      arc1.concat(arc2.slice().reverse()).forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fill();
+
+      // Iconic circular Unicorn cockpit reticle node
+      const [rx, ry] = P(0.24, -0.02);
+      ctx.save();
+      ctx.shadowColor = '#00f5ff';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#00f5ff';
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 14, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+
+      drawGlowPath(arc1, '#10ffaa', 5.0, 2.4);
+      drawGlowPath(arc2, '#00e8d0', 4.5, 2.0);
+      drawGlowPath(core, '#40ffbb', 5.5, 2.6);
+    } else {
+      // Tile 3: High-Speed Razor Psycho-Frame Accent Feather with Micro-Ticks
+      const topE = [P(0.02, 0.0), P(0.16, -0.38), P(0.62, -0.42), P(0.98, 0.0)];
+      const botE = [P(0.02, 0.0), P(0.18,  0.34), P(0.58,  0.32), P(0.98, 0.0)];
+      const midE = [P(0.04, 0.0), P(0.46,  0.0),  P(0.56, -0.16), P(0.94, 0.0)];
+
+      ctx.fillStyle = 'rgba(0, 245, 220, 0.25)';
+      ctx.beginPath();
+      topE.concat(botE.slice().reverse()).forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fill();
+
+      for (const tx of [0.24, 0.32, 0.40, 0.64, 0.72]) {
+        drawGlowPath([P(tx, -0.32), P(tx + 0.04, -0.12)], '#80fff0', 2.4, 1.2);
+      }
+      drawGlowPath(topE, '#00ffd5', 4.8, 2.4);
+      drawGlowPath(botE, '#00e5ff', 4.2, 2.0);
+      drawGlowPath(midE, '#38ffc8', 5.5, 2.8);
     }
-
-    ctx.restore();
-
-    // 2) Crisp luminous outer crystal contour
-    ctx.strokeStyle = 'rgba(232, 248, 255, 0.94)';
-    ctx.lineWidth = 2.0;
-    ctx.lineJoin = 'miter';
-    ctx.beginPath();
-    v.poly.forEach((pt, idx) => {
-      const [px, py] = P(pt);
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.closePath();
-    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -200,15 +204,37 @@ function buildPsychoCrystalWingAtlas() {
 }
 
 /**
- * Single-draw-call, zero-GC InstancedMesh of oriented Psycho-Frame Crystal Wing Feathers.
- * All vanes share a unified swept-back fan direction forming a sleek, compact, regenerating crystal wing!
+ * Builds a lightweight 4-triangle Crossed X-Blade geometry (2 orthogonal planes along the feather axis).
+ * Guarantees 100% razor-sharp 3D visibility from BOTH Chase Cam (behind car) AND Side/Overhead Cam!
+ */
+function buildCrossedFeatherGeo() {
+  const geo = new THREE.BufferGeometry();
+  // Plane 1 (XY, visible from side) + Plane 2 (XZ, visible from top & rear chase cam!)
+  const positions = new Float32Array([
+    // Plane 1 (vertical)
+    0, -0.5, 0,   1, -0.5, 0,   1,  0.5, 0,
+    0, -0.5, 0,   1,  0.5, 0,   0,  0.5, 0,
+    // Plane 2 (horizontal/angled cross so chase cam ALWAYS sees full feather face!)
+    0, 0, -0.45,  1, 0, -0.45,  1, 0,  0.45,
+    0, 0, -0.45,  1, 0,  0.45,  0, 0,  0.45,
+  ]);
+  const uvs = new Float32Array([
+    0, 0,  1, 0,  1, 1,
+    0, 0,  1, 1,  0, 1,
+    0, 0,  1, 0,  1, 1,
+    0, 0,  1, 1,  0, 1,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
+/**
+ * Single-draw-call, zero-GC InstancedMesh of glowing Gundam Unicorn Psycho-Frame UI Wing Feathers.
  */
 export function createCrystalShardFX(scene, maxShards = 120) {
-  const atlasTex = buildPsychoCrystalWingAtlas();
-
-  // Unit oriented blade quad: extends from x = 0 (root) to x = 1 (sharp swept tip), y in [-0.5, 0.5]
-  const baseGeo = new THREE.PlaneGeometry(1.0, 1.0);
-  baseGeo.translate(0.5, 0, 0);
+  const atlasTex = buildUnicornUIWingAtlas();
+  const baseGeo = buildCrossedFeatherGeo();
 
   const aColor = new Float32Array(maxShards * 3);
   const aAlpha = new Float32Array(maxShards);
@@ -245,33 +271,35 @@ export function createCrystalShardFX(scene, maxShards = 120) {
       varying float vAlpha;
       void main() {
         if (vAlpha <= 0.01) discard;
-        vec4 tex = texture2D(uAtlas, vUv);
-        if (tex.a < 0.08) discard;
-        vec3 col = mix(tex.rgb * vColor * 1.25, tex.rgb, smoothstep(0.76, 0.98, tex.r));
-        gl_FragColor = vec4(col, tex.a * vAlpha);
+        vec3 tex = texture2D(uAtlas, vUv).rgb;
+        float lum = max(tex.r, max(tex.g, tex.b));
+        if (lum < 0.04) discard;
+        // High-energy luminous Additive glow (1.65x boost -> blazing bright, NEVER dark or muddy!)
+        vec3 col = tex * vColor * 1.65 * vAlpha;
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
     transparent: true,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
 
   const mesh = new THREE.InstancedMesh(baseGeo, mat, maxShards);
   mesh.frustumCulled = false;
-  mesh.renderOrder = 10;
+  mesh.renderOrder = 12;
   scene.add(mesh);
 
-  // Zero-allocation simulation state arrays
   const px = new Float32Array(maxShards);
   const py = new Float32Array(maxShards);
   const pz = new Float32Array(maxShards);
-  const dx = new Float32Array(maxShards); // unified swept-back axis (unit vector)
+  const dx = new Float32Array(maxShards);
   const dy = new Float32Array(maxShards);
   const dz = new Float32Array(maxShards);
-  const ux = new Float32Array(maxShards); // wing plane up-normal
+  const ux = new Float32Array(maxShards);
   const uy = new Float32Array(maxShards);
   const uz = new Float32Array(maxShards);
-  const vx = new Float32Array(maxShards); // world-space velocity (car-carried + swept fan glide -> tight compact wing at ANY speed!)
+  const vx = new Float32Array(maxShards);
   const vy = new Float32Array(maxShards);
   const vz = new Float32Array(maxShards);
   const baseLen = new Float32Array(maxShards);
@@ -293,46 +321,44 @@ export function createCrystalShardFX(scene, maxShards = 120) {
   }
   mesh.instanceMatrix.needsUpdate = true;
 
-  // Cohesive high-specular sapphire -> electric cyan -> royal amethyst crystal palette
+  // Authentic Awakened Gundam Unicorn Psycho-Frame luminous emerald / electric cyan-green palette
   const PALETTE = [
-    [0.26, 0.72, 1.00], // sapphire cyan-blue
-    [0.45, 0.90, 1.00], // ice cyan Psycho-Frame
-    [0.58, 0.44, 1.00], // royal indigo-violet
-    [0.76, 0.48, 1.00], // bright amethyst crystal
+    [0.25, 1.00, 0.78], // awakened psycho-emerald
+    [0.18, 0.96, 1.00], // bright holographic cyan
+    [0.45, 1.00, 0.68], // luminous unicorn mint-green
+    [0.65, 1.00, 0.95], // incandescent ice-white-cyan
   ];
 
-  // Layered wing-fan pitch angles (4 ordered tiers creating an unmistakable Unicorn swept wing!)
+  // 4 ordered Unicorn wing-fan tiers rising cleanly ABOVE the 0.58m guardrail!
   const FAN_TIERS = [
-    { elev: 0.14, inward: 0.10, len: 0.44, wid: 0.085, along:  0.45 }, // lower front feather
-    { elev: 0.28, inward: 0.18, len: 0.52, wid: 0.095, along:  0.10 }, // mid-lower primary feather
-    { elev: 0.44, inward: 0.25, len: 0.56, wid: 0.100, along: -0.25 }, // mid-upper primary feather
-    { elev: 0.60, inward: 0.32, len: 0.42, wid: 0.075, along: -0.58 }, // top swept wingtip accent
+    { elev: 0.22, inward: 0.22, len: 0.92, wid: 0.24, along:  0.40, upBase: 0.28 },
+    { elev: 0.36, inward: 0.32, len: 1.15, wid: 0.28, along:  0.05, upBase: 0.38 },
+    { elev: 0.52, inward: 0.40, len: 1.24, wid: 0.30, along: -0.30, upBase: 0.48 },
+    { elev: 0.68, inward: 0.48, len: 0.96, wid: 0.24, along: -0.62, upBase: 0.58 },
   ];
 
   let cursor = 0;
   let tierStep = 0;
 
   function emitWallBurst(pos, fwd, right, up, wallSide, speedMs, intensity = 1.0) {
-    // Emit 2..3 ordered wing-feathers per frame cycling cleanly through the 4 swept fan tiers
-    const count = Math.min(3, Math.max(2, Math.round(1.6 + intensity * 0.7)));
+    const count = Math.min(3, Math.max(2, Math.round(1.8 + intensity * 0.6)));
     for (let k = 0; k < count; k++) {
       const idx = cursor;
       cursor = (cursor + 1) % maxShards;
       const tier = FAN_TIERS[tierStep % FAN_TIERS.length];
       tierStep++;
 
-      // Tight, compact origin right along the scraping wall edge (NO long scattered trail!)
-      const alongOff = tier.along + (Math.random() - 0.5) * 0.28;
-      const sideOff = wallSide * (0.77 + (Math.random() - 0.5) * 0.03);
-      const upOff = 0.08 + tier.elev * 0.34;
+      // Emerge cleanly from upper side waist & top edge of guardrail so NEVER occluded by the wall!
+      const alongOff = tier.along + (Math.random() - 0.5) * 0.22;
+      const sideOff = wallSide * (0.72 + (Math.random() - 0.5) * 0.04);
+      const upOff = tier.upBase + (Math.random() - 0.5) * 0.05;
 
       px[idx] = pos.x + fwd.x * alongOff + right.x * sideOff + up.x * upOff;
       py[idx] = pos.y + fwd.y * alongOff + right.y * sideOff + up.y * upOff;
       pz[idx] = pos.z + fwd.z * alongOff + right.z * sideOff + up.z * upOff;
 
-      // UNIFIED swept-back fan direction: backward (-fwd) + upward fan elevation + slight inward flare (-wallSide * right)
-      const jitterE = (Math.random() - 0.5) * 0.04;
-      const elev = tier.elev + jitterE;
+      // Unified swept-back Unicorn wing fan direction (backward + upward + slight inward flare)
+      const elev = tier.elev + (Math.random() - 0.5) * 0.04;
       const inw = tier.inward;
       _xAxis.set(
         -fwd.x + up.x * elev - right.x * (wallSide * inw),
@@ -344,7 +370,6 @@ export function createCrystalShardFX(scene, maxShards = 120) {
       dy[idx] = _xAxis.y;
       dz[idx] = _xAxis.z;
 
-      // Blade plane sits gracefully angled outward-upward like an actual 3D wing feather
       _yAxis.set(
         up.x * 0.85 - right.x * (wallSide * 0.52),
         up.y * 0.85 - right.y * (wallSide * 0.52),
@@ -354,15 +379,16 @@ export function createCrystalShardFX(scene, maxShards = 120) {
       uy[idx] = _yAxis.y;
       uz[idx] = _yAxis.z;
 
-      // Short, snappy metabolism (0.14s..0.22s) + 82% car velocity carry -> ALWAYS a tight ~1.0..1.4m living swept wing at ANY speed!
+      // Crisp regenerating metabolism (0.14s..0.22s) + 84% car velocity carry -> tight compact blazing Unicorn wing!
       age[idx] = 0;
       maxAge[idx] = 0.14 + Math.random() * 0.08;
-      const carry = speedMs * 0.82;
-      const fanSpd = 3.8 + tier.elev * 2.2;
+      const carry = speedMs * 0.84;
+      const fanSpd = 4.2 + tier.elev * 2.4;
       vx[idx] = fwd.x * carry + dx[idx] * fanSpd;
       vy[idx] = fwd.y * carry + dy[idx] * fanSpd;
       vz[idx] = fwd.z * carry + dz[idx] * fanSpd;
-      const sc = 0.88 + Math.random() * 0.24;
+
+      const sc = 0.90 + Math.random() * 0.22;
       baseLen[idx] = tier.len * sc;
       baseWid[idx] = tier.wid * sc;
       aTile[idx] = tierStep % 4;
@@ -388,27 +414,24 @@ export function createCrystalShardFX(scene, maxShards = 120) {
         continue;
       }
 
-      // Smooth linear extension along the unified swept-wing fan (ZERO gravity drop, ZERO bug spinning!)
       px[i] += vx[i] * dt;
       py[i] += vy[i] * dt;
       pz[i] += vz[i] * dt;
 
-      // Sleek Unicorn Psycho-Frame growth & clean crystalline dissolve
-      const grow = t < 0.20 ? (0.35 + 0.65 * (t / 0.20)) : (1.0 + 0.18 * (t - 0.20));
+      const grow = t < 0.18 ? (0.40 + 0.60 * (t / 0.18)) : (1.0 + 0.15 * (t - 0.18));
       const lenNow = baseLen[i] * grow;
-      const widNow = baseWid[i] * (1.0 - 0.25 * t);
-      aAlpha[i] = t < 0.16 ? (t / 0.16) * 0.92 : Math.pow(1.0 - (t - 0.16) / 0.84, 1.4) * 0.92;
+      const widNow = baseWid[i] * (1.0 - 0.22 * t);
+      aAlpha[i] = t < 0.14 ? (t / 0.14) : Math.pow(1.0 - (t - 0.14) / 0.86, 1.35);
 
-      // Build orthonormal oriented feather basis (X = swept length, Y = feather width, Z = normal)
       _xAxis.set(dx[i], dy[i], dz[i]);
       _zAxis.crossVectors(_xAxis, _yAxis.set(ux[i], uy[i], uz[i])).normalize();
       _yAxis.crossVectors(_zAxis, _xAxis).normalize();
 
       const te = _m.elements;
-      te[0] = _xAxis.x * lenNow; te[4] = _yAxis.x * widNow; te[8]  = _zAxis.x; te[12] = px[i];
-      te[1] = _xAxis.y * lenNow; te[5] = _yAxis.y * widNow; te[9]  = _zAxis.y; te[13] = py[i];
-      te[2] = _xAxis.z * lenNow; te[6] = _yAxis.z * widNow; te[10] = _zAxis.z; te[14] = pz[i];
-      te[3] = 0;                 te[7] = 0;                 te[11] = 0;        te[15] = 1;
+      te[0] = _xAxis.x * lenNow; te[4] = _yAxis.x * widNow; te[8]  = _zAxis.x * widNow; te[12] = px[i];
+      te[1] = _xAxis.y * lenNow; te[5] = _yAxis.y * widNow; te[9]  = _zAxis.y * widNow; te[13] = py[i];
+      te[2] = _xAxis.z * lenNow; te[6] = _yAxis.z * widNow; te[10] = _zAxis.z * widNow; te[14] = pz[i];
+      te[3] = 0;                 te[7] = 0;                 te[11] = 0;                 te[15] = 1;
       mesh.setMatrixAt(i, _m);
     }
 
