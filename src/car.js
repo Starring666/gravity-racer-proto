@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=146';
+import { WHEELS, MODS } from './parts.js?v=147';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2450,11 +2450,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const wearLossAero = 1.0 - tireWear;
       effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
       // 尾流减阻（满胎最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
-      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发轻微速度加成（-10% 风阻 + 0.85*mass 柔和推进，约 +3~5 km/h）
+      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h，约为满胎尾流的 1/3）
       const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
         ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
         : 0.0;
-      const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.10 * cleanAirSpeedBonus);
+      const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
       const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLossAero * wearLossAero * mass * 4.2) : 0;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult + wearScrubF);
       body.addForce(
@@ -2463,7 +2463,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (cleanAirSpeedBonus > 0.01) {
-        const flowF = mass * 0.85 * cleanAirSpeedBonus;
+        const flowF = mass * 1.70 * cleanAirSpeedBonus;
         body.addForce(
           { x: fwdW.x * flowF, y: fwdW.y * flowF, z: fwdW.z * flowF },
           true
@@ -2867,6 +2867,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
             if (pitStopTimer <= 0) {
               tireWear = 1.0;       // 换上 100% 全新轮胎！
+              cleanAirTime = 0;     // 进站换胎后重置干净空气散热与节奏增益，出站重新累计！
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
 
