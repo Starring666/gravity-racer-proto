@@ -13,6 +13,9 @@
  *  5) Live F1 Tactics: Undercut, Rival Cover, Position/Lead Management, Clean-Air Overcut & Critical Tire Rescue
  */
 
+// 暂时冻结 AI 进站换装（换轮组/换改装件）能力，保留玩家手动「进站预配 (+1s)」功能；后续随时可改为 true 重新开启
+const AI_ALLOW_PIT_SWAP = false;
+
 // 刀锋轮(ceramic)=软胎 S(快但磨损快 1.35x), 标准胎=中性 M(1.0x), 大脚轮(monster)=硬胎 H(耐用 0.65x)
 const COMPOUND_PRIOR_WEAR_PER_LAP = {
   ceramic: 0.166,
@@ -273,7 +276,7 @@ export function createF1Strategist() {
       let chosenPitWheel = liveWheel;
       let wheelGainSec = 0;
 
-      if (!userLockedPitSetup && lapsAfterThis >= 1) {
+      if (AI_ALLOW_PIT_SWAP && !userLockedPitSetup && lapsAfterThis >= 1) {
         const candidates = ['ceramic', 'standard', 'monster'];
         const wearRatioScale = m.estWearPerLap / (COMPOUND_PRIOR_WEAR_PER_LAP[liveWheel] || 0.122);
         for (let ci = 0; ci < candidates.length; ci++) {
@@ -373,7 +376,7 @@ export function createF1Strategist() {
       let wantPitPackageSwap = false;
       let finalPitWheel = liveWheel;
 
-      if (!userLockedPitSetup && lapsAfterThis >= 1) {
+      if (AI_ALLOW_PIT_SWAP && !userLockedPitSetup && lapsAfterThis >= 1) {
         const desired = [];
         const isFinalSprint = lapsAfterThis <= 2;
         const inTrafficOrChasing = !isLeader || rejoinFastDraftTargets > 0 || rejoinSlowJamCount > 0;
@@ -523,7 +526,7 @@ export function createF1Strategist() {
         if (wantBox && !pReq) {
           // 若 AI 评估出花 +1.0s 换轮组/改装包更划算（且玩家未手动锁定进站预配），自动预约整套进站改装方案！
           let swapTag = '';
-          if (wantPitPackageSwap && !userLockedPitSetup && ent.setNextPitSetup) {
+          if (AI_ALLOW_PIT_SWAP && wantPitPackageSwap && !userLockedPitSetup && ent.setNextPitSetup) {
             ent.setNextPitSetup({ enabled: true, wheel: finalPitWheel, mods: targetMods });
             const modShort = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
             const wTag = finalPitWheel !== liveWheel
