@@ -625,13 +625,14 @@ export function buildTrackSpline(id, pitCars = null) {
     const nBoxes = activePitCars.length;
     const boxPitch = 7.6;
     const boxLen = 5.2;
-    const midS = length - 37.0;
+    const snapHalf = (v) => Math.round(v * 2) * 0.5;
+    const midS = snapHalf(length - 37.0);
     const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
     const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
-    const laneStart = Math.max(length - 62.0, firstBoxS - 8.5);
-    const laneEnd = Math.min(length - 12.5, lastBoxS + 8.5);
-    const entryStart = Math.max(length - 74.0, laneStart - 12.5);
-    const exitEnd = Math.min(length - 1.0, laneEnd + 11.5);
+    const laneStart = snapHalf(Math.max(length - 62.0, firstBoxS - 8.5));
+    const laneEnd = snapHalf(Math.min(length - 12.5, lastBoxS + 8.5));
+    const entryStart = snapHalf(Math.max(length - 74.0, laneStart - 12.5));
+    const exitEnd = snapHalf(Math.min(length - 1.0, laneEnd + 11.5));
     const boxes = activePitCars.map((c, slot) => ({
       carIdx: c.idx,
       paintColor: c.paintColor ?? 0xf59e0b,
@@ -784,10 +785,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
 
     // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
-    // Leave open at Pit Entry (s=530..546) & Pit Exit (s=584..598) so pitting cars glide smoothly through!
+    // 严格按中点 sMidSeg 与 0.5m 对齐的维修区起止边界开合：进站墙零重叠、出站墙零缝隙！
+    const sSegEnd = isLastLoopSeg ? spline.length : b.s;
+    const sMidSeg = (a.s + sSegEnd) * 0.5;
     const inPitOpening = spline.pitZone && (
-      (a.s >= spline.pitZone.entryStart && a.s <= spline.pitZone.laneStart) ||
-      (a.s >= spline.pitZone.laneEnd && a.s <= spline.pitZone.exitEnd)
+      (sMidSeg > spline.pitZone.entryStart && sMidSeg < spline.pitZone.laneStart) ||
+      (sMidSeg > spline.pitZone.laneEnd && sMidSeg < spline.pitZone.exitEnd)
     );
     if (!inPitOpening) {
       const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
@@ -970,7 +973,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const ptAt = (fr, rOff, uOff) =>
       fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
 
-    const pitSegStep = 1.0;
+    const pitSegStep = 0.5;
     let dashToggle = 0;
     for (let ps = pz.entryStart; ps < pz.exitEnd - 0.05; ps += pitSegStep) {
       const sA = ps;
