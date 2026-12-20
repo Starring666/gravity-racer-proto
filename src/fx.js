@@ -53,16 +53,120 @@ export function getContactShadowTexture() {
 function getUnicornWingTexture() {
   if (_cachedUnicornWingTex) return _cachedUnicornWingTex;
   const loader = new THREE.TextureLoader();
-  const tex = loader.load('./assets/unicorn_wing.png?v=159');
+  const tex = loader.load('./assets/unicorn_wing.png?v=160');
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   _cachedUnicornWingTex = tex;
   return tex;
 }
 
+const WING_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const WING_FRAG = /* glsl */`
+  precision highp float;
+  uniform sampler2D uMap;
+  uniform float uTime;
+  uniform float uFlowPhase;
+  uniform float uOpacity;
+  uniform float uPress;
+  uniform float uSideSeed;
+  varying vec2 vUv;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+  }
+
+  void main() {
+    // 1. Per-blade independent subtle pivoting around the root (0.05, 0.14) in true metric space (aspect 768/224 = 3.4286)
+    const float ASPECT = 3.4286;
+    const vec2 ROOT = vec2(0.05, 0.14);
+    vec2 dp = vUv - ROOT;
+    vec2 pm = vec2(dp.x * ASPECT, dp.y);
+    float r = length(pm);
+    float ang = atan(pm.y, max(0.0001, pm.x)); // rad: bot ~0.02, mid ~0.15, top ~0.28
+
+    // Smooth non-overlapping weights across the empty gaps between the 3 blades
+    float wTop = smoothstep(0.20, 0.25, ang);
+    float wBot = 1.0 - smoothstep(0.06, 0.11, ang);
+    float wMid = clamp(1.0 - wTop - wBot, 0.0, 1.0);
+
+    // Independent gentle aerodynamic flutter around root (±2.0° ~ ±2.5°), locked at root
+    float pivotMask = smoothstep(0.04, 0.24, r);
+    float oscTop = 0.044 * sin(uTime * 6.4 + uSideSeed);
+    float oscMid = 0.036 * sin(uTime * 8.1 + 2.15 + uSideSeed * 1.3);
+    float oscBot = 0.034 * sin(uTime * 9.8 + 4.25 + uSideSeed * 0.7);
+    float dTheta = (wTop * oscTop + wMid * oscMid + wBot * oscBot) * pivotMask;
+
+    float c = cos(dTheta);
+    float s = sin(dTheta);
+    vec2 pmRot = vec2(pm.x * c - pm.y * s, pm.x * s + pm.y * c);
+    vec2 uv = ROOT + vec2(pmRot.x / ASPECT, pmRot.y);
+
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+
+    vec4 texel = texture2D(uMap, uv);
+    if (texel.a < 0.04) discard;
+
+    // 2. Intermittent fragmented streamwise flow: solid at root -> increasingly shattered toward wingtips
+    float bladeId = wMid * 1.0 + wTop * 2.0;
+    float bladePhase = bladeId * 1.43 + uSideSeed * 3.1;
+    float bladeSpeed = 0.94 + wMid * 0.18 + wBot * 0.09;
+
+    // Diagonal chamfered streamwise coordinate (matches Unicorn angular notches)
+    float sCoord = uv.x - uv.y * 0.20;
+    float tipT = smoothstep(0.14, 0.90, uv.x);
+
+    // Primary energy packets flowing from root (0) -> tip (1)
+    float flow1 = sCoord * 5.0 - uFlowPhase * bladeSpeed + bladePhase;
+    float cell1 = floor(flow1);
+    float frac1 = fract(flow1);
+    float h1 = hash11(cell1 + bladeId * 17.7 + uSideSeed * 5.3);
+
+    // Duty cycle shrinks toward wingtip so tip breaks into crisp detached shards
+    float duty1 = mix(0.84, 0.44, tipT) * (0.86 + 0.18 * uPress);
+    float active1 = step(mix(0.06, 0.34, tipT), h1);
+    float seg1 = active1 * smoothstep(0.0, 0.07, frac1) * (1.0 - smoothstep(duty1 - 0.09, duty1, frac1));
+
+    // Secondary fine mechanical slivers shedding in the wake gaps
+    float flow2 = sCoord * 12.5 - uFlowPhase * 1.48 * bladeSpeed + bladePhase * 2.3;
+    float cell2 = floor(flow2);
+    float frac2 = fract(flow2);
+    float h2 = hash11(cell2 * 1.37 + bladeId * 31.1 + uSideSeed * 9.7);
+    float active2 = step(mix(0.35, 0.56, tipT), h2);
+    float seg2 = active2 * smoothstep(0.0, 0.08, frac2) * (1.0 - smoothstep(0.36, 0.48, frac2));
+
+    // Root stays solid & continuous; mid/tip become intermittent fragmented flow
+    float rootSolid = 1.0 - smoothstep(0.08, 0.40, uv.x);
+    float streamMask = max(rootSolid * 0.96, max(seg1, seg2 * 0.85));
+    // Subtle translucent ghost continuity in mid-wing so silhouette still reads cleanly
+    float midGhost = (1.0 - smoothstep(0.25, 0.78, uv.x)) * 0.18;
+    float finalMask = clamp(max(streamMask, midGhost), 0.0, 1.0);
+
+    // 3. Subtle crisp cyan-white leading-edge glint on flowing fragments
+    float leadEdge = active1 * exp(-abs(frac1 - 0.06) * 24.0) * smoothstep(0.12, 0.55, uv.x);
+    vec3 col = texel.rgb + vec3(0.26, 0.52, 0.48) * (leadEdge * 0.65 + seg2 * 0.18 * tipT);
+
+    float alpha = texel.a * finalMask * uOpacity;
+    if (alpha < 0.02) discard;
+
+    gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
 /**
  * Attaches a pair of sleek, authentic 3-blade Gundam Unicorn side wings (one left, one right)
- * sweeping tightly backward along the car's velocity direction when rubbing the guardrail.
+ * sweeping tightly backward along the car's velocity direction when rubbing the guardrail,
+ * with solid-root -> fragmented-tip aerodynamic shedding and independent 3-blade root flutter.
  */
 export function attachUnicornWallWings(rootGroup) {
   const wingTex = getUnicornWingTexture();
@@ -75,13 +179,23 @@ export function attachUnicornWallWings(rootGroup) {
     geo.translate(1.475, 0.43, 0);
     geo.rotateY(Math.PI);
 
-    const mat = new THREE.MeshBasicMaterial({
-      map: wingTex,
+    const uniforms = {
+      uMap: { value: wingTex },
+      uTime: { value: 0 },
+      uFlowPhase: { value: 0 },
+      uOpacity: { value: 0 },
+      uPress: { value: 1.0 },
+      uSideSeed: { value: side > 0 ? 1.7 : 0.0 },
+    };
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: WING_VERT,
+      fragmentShader: WING_FRAG,
       transparent: true,
-      opacity: 0.0,
       depthWrite: false,
       side: THREE.DoubleSide,
-      toneMapped: false, // 保持原图清透高亮的青绿质感，不被色调映射压暗！
+      toneMapped: false,
     });
 
     const mesh = new THREE.Mesh(geo, mat);
@@ -94,18 +208,26 @@ export function attachUnicornWallWings(rootGroup) {
     mesh.renderOrder = 12;
 
     rootGroup.add(mesh);
-    return { mesh, mat, deploy: 0, side };
+    return { mesh, mat, uniforms, deploy: 0, side };
   };
 
   const leftWing = makeWingSide(-1);
   const rightWing = makeWingSide(1);
+  let elapsed = 0;
+  let flowPhase = 0;
 
   function update(dt, rubbingWall, speedKmh, wallPressNorm = 1.0) {
     const fastEnough = speedKmh > 20;
-    const pressScale = Math.min(1.0, 0.72 + wallPressNorm * 0.22);
+    const pressClamped = Math.max(0.0, Math.min(1.0, wallPressNorm));
+    const pressScale = Math.min(1.0, 0.74 + pressClamped * 0.26);
 
     const targetR = (fastEnough && rubbingWall > 0) ? pressScale : 0.0;
     const targetL = (fastEnough && rubbingWall < 0) ? pressScale : 0.0;
+
+    // Speed-coupled streamwise flow phase (faster car -> faster shedding fragments!)
+    const speedFactor = Math.max(0.45, Math.min(2.6, speedKmh / 110));
+    elapsed += dt;
+    flowPhase += dt * (4.2 * speedFactor);
 
     for (const [w, tgt] of [[leftWing, targetL], [rightWing, targetR]]) {
       const rate = tgt > w.deploy ? 12.0 : 5.5;
@@ -115,14 +237,19 @@ export function attachUnicornWallWings(rootGroup) {
         w.mesh.visible = false;
       } else {
         w.mesh.visible = true;
-        w.mat.opacity = Math.min(0.95, w.deploy * 0.96);
-        const sc = 0.76 + 0.24 * w.deploy;
+        w.uniforms.uTime.value = elapsed;
+        w.uniforms.uFlowPhase.value = flowPhase;
+        w.uniforms.uOpacity.value = Math.min(0.96, w.deploy * 0.98);
+        w.uniforms.uPress.value = pressClamped;
+        const sc = 0.78 + 0.22 * w.deploy;
         w.mesh.scale.set(sc, sc, sc);
       }
     }
   }
 
   function reset() {
+    elapsed = 0;
+    flowPhase = 0;
     leftWing.deploy = 0;
     leftWing.mesh.visible = false;
     rightWing.deploy = 0;
