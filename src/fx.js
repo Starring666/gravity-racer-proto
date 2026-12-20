@@ -53,7 +53,7 @@ export function getContactShadowTexture() {
 function getUnicornWingTexture() {
   if (_cachedUnicornWingTex) return _cachedUnicornWingTex;
   const loader = new THREE.TextureLoader();
-  const tex = loader.load('./assets/unicorn_wing.png?v=158');
+  const tex = loader.load('./assets/unicorn_wing.png?v=159');
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   _cachedUnicornWingTex = tex;
@@ -67,12 +67,12 @@ function getUnicornWingTexture() {
 export function attachUnicornWallWings(rootGroup) {
   const wingTex = getUnicornWingTexture();
 
-  // Single clean static wing plane: root anchored at (0, 0, 0), sweeping backward along -X and upward along +Y!
-  // Width 1.85m (along -X), Height 1.38m (exact 512:384 aspect ratio of assets/unicorn_wing.png!)
+  // Single clean aerodynamic wing plane: root anchored at (0, 0, 0), sweeping sleekly backward along -X!
+  // Length 2.95m (along -X), Height 0.86m (exact 768:224 = 3.43:1 aerodynamic aspect ratio of assets/unicorn_wing.png!)
   const makeWingSide = (side) => {
-    const geo = new THREE.PlaneGeometry(1.85, 1.38);
+    const geo = new THREE.PlaneGeometry(2.95, 0.86);
     // Shift so bottom-left (root u=0, v=0) sits at origin (0, 0, 0), then rotate 180° around Y so tip sweeps backward (-X)!
-    geo.translate(0.925, 0.69, 0);
+    geo.translate(1.475, 0.43, 0);
     geo.rotateY(Math.PI);
 
     const mat = new THREE.MeshBasicMaterial({
@@ -85,12 +85,11 @@ export function attachUnicornWallWings(rootGroup) {
     });
 
     const mesh = new THREE.Mesh(geo, mat);
-    // Anchor right at the scraping side waist of the car, sweeping tightly backward along velocity direction:
-    // Only a sleek 15° outward yaw + gentle 22° tilt so it hugs the velocity vector cleanly while staying crisp from chase cam!
-    mesh.position.set(0.32, 0.14, side * 0.76);
+    // Anchor low & sleek along the car's scraping flank, hugging the aerodynamic airflow vector:
+    mesh.position.set(0.45, 0.08, side * 0.78);
     mesh.rotation.order = 'YXZ';
-    mesh.rotation.y = side * 0.26;  // 约 15° 紧贴速度方向微张（绝不夸张乱张开！）
-    mesh.rotation.x = -side * 0.36; // 约 20° 优雅外倾，追尾与侧面皆清晰可见完整三片叠层
+    mesh.rotation.y = side * 0.16;  // 约 9° 紧贴气流的微张角，顺滑符合流体力学
+    mesh.rotation.x = -side * 0.28; // 约 16° 轻盈外倾，追尾与侧面皆清晰可见紧凑三片叠层
     mesh.visible = false;
     mesh.renderOrder = 12;
 

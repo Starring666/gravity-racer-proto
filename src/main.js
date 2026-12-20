@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=158';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=158';
-import { GhostSystem } from './ghost.js?v=158';
-import { drawAttitudeHUD } from './hud.js?v=158';
-import { LATEST_BUILD } from './changelog.js?v=158';
-import { createF1Strategist } from './ai_strategist.js?v=158';
-import { createCrystalShardFX } from './fx.js?v=158';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=159';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=159';
+import { GhostSystem } from './ghost.js?v=159';
+import { drawAttitudeHUD } from './hud.js?v=159';
+import { LATEST_BUILD } from './changelog.js?v=159';
+import { createF1Strategist } from './ai_strategist.js?v=159';
+import { createCrystalShardFX } from './fx.js?v=159';
 
 const f1Strategist = createF1Strategist();
 
