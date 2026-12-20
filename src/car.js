@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=156';
-import { getContactShadowTexture } from './fx.js?v=156';
+import { WHEELS, MODS } from './parts.js?v=157';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=157';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1766,6 +1766,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   scene.add(contactShadowMesh);
   let smoothShadowOpacity = 0.76;
 
+  // Gundam Unicorn NT-D Awakened Psycho-Frame Side Wings (unfold from scraping side on wall rub!)
+  const unicornWings = attachUnicornWallWings(rootGroup);
+
   scene.add(rootGroup);
 
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
@@ -2060,6 +2063,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const shadowOffset = Math.max(0.12, avgDrop + wheelSpec.radius - 0.19);
     contactShadowMesh.position.copy(visualPos).addScaledVector(upW, -shadowOffset);
     contactShadowMesh.quaternion.copy(visualQuat);
+
+    // Update Gundam Unicorn Psycho-Frame Side Wing deploy & flowing circuit energy!
+    unicornWings.update(dt, _telOut.rubbingWall || 0, _telOut.speedKmh || 0, _telOut.wallPressNorm || 0);
   }
 
   /**
