@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=142';
+import { WHEELS, MODS } from './parts.js?v=143';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2403,6 +2403,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应! 支持多车任意前车尾流) & High-Speed Weathervane Stability
     let draftFactor = 0;
+    let effDraftFactor = 0;
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
     // 尾流区间扩展为 1.7 倍长度（3.8m ~ 52.0m，核心满增益区延展至 23.0m）
     if (otherList.length > 0 && speed > 5.0 && groundedCount >= 3) {
@@ -2442,7 +2443,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * airGroundMult;
       // 随胎耗减弱尾流效应（胎耗越高，尾流减阻与前推吸力最多衰减 72%，无法靠残胎硬蹭尾流！）
       const wearLossAero = 1.0 - tireWear;
-      const effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
+      effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
       // 尾流减阻（满胎最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
       const dragMult = 1.0 - 0.624 * effDraftFactor;
       const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLossAero * wearLossAero * mass * 4.2) : 0;
@@ -2663,14 +2664,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛且未进站时激活加速带；跑满圈数完赛后自动关闭并平滑减速停稳！)
+    // 加速带上限叠加「有效尾流增益 (+8.5 m/s)」与「胎耗衰减 (-10%)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
     let boostActive = false;
     if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && pitState === 'none' && groundedCount >= 2) {
       for (const bz of trackSpline.boostZones) {
         if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
           const vAlongT = vLin.dot(trackFrame.T);
-          if (vAlongT < bz.targetSpeed) {
+          const effTargetSpd = bz.targetSpeed * (1.0 - (1.0 - tireWear) * 0.10) + effDraftFactor * 8.5;
+          if (vAlongT < effTargetSpd) {
             boostActive = true;
-            const deficit = Math.min(1.0, (bz.targetSpeed - vAlongT) / 14.0);
+            const deficit = Math.min(1.0, (effTargetSpd - vAlongT) / 14.0);
             const fBoost = mass * bz.accel * (0.45 + 0.55 * deficit);
             body.addForce(
               {
