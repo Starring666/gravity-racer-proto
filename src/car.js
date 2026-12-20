@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=149';
+import { WHEELS, MODS } from './parts.js?v=150';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1468,14 +1468,23 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
  * - 4-Wheel Smooth Analytical Suspension + Inelastic Split-Impulse Guardrail & Skid-Plate
  */
 export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
-  const wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
-  // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组）
-  const activeMods = Array.isArray(config.mods)
+  let wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
+  const baseWheelRadius = wheelSpec.radius;
+  const baseWheelWidth = wheelSpec.width;
+  // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组；支持进站热切换！）
+  let activeMods = Array.isArray(config.mods)
     ? config.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3)
     : (config.mod && config.mod !== 'none' && MODS[config.mod] ? [config.mod] : []);
   const hasMod = (id) => activeMods.includes(id);
-  const totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
-  const nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
+  let totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
+  let nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
+  let curWeightMass = config.weightMass;
+  let curComX = config.comX;
+  let curComY = config.comY;
+  let curComZ = config.comZ;
+  let curWheelId = wheelSpec.id;
+  let iceOriginTime = 0;
+  let springOriginTime = 0;
   const paintColor = options.paintColor !== undefined ? options.paintColor : 0xc80e0c;
   const lateralOffset = options.lateralOffset || 0;
 
@@ -1504,10 +1513,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   });
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
 
-  const isSoap = hasMod('soap');
+  let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
-  const chassisFriction = isSoap ? 0.001 : 0.008;
+  let chassisFriction = isSoap ? 0.001 : 0.008;
   // 极致低趴超跑离地间隙（侧裙距离路面仅约 2~3cm！）
   const rideH = wheelSpec.radius + wheelSpec.restLen * 0.65;
 
@@ -1554,38 +1563,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body
   );
 
-  // Movable 3D Weight Block Collider (pure mass/CoM contributor, collision groups = 0 so it never conflicts with car-to-car contacts!)
-  let weightCol = null;
-  if (config.weightMass > 0.05) {
-    weightCol = world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
-        .setTranslation(config.comX, config.comY, config.comZ)
-        .setMass(config.weightMass)
-        .setCollisionGroups(0),
-      body
-    );
-  }
-
-  // Extra Mod Mass Colliders (ice melts dynamically; other installed mods contribute fixed mass, collision groups = 0!)
-  let iceCol = null;
-  if (hasMod('ice')) {
-    iceCol = world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.22, 0.18, 0.22)
-        .setTranslation(-0.35, 0.52, 0)
-        .setMass(MODS.ice.extraMass)
-        .setCollisionGroups(0),
-      body
-    );
-  }
-  if (nonIceModMass > 0.05) {
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.18, 0.12, 0.18)
-        .setTranslation(-0.20, 0.28, 0)
-        .setMass(nonIceModMass)
-        .setCollisionGroups(0),
-      body
-    );
-  }
+  // Pre-create lightweight mass-only colliders (collisionGroups = 0) so mid-race Pit-Stop Re-Tuning NEVER creates/destroys Rapier colliders!
+  const weightCol = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
+      .setTranslation(curComX, curComY, curComZ)
+      .setMass(Math.max(0.001, curWeightMass))
+      .setCollisionGroups(0),
+    body
+  );
+  const iceCol = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.22, 0.18, 0.22)
+      .setTranslation(-0.35, 0.52, 0)
+      .setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001)
+      .setCollisionGroups(0),
+    body
+  );
+  const modMassCol = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.18, 0.12, 0.18)
+      .setTranslation(-0.20, 0.28, 0)
+      .setMass(Math.max(0.001, nonIceModMass))
+      .setCollisionGroups(0),
+    body
+  );
 
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
@@ -1612,101 +1611,120 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     return geo;
   }
 
-  // Visible Machined C-Bevel Gold Weight Ingot at exact 3D (comX, comY, comZ)
-  if (config.weightMass > 0.05) {
-    const s = 0.55 + (config.weightMass / 6.0) * 0.65;
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xe8b93c,
-      roughness: 0.22,
-      metalness: 0.90,
-      envMapIntensity: 1.5,
-    });
-    const ingot = new THREE.Mesh(makeBeveledBox(0.46 * s, 0.24 * s, 0.36 * s, 0.032 * s), goldMat);
-    ingot.position.set(config.comX, Math.max(0.22, config.comY + 0.36), config.comZ);
-    ingot.castShadow = true;
-    rootGroup.add(ingot);
-  }
+  // Visible Machined C-Bevel Gold Weight Ingot at exact 3D (comX, comY, comZ) — pre-created for live pit-stop swaps!
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xe8b93c,
+    roughness: 0.22,
+    metalness: 0.90,
+    envMapIntensity: 1.5,
+  });
+  const ingot = new THREE.Mesh(makeBeveledBox(0.46, 0.24, 0.36, 0.032), goldMat);
+  ingot.castShadow = true;
+  rootGroup.add(ingot);
+  modVisuals.ingot = ingot;
 
-  // Special Mod Visuals (up to 3 mods can be mounted simultaneously!)
-  if (hasMod('spoiler')) {
-    const pylonGeo = makeBeveledBox(0.14, 0.44, 0.07, 0.012);
-    for (const side of [-0.34, 0.34]) {
-      const p = new THREE.Mesh(pylonGeo, carbonMat);
-      p.position.set(-1.32, 0.52, side);
-      p.rotation.z = 0.28;
-      rootGroup.add(p);
+  // Pre-build all 6 Special Mod Visuals (toggled cleanly by .visible so mid-race Pit-Stop Mod Swaps have ZERO GPU allocs!)
+  const spoilerGroup = new THREE.Group();
+  const pylonGeo = makeBeveledBox(0.14, 0.44, 0.07, 0.012);
+  for (const side of [-0.34, 0.34]) {
+    const p = new THREE.Mesh(pylonGeo, carbonMat);
+    p.position.set(-1.32, 0.52, side);
+    p.rotation.z = 0.28;
+    spoilerGroup.add(p);
+  }
+  const wing = new THREE.Mesh(makeBeveledBox(0.36, 0.065, 1.68, 0.018), paintMat);
+  wing.position.set(-1.46, 0.76, 0);
+  wing.rotation.z = 0.14;
+  wing.castShadow = true;
+  spoilerGroup.add(wing);
+  rootGroup.add(spoilerGroup);
+  modVisuals.spoilerGroup = spoilerGroup;
+
+  const iceMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8be2ff,
+    roughness: 0.08,
+    metalness: 0.0,
+    transmission: 0.65,
+    transparent: true,
+    opacity: 0.78,
+    clearcoat: 1.0,
+  });
+  const iceMesh = new THREE.Mesh(makeBeveledBox(0.72, 0.54, 0.68, 0.06), iceMat);
+  iceMesh.position.set(-0.42, 0.86, 0);
+  iceMesh.castShadow = true;
+  rootGroup.add(iceMesh);
+  modVisuals.iceMesh = iceMesh;
+
+  const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.72 });
+  const pistonGroup = new THREE.Group();
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.46, 24), springMat);
+  rod.rotation.z = Math.PI / 2;
+  const cap = new THREE.Mesh(makeBeveledBox(0.10, 0.30, 0.52, 0.022), carbonMat);
+  cap.position.set(-0.24, 0, 0);
+  pistonGroup.add(rod, cap);
+  pistonGroup.position.set(-1.74, 0.10, 0);
+  rootGroup.add(pistonGroup);
+  modVisuals.piston = pistonGroup;
+
+  const soapMat = new THREE.MeshPhysicalMaterial({
+    color: 0x5eead4,
+    roughness: 0.06,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.78,
+  });
+  const soapPlate = new THREE.Mesh(makeBeveledBox(2.75, 0.08, 1.36, 0.022), soapMat);
+  soapPlate.position.set(0, -0.18, 0);
+  rootGroup.add(soapPlate);
+  modVisuals.soapPlate = soapPlate;
+
+  const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.58 });
+  const magnetBar = new THREE.Mesh(makeBeveledBox(0.92, 0.10, 0.90, 0.022), magMat);
+  magnetBar.position.set(0, -0.19, 0);
+  rootGroup.add(magnetBar);
+  modVisuals.magnetBar = magnetBar;
+
+  const doorsGroup = new THREE.Group();
+  const doorGeo = makeBeveledBox(1.16, 0.34, 0.085, 0.018);
+  const trimGeo = makeBeveledBox(1.10, 0.055, 0.095, 0.012);
+  const doorPivots = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.54, 0.19, side * 0.72);
+    const panel = new THREE.Mesh(doorGeo, paintMat);
+    panel.position.set(-0.56, 0, side * 0.02);
+    panel.castShadow = true;
+    const trim = new THREE.Mesh(trimGeo, carbonMat);
+    trim.position.set(-0.56, -0.10, side * 0.03);
+    pivot.add(panel, trim);
+    doorsGroup.add(pivot);
+    doorPivots.push({ pivot, side });
+  }
+  rootGroup.add(doorsGroup);
+  modVisuals.doorsGroup = doorsGroup;
+  modVisuals.doorPivots = doorPivots;
+
+  function syncModVisualsVisibility() {
+    if (modVisuals.ingot) {
+      modVisuals.ingot.visible = curWeightMass > 0.05;
+      const s = 0.55 + (curWeightMass / 6.0) * 0.65;
+      modVisuals.ingot.scale.set(s, s, s);
+      modVisuals.ingot.position.set(curComX, Math.max(0.22, curComY + 0.36), curComZ);
     }
-    const wing = new THREE.Mesh(makeBeveledBox(0.36, 0.065, 1.68, 0.018), paintMat);
-    wing.position.set(-1.46, 0.76, 0);
-    wing.rotation.z = 0.14;
-    wing.castShadow = true;
-    rootGroup.add(wing);
-  }
-  if (hasMod('ice')) {
-    const iceMat = new THREE.MeshPhysicalMaterial({
-      color: 0x8be2ff,
-      roughness: 0.08,
-      metalness: 0.0,
-      transmission: 0.65,
-      transparent: true,
-      opacity: 0.78,
-      clearcoat: 1.0,
-    });
-    const iceMesh = new THREE.Mesh(makeBeveledBox(0.72, 0.54, 0.68, 0.06), iceMat);
-    iceMesh.position.set(-0.42, 0.86, 0);
-    iceMesh.castShadow = true;
-    rootGroup.add(iceMesh);
-    modVisuals.iceMesh = iceMesh;
-  }
-  if (hasMod('spring')) {
-    const springMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.72 });
-    const pistonGroup = new THREE.Group();
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.46, 24), springMat);
-    rod.rotation.z = Math.PI / 2;
-    const cap = new THREE.Mesh(makeBeveledBox(0.10, 0.30, 0.52, 0.022), carbonMat);
-    cap.position.set(-0.24, 0, 0);
-    pistonGroup.add(rod, cap);
-    pistonGroup.position.set(-1.74, 0.10, 0);
-    rootGroup.add(pistonGroup);
-    modVisuals.piston = pistonGroup;
-  }
-  if (hasMod('soap')) {
-    const soapMat = new THREE.MeshPhysicalMaterial({
-      color: 0x5eead4,
-      roughness: 0.06,
-      clearcoat: 1.0,
-      transparent: true,
-      opacity: 0.78,
-    });
-    const plate = new THREE.Mesh(makeBeveledBox(2.75, 0.08, 1.36, 0.022), soapMat);
-    plate.position.set(0, -0.18, 0);
-    rootGroup.add(plate);
-  }
-  if (hasMod('magnet')) {
-    const magMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.58 });
-    const bar = new THREE.Mesh(makeBeveledBox(0.92, 0.10, 0.90, 0.022), magMat);
-    bar.position.set(0, -0.19, 0);
-    rootGroup.add(bar);
-  }
-  if (hasMod('doors')) {
-    // 两侧前铰链式弹射超车门：平时紧贴车身，追尾前车时双侧同步弹开再收回完成变道超车！
-    const doorGeo = makeBeveledBox(1.16, 0.34, 0.085, 0.018);
-    const trimGeo = makeBeveledBox(1.10, 0.055, 0.095, 0.012);
-    const doorPivots = [];
-    for (const side of [-1, 1]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(0.54, 0.19, side * 0.72);
-      const panel = new THREE.Mesh(doorGeo, paintMat);
-      panel.position.set(-0.56, 0, side * 0.02);
-      panel.castShadow = true;
-      const trim = new THREE.Mesh(trimGeo, carbonMat);
-      trim.position.set(-0.56, -0.10, side * 0.03);
-      pivot.add(panel, trim);
-      rootGroup.add(pivot);
-      doorPivots.push({ pivot, side });
+    if (modVisuals.spoilerGroup) modVisuals.spoilerGroup.visible = hasMod('spoiler');
+    if (modVisuals.iceMesh) {
+      modVisuals.iceMesh.visible = hasMod('ice');
+      if (hasMod('ice')) modVisuals.iceMesh.scale.set(1, 1, 1);
     }
-    modVisuals.doorPivots = doorPivots;
+    if (modVisuals.piston) {
+      modVisuals.piston.visible = hasMod('spring');
+      modVisuals.piston.position.x = -1.74;
+    }
+    if (modVisuals.soapPlate) modVisuals.soapPlate.visible = hasMod('soap');
+    if (modVisuals.magnetBar) modVisuals.magnetBar.visible = hasMod('magnet');
+    if (modVisuals.doorsGroup) modVisuals.doorsGroup.visible = hasMod('doors');
   }
+  syncModVisualsVisibility();
 
   // Minimalist translucent slipstream airflow ribbons (visible ONLY when drafting inside another car's wake!)
   const draftGroup = new THREE.Group();
@@ -1912,8 +1930,54 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  const staticBodyMass = 3.6 + 0.8 + (config.weightMass > 0.05 ? config.weightMass : 0) + (nonIceModMass > 0.05 ? nonIceModMass : 0);
-  let cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0);
+  let staticBodyMass = 3.6 + 0.8 + Math.max(0.001, curWeightMass) + Math.max(0.001, nonIceModMass);
+  let cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
+
+  // Next pit-stop live re-tuning & mod-swap config (adds +1.0s stop time when enabled!)
+  let nextPitSetup = null;
+  let pitSwapJustDone = false;
+
+  function applyLiveSetup(setup, curRaceTime, springRefObj) {
+    if (!setup) return;
+    if (setup.weightMass !== undefined) curWeightMass = setup.weightMass;
+    if (setup.comX !== undefined) curComX = setup.comX;
+    if (setup.comY !== undefined) curComY = setup.comY;
+    if (setup.comZ !== undefined) curComZ = setup.comZ;
+    if (setup.wheel && WHEELS[setup.wheel]) {
+      wheelSpec = WHEELS[setup.wheel];
+      curWheelId = wheelSpec.id;
+      compoundWearRate = curWheelId === 'ceramic' ? 1.35 : curWheelId === 'monster' ? 0.65 : 1.0;
+      const rScale = wheelSpec.radius / Math.max(0.05, baseWheelRadius);
+      const wScale = wheelSpec.width / Math.max(0.05, baseWheelWidth);
+      for (let i = 0; i < wheelMeshes.length; i++) {
+        wheelMeshes[i].scale.set(rScale, rScale, wScale);
+      }
+    }
+    if (Array.isArray(setup.mods)) {
+      activeMods = setup.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3);
+      totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
+      nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
+      isSoap = hasMod('soap');
+      chassisFriction = isSoap ? 0.001 : 0.008;
+      const newRoofFric = isSoap ? 0.003 : 0.42;
+      try {
+        mainCol.setFriction(chassisFriction);
+        cabinCol.setFriction(newRoofFric);
+      } catch {}
+    }
+    try {
+      weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+      weightCol.setMass(Math.max(0.001, curWeightMass));
+      modMassCol.setMass(Math.max(0.001, nonIceModMass));
+      iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
+    } catch {}
+    staticBodyMass = 3.6 + 0.8 + Math.max(0.001, curWeightMass) + Math.max(0.001, nonIceModMass);
+    cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
+    iceOriginTime = curRaceTime || 0;
+    springOriginTime = curRaceTime || 0;
+    if (springRefObj && hasMod('spring')) springRefObj.fired = false;
+    syncModVisualsVisibility();
+  }
 
   // F1 Tire Wear & 2-Lane Multi-Box Pit Lane State Machine
   const carIdx = options.carIdx !== undefined ? options.carIdx : 0;
@@ -1924,7 +1988,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
   let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.40s so it never stalls!)
   let cleanAirTime = 0;      // 连续干净空气计时 (0..8s 省胎 -20%->-30%；8..16s 满额后再持续 8s 激活微幅速度加成；进脏空气 5x 速回落)
-  const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
+  // 刀锋轮(ceramic)=软胎高耐磨消耗(1.35x)，大脚轮(monster)=硬胎超耐用(0.65x)，标准胎=中性(1.0x)
+  let compoundWearRate = config.wheel === 'ceramic' ? 1.35 : config.wheel === 'monster' ? 0.65 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
     interpPos.lerpVectors(prevPos, currPos, alpha);
@@ -1999,7 +2064,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 1. Melting Ice Mass Update
     let iceRemain = 1;
     if (hasMod('ice') && iceCol) {
-      iceRemain = Math.max(0, 1 - raceTime / MODS.ice.meltSec);
+      iceRemain = Math.max(0, 1 - Math.max(0, raceTime - iceOriginTime) / MODS.ice.meltSec);
       const newIceMass = Math.max(0.05, MODS.ice.extraMass * iceRemain);
       iceCol.setMass(newIceMass);
       cachedTotalMass = staticBodyMass + newIceMass;
@@ -2016,7 +2081,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const maxRay = wheelSpec.restLen + wheelSpec.radius;
 
     // 2. Timed Spring Booster
-    if (hasMod('spring') && !springFiredRef.fired && raceTime >= MODS.spring.triggerSec) {
+    if (hasMod('spring') && !springFiredRef.fired && (raceTime - springOriginTime) >= MODS.spring.triggerSec) {
       springFiredRef.fired = true;
       body.applyImpulse(
         {
@@ -2418,11 +2483,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const latGap = Math.abs(toLead.dot(rightW));
         const vertGap = Math.abs(toLead.dot(upW));
         if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
+          // 尾流效应随距离变远平滑减弱，最远端 (52m) 比峰值弱 20% (1.00 -> 0.80)
           const longF = distAhead < 6.5
-            ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.25, 1)
-            : distAhead < 23.0
-              ? 1.0
-              : THREE.MathUtils.clamp(1.0 - (distAhead - 23.0) / 29.0, 0, 1);
+            ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.35, 1.0)
+            : (1.0 - 0.20 * THREE.MathUtils.clamp((distAhead - 6.5) / 45.5, 0, 1));
           const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
           const df = longF * Math.pow(latF, 0.75);
           if (df > draftFactor) draftFactor = df;
@@ -2788,7 +2852,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           pitPhaseTimer = 0;
         } else if (pitState === 'pulling_in' && (distToBox <= 0.55 || pitPhaseTimer > 2.0)) {
           pitState = 'stopping';
-          pitStopTimer = pz.stopDur;
+          // 若预约了进站改装/调校切换，停站换胎时长额外 +1.0s！
+          const extraSwapTime = (nextPitSetup && nextPitSetup.enabled) ? 1.0 : 0.0;
+          pitStopTimer = pz.stopDur + extraSwapTime;
           pitPhaseTimer = 0;
           pitHoldTimer = 0;
         } else if (pitState === 'pulling_out' && sCur >= pz.laneEnd) {
@@ -2870,6 +2936,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               cleanAirTime = 0;     // 进站换胎后重置干净空气散热与节奏增益，出站重新累计！
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
+              // 若开启了进站改装/调校预配 (+1.0s)，在此瞬间热切换全部配重/轮组/改装件（零 WASM 碰撞体增删！）
+              if (nextPitSetup && nextPitSetup.enabled) {
+                applyLiveSetup(nextPitSetup, raceTime, springFiredRef);
+                nextPitSetup.enabled = false;
+                pitSwapJustDone = true;
+              }
 
               // F1 真实「安全放行（Safe Release）」棒棒糖检测：
               // 收紧为真正会侧面相撞的 (-7.5m..+3.8m) 窗口、最长按住 0.40s，既防硬插又绝不人为拉开大差距！
@@ -3061,6 +3133,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     getPitState: () => pitState,
     isPitting: () => pitState !== 'none',
     getTireWear: () => tireWear,
+    getWheelType: () => curWheelId,
+    getActiveMods: () => activeMods.slice(),
+    setNextPitSetup(setup) {
+      nextPitSetup = setup ? { ...setup, mods: Array.isArray(setup.mods) ? [...setup.mods] : [] } : null;
+    },
+    getNextPitSetup: () => nextPitSetup,
+    consumePitSwapFlag() {
+      const f = pitSwapJustDone;
+      pitSwapJustDone = false;
+      return f;
+    },
     getMass: () => cachedTotalMass,
     clearCleanAirStage2() {
       // 只要与其他车辆发生任意碰撞（追尾/被追尾/侧碰），立即清除干净空气二阶段节奏增益，需重新连续跑满 8 秒才能再次激活！

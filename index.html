@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=148" />
+  <link rel="stylesheet" href="./style.css?v=150" />
   <script type="importmap">
     {
       "imports": {
@@ -46,13 +46,13 @@
     <div class="cam-controls-wrap">
       <div id="toolbar-buttons" class="cam-controls">
         <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
-        <button id="btn-ghost" class="chip-btn active" title="显示/隐藏最佳影子车">影子车: 开</button>
+        <button id="btn-ghost" class="chip-btn" title="显示/隐藏最佳影子车">影子车: 关</button>
         <button id="btn-car2" class="chip-btn" title="加入/移除抹茶绿 2 号车">+2绿</button>
         <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白 3 号车（3+车时杆位领跑）">+3白</button>
         <button id="btn-car4" class="chip-btn" title="加入/移除暗夜黑 4 号车">+4黑</button>
         <button id="btn-car5" class="chip-btn" title="加入/移除梅赛德斯 W17 银灰青绿 5 号车">+5W17</button>
         <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
-        <button id="btn-lights" class="chip-btn active" title="显示/隐藏天顶与太阳光源模型">光源: 显示</button>
+        <button id="btn-lights" class="chip-btn" title="显示/隐藏天顶与太阳光源模型">光源: 隐藏</button>
       </div>
       <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫当前跟拍车辆本圈进站换胎 (B)">BOX 进站</button>
       <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
@@ -122,6 +122,7 @@
         <button data-track="mega2k" style="grid-column: span 2;">2km 终极过山车巨塔</button>
         <button data-track="f1circuit" style="grid-column: span 2;">F1 五圈正赛环道 (600m×5)</button>
         <button data-track="f1gravity" style="grid-column: span 2;">F1 重力五圈环道 (无断崖 · 600m×5)</button>
+        <button data-track="silverstone" style="grid-column: span 2;">英国银石 GP 赛道 (Silverstone · 800m×5)</button>
       </div>
       <p class="hint" id="track-desc">经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！</p>
 
@@ -172,10 +173,25 @@
     <div id="ai-strategy-section" class="panel-section">
       <h2>AI 策略托管 F1 STRATEGIST</h2>
       <button id="btn-ai-toggle" class="option-card ai-toggle-card" type="button">
-        <span class="opt-title" id="ai-toggle-title">AI 托管进站策略：关</span>
-        <span class="opt-sub" id="ai-toggle-sub">不改配重与改装 · 实时分析胎耗/车距/Undercut 决策进站</span>
+        <span class="opt-title" id="ai-toggle-title">AI 托管进站策略：已开启</span>
+        <span class="opt-sub" id="ai-toggle-sub">不改发车改装 · 实时分析胎耗/干净空气/尾流/换胎决策进站</span>
       </button>
       <div id="ai-strategy-status" class="ai-status-line hidden">等待 F1 闭环发车…</div>
+    </div>
+
+    <div id="tune-mode-section" class="panel-section hidden">
+      <h2>调校模式 SETUP TARGET</h2>
+      <div class="segmented" id="tune-mode-selector">
+        <button data-tune-mode="garage" class="active" type="button">发车调校</button>
+        <button data-tune-mode="pit" type="button">进站预配 (+1s)</button>
+      </div>
+      <div id="pit-setup-controls" class="pit-setup-controls hidden">
+        <button id="btn-pit-setup-enable" class="option-card pit-enable-card" type="button">
+          <span class="opt-title" id="pit-setup-enable-title">下次进站启用改装 (+1.0s)：关</span>
+          <span class="opt-sub">开启后进站多停 1 秒，热切换下方预配的配重/轮组/改装（不重置比赛）</span>
+        </button>
+        <button id="btn-pit-setup-copy" class="chip-btn pit-copy-btn" type="button">同步当前发车配置</button>
+      </div>
     </div>
 
     <div class="panel-section">
@@ -217,16 +233,16 @@
       <h2>3. 轮组配置 WHEELS</h2>
       <div class="option-grid" id="wheel-selector">
         <button data-wheel="standard" class="option-card active">
-          <span class="opt-title">超跑光头胎</span>
-          <span class="opt-sub">低阻均衡抓地</span>
+          <span class="opt-title">超跑光头胎 (M)</span>
+          <span class="opt-sub">中性均衡 · 耐久 1.0×</span>
         </button>
         <button data-wheel="ceramic" class="option-card">
-          <span class="opt-title">陶瓷刀锋轮</span>
-          <span class="opt-sub">极低滚阻 / 极限极速</span>
+          <span class="opt-title">陶瓷刀锋轮 (S)</span>
+          <span class="opt-sub">极速软胎 · 滚阻极低 / 磨损快</span>
         </button>
         <button data-wheel="monster" class="option-card">
-          <span class="opt-title">大脚稳控轮</span>
-          <span class="opt-sub">高抓地 / 抗颠簸</span>
+          <span class="opt-title">大脚稳控轮 (H)</span>
+          <span class="opt-sub">耐用硬胎 · 高抓地 / 超耐磨</span>
         </button>
       </div>
     </div>
@@ -284,6 +300,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=149"></script>
+  <script type="module" src="./src/main.js?v=150"></script>
 </body>
 </html>

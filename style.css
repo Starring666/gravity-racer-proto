@@ -620,6 +620,35 @@ body.panel-collapsed .hud-top {
   line-height: 1.35;
 }
 
+.pit-setup-controls {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pit-setup-controls.hidden {
+  display: none;
+}
+
+.pit-enable-card {
+  width: 100%;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.pit-enable-card.active {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.30);
+}
+
+.pit-copy-btn {
+  width: 100%;
+  justify-content: center;
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
 .f1-gap {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;

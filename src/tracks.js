@@ -31,19 +31,23 @@ export const TRACK_META = {
     name: 'F1重力五圈环道',
     desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
   },
+  silverstone: {
+    name: '银石大奖赛赛道 (Silverstone GP)',
+    desc: '800m 经典 F1 英国银石赛道立体复刻（62m 高低落差）：汉密尔顿直道 → Abbey/Farm/Village/The Loop → 惠灵顿直道 → Brooklands/Luffield → Copse → 传奇 Maggotts-Becketts-Chapel 连续高速 S 弯 → 机库直道单段爬坡加速 → Stowe/Vale/Club，70% 赛段纯重力奔跑！',
+  },
 };
 
 export function buildTrackSpline(id, pitCars = null) {
-  const isLoop = id === 'f1circuit' || id === 'f1gravity';
+  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
-  const finishS = isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const finishS = id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds);
   const pts = [];
 
-  let x = 0, y = id === 'f1gravity' ? 68 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = id === 'f1gravity' ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -75,7 +79,55 @@ export function buildTrackSpline(id, pitCars = null) {
     let isGap = false;
     let widthMult = 1.0;
 
-    if (id === 'f1gravity') {
+    if (id === 'silverstone') {
+      // 800m 经典 F1 英国银石赛道复刻（顺时针 360° 精准闭环，62m 高低落差，70% 赛段纯重力奔跑！）
+      const deg = Math.PI / 180.0;
+      // 宽阔超车直道 (1.30x) 与技术 S 弯 (1.02x) 动态宽度变化
+      widthMult = 1.24;
+      widthMult -= 0.16 * (smoothC(108, 124, s) - smoothC(176, 192, s)); // Village / The Loop 略收紧
+      widthMult += 0.14 * (smoothC(186, 206, s) - smoothC(252, 268, s)); // 惠灵顿直道拓宽超车
+      widthMult -= 0.18 * (smoothC(462, 478, s) - smoothC(564, 580, s)); // Maggotts-Becketts-Chapel 高速 S 弯
+      widthMult += 0.14 * (smoothC(582, 602, s) - smoothC(644, 660, s)); // 机库直道拓宽超车
+
+      if (s < 540) {
+        slope = -0.105 * (1.0 - 0.30 * smoothC(440, 540, s)); // 连续重力下坡（从汉密尔顿直道一路顺畅滑行至 Chapel！）
+      } else if (s < 584) {
+        const u = smoothC(540, 584, s);
+        slope = -0.0735 * (1 - u) + 0.31 * u; // 44m 平缓谷底过渡入机库直道爬坡
+      } else if (s < 744) {
+        slope = 0.31; // 机库直道至 Club 单段稳健爬坡回山顶
+      } else {
+        slope = 0.31 * (1.0 - smoothC(744, 796, s)); // 52m 平缓拉平回汉密尔顿直道起点
+      }
+
+      const silvTurns = [
+        { a: 24,  b: 50,  ang:   52 * deg }, // Abbey (高速右弯)
+        { a: 54,  b: 76,  ang:  -30 * deg }, // Farm (左弯)
+        { a: 80,  b: 110, ang:   92 * deg }, // Village (右弯)
+        { a: 114, b: 152, ang: -136 * deg }, // The Loop (经典左发夹弯)
+        { a: 156, b: 180, ang:  -40 * deg }, // Aintree (左弯入惠灵顿直道)
+        { a: 256, b: 288, ang:  -65 * deg }, // Brooklands (左弯)
+        { a: 292, b: 348, ang:  165 * deg }, // Luffield (长 165° 右回转)
+        { a: 352, b: 380, ang:   48 * deg }, // Woodcote (高速右弯)
+        { a: 428, b: 460, ang:   88 * deg }, // Copse (传奇高速右弯)
+        { a: 468, b: 492, ang:  -42 * deg }, // Maggotts (高速左)
+        { a: 492, b: 518, ang:   68 * deg }, // Becketts 1 (高速右)
+        { a: 518, b: 544, ang:  -54 * deg }, // Becketts 2 (高速左)
+        { a: 544, b: 568, ang:   34 * deg }, // Chapel (高速右入机库直道)
+        { a: 640, b: 672, ang:   82 * deg }, // Stowe (高速右弯)
+        { a: 676, b: 694, ang:  -32 * deg }, // Vale (左切弯)
+        { a: 694, b: 722, ang:  130 * deg }, // Club (右弯回汉密尔顿直道 & 维修区)
+      ];
+      for (const t of silvTurns) {
+        if (s >= t.a && s <= t.b) {
+          const len = t.b - t.a;
+          const u = (s - t.a) / len;
+          curvature = (t.ang / len) * (Math.PI * 0.5) * Math.sin(Math.PI * u);
+          break;
+        }
+      }
+      bank = 0.62 * Math.tanh(-curvature * 7.8);
+    } else if (id === 'f1gravity') {
       // 600m 重力主导 5 圈闭环（无断崖！60m 落差，70% 赛段纯重力下坡 + 46m C¹ 平缓谷底/山顶过渡 + 上坡加速带）
       widthMult = getF1WidthMult(s);
       if (s >= 84 && s <= 144) {
@@ -557,9 +609,14 @@ export function buildTrackSpline(id, pitCars = null) {
           { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
           { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
         ]
-      : [];
+      : id === 'silverstone'
+        ? [
+            { a: 2,   b: 18,  targetSpeed: 28.0, accel: 40.0 }, // 发车格轻推起步（仅首圈静止发车生效，后续圈不干预）
+            { a: 580, b: 744, targetSpeed: 35.0, accel: 54.0 }, // 仅机库直道爬坡段单条加速带，其余 70% 银石赛段纯重力飞驰！
+          ]
+        : [];
 
-  // Dynamic multi-box 2-lane F1 Pit Lane (Fast Lane + Working/Box Lane, sized to exact active car count!)
+  // Dynamic multi-box 2-lane F1 Pit Lane (Fast Lane + Working/Box Lane, auto-placed on final straight of ANY F1 loop!)
   const activePitCars = Array.isArray(pitCars) && pitCars.length > 0
     ? pitCars
     : [{ idx: 0, paintColor: 0xd40e0e }];
@@ -568,13 +625,13 @@ export function buildTrackSpline(id, pitCars = null) {
     const nBoxes = activePitCars.length;
     const boxPitch = 7.6;
     const boxLen = 5.2;
-    const midS = 563.0;
+    const midS = length - 37.0;
     const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
     const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
-    const laneStart = Math.max(538.0, firstBoxS - 8.5);
-    const laneEnd = Math.min(587.5, lastBoxS + 8.5);
-    const entryStart = Math.max(526.0, laneStart - 12.5);
-    const exitEnd = Math.min(599.0, laneEnd + 11.5);
+    const laneStart = Math.max(length - 62.0, firstBoxS - 8.5);
+    const laneEnd = Math.min(length - 12.5, lastBoxS + 8.5);
+    const entryStart = Math.max(length - 74.0, laneStart - 12.5);
+    const exitEnd = Math.min(length - 1.0, laneEnd + 11.5);
     const boxes = activePitCars.map((c, slot) => ({
       carIdx: c.idx,
       paintColor: c.paintColor ?? 0xf59e0b,
@@ -664,7 +721,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   let s = 0;
   while (s < spline.length - (spline.isLoop ? 0.01 : 0.5)) {
     const a = spline.sample(s);
-    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || a.U.y < 0.72) ? 0.5 : 1.0;
+    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
     const rawNext = s + segStep;
     const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
     const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=149';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=149';
-import { GhostSystem } from './ghost.js?v=149';
-import { drawAttitudeHUD } from './hud.js?v=149';
-import { LATEST_BUILD } from './changelog.js?v=149';
-import { createF1Strategist } from './ai_strategist.js?v=149';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=150';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=150';
+import { GhostSystem } from './ghost.js?v=150';
+import { drawAttitudeHUD } from './hud.js?v=150';
+import { LATEST_BUILD } from './changelog.js?v=150';
+import { createF1Strategist } from './ai_strategist.js?v=150';
 
 const f1Strategist = createF1Strategist();
 
@@ -17,7 +17,16 @@ function makeDefaultCarConfig() {
     comZ: 0.0,  // -0.55 (偏左) .. +0.55 (偏右)
     wheel: 'standard',
     mods: ['doors'], // 默认装配弹射超车门（最多同时安装 3 个配件）
-    aiEnabled: false, // 仅 F1 闭环赛制生效：AI 策略托管进站决策（不改改装/配重）
+    aiEnabled: true, // 默认全部车辆开启 AI 托管进站策略（仅 F1 闭环赛制生效）
+    pitSetup: {
+      enabled: false, // 是否在下一次进站多花 +1.0s 应用预配改装与调校
+      weightMass: 3.0,
+      comX: 0.0,
+      comY: 0.05,
+      comZ: 0.0,
+      wheel: 'standard',
+      mods: ['doors'],
+    },
   };
 }
 
@@ -32,6 +41,7 @@ const state = {
   car5Enabled: false,
   focusCar: 0, // 0: 红车, 1: 抹茶绿, 2: 珍珠白, 3: 暗夜黑, 4: 银箭W17
   tuneCar: 0,
+  tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -52,7 +62,7 @@ const state = {
   wasFlipped: false,
   stallTimer: 0,
   currentS: 5,
-  freeCam: { x: 0, y: 48, z: 25, yaw: 0, pitch: -0.35, dragging: false, lastX: 0, lastY: 0 },
+  freeCam: { x: 0, y: 48, z: 25, yaw: 0, pitch: -0.35, dragging: false, lastX: 0, lastY: 0, initialized: false, trackId: null },
   keys: {},
 };
 
@@ -182,6 +192,7 @@ const sunVec = new THREE.Vector3(0.42, 0.82, -0.38).normalize();
 sunDisc.position.copy(sunVec).multiplyScalar(280);
 sunDisc.lookAt(0, 0, 0);
 studioLightsGroup.add(sunDisc);
+studioLightsGroup.visible = false; // 默认隐藏光源模型
 scene.add(studioLightsGroup);
 
 // --- Minimalist Architectural Grid Floor ---
@@ -397,6 +408,9 @@ function rebuildCar() {
       currentTrack.trackCollider.handle,
       { carIdx: idx, paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
+    if (state.carConfigs[idx]?.pitSetup?.enabled) {
+      pushPitSetupToLiveCar(idx);
+    }
   }
   state.currentS = carS[0];
 
@@ -579,8 +593,9 @@ function updateF1Leaderboard() {
         if (row._tireMaskRingEl) row._tireMaskRingEl.style.strokeDashoffset = dashOff;
         const ringColor = clampedWear > 0.60 ? '#22c55e' : clampedWear > 0.30 ? '#f59e0b' : '#ef4444';
         row._tireRingEl.style.stroke = ringColor;
-        const wType = state.carConfigs[e.idx]?.wheel || 'standard';
-        row._tireLetterEl.textContent = wType === 'ceramic' ? 'H' : wType === 'monster' ? 'S' : 'M';
+        const wType = (ent && ent.getWheelType ? ent.getWheelType() : null) || state.carConfigs[e.idx]?.wheel || 'standard';
+        // 刀锋轮(ceramic)=软胎 S(快/耐磨低), 标准胎=M, 大脚轮(monster)=硬胎 H(耐用)
+        row._tireLetterEl.textContent = wType === 'ceramic' ? 'S' : wType === 'monster' ? 'H' : 'M';
         // 干净空气二阶段能量脉冲（严格遮罩裁剪在剩余胎命弧段内部缓慢涌动！）
         const telRow = rs.telemetry;
         const isCleanFlow = !!(
@@ -742,11 +757,6 @@ function onCarFinished(idx) {
   if (isNewBest) {
     hudBest.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
   }
-
-  if (raceBanner) {
-    raceBanner.innerHTML = `<span class="f1-chequered-flag" aria-hidden="true"></span> ${CAR_META[idx].name} 冲线! ${state.raceTime.toFixed(2)}s${isNewBest ? ' · 新纪录!' : ''}`;
-    raceBanner.classList.remove('hidden');
-  }
   checkAllCarsResolved();
 }
 
@@ -774,10 +784,6 @@ function onCarDNF(idx) {
       updateFocusCarBtn();
     }
   }
-  if (raceBanner && !raceComplete) {
-    raceBanner.textContent = `⚠️ ${CAR_META[idx].name} 无法继续前进 / 出界淘汰 (OUT)`;
-    raceBanner.classList.remove('hidden');
-  }
   checkAllCarsResolved();
 }
 
@@ -788,19 +794,6 @@ function checkAllCarsResolved() {
 
   raceComplete = true;
   btnLaunch.textContent = '再跑一次 (Space)';
-  const finishers = active
-    .filter((idx) => carRaceStates[idx].status === 'finished')
-    .sort((a, b) => carRaceStates[a].finishTime - carRaceStates[b].finishTime);
-
-  if (raceBanner) {
-    if (finishers.length > 0) {
-      const winIdx = finishers[0];
-      raceBanner.innerHTML = `<span class="f1-chequered-flag" aria-hidden="true"></span> 全部完赛 · 冠军 ${CAR_META[winIdx].name} ${carRaceStates[winIdx].finishTime.toFixed(2)}s · Space / 双击重开`;
-    } else {
-      raceBanner.textContent = `⚠️ 全部车辆未完赛 (OUT) · Space / 双击重开`;
-    }
-    raceBanner.classList.remove('hidden');
-  }
   updateF1Leaderboard();
 }
 
@@ -820,6 +813,17 @@ let camSmoothUp = 0;
 let camSmoothFov = 54;
 let camOffTrackBlend = 0;
 
+let _pitBannerTimer = null;
+function showPitBanner(text) {
+  if (!raceBanner) return;
+  raceBanner.textContent = text;
+  raceBanner.classList.remove('hidden');
+  clearTimeout(_pitBannerTimer);
+  _pitBannerTimer = setTimeout(() => {
+    raceBanner.classList.add('hidden');
+  }, 3800);
+}
+
 function initFreeCamFromCurrent() {
   const fc = state.freeCam;
   fc.x = camera.position.x;
@@ -828,6 +832,8 @@ function initFreeCamFromCurrent() {
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
   fc.yaw = Math.atan2(dir.z, dir.x);
   fc.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -0.98, 0.98));
+  fc.initialized = true;
+  fc.trackId = state.trackId;
 }
 
 function updateFreeCam(dt) {
@@ -1057,7 +1063,17 @@ function animate(now) {
     // 亚帧平滑插值 + 视觉车身防抖解耦（5 辆车统一丝滑！）
     const interpAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     for (const idx of activeIndicesNow) {
-      if (carEntities[idx]) carEntities[idx].syncPose(interpAlpha, dt);
+      const ent = carEntities[idx];
+      if (!ent) continue;
+      ent.syncPose(interpAlpha, dt);
+      if (ent.consumePitSwapFlag && ent.consumePitSwapFlag()) {
+        if (state.carConfigs[idx]?.pitSetup) state.carConfigs[idx].pitSetup.enabled = false;
+        const wNow = ent.getWheelType ? ent.getWheelType() : 'standard';
+        const wName = wNow === 'ceramic' ? '刀锋软胎(S)' : wNow === 'monster' ? '大脚硬胎(H)' : '标准中性胎(M)';
+        showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · 当前轮组: ${wName}`);
+        updatePitSetupUI();
+        updateF1Leaderboard();
+      }
     }
 
     // F1 实时 AI 策略师评估（仅 F1 闭环赛制生效；严格不改配重/改装，仅实时决策进站时机）
@@ -1077,10 +1093,7 @@ function animate(now) {
         updateBoxBtnUI();
         updateF1Leaderboard();
         const call = aiCalls[aiCalls.length - 1];
-        if (raceBanner) {
-          raceBanner.textContent = `🤖 [AI 策略] ${CAR_META[call.carIdx].name}: BOX! (${call.reason} · 胎命 ${call.wearPct}%)`;
-          raceBanner.classList.remove('hidden');
-        }
+        showPitBanner(`🤖 [AI 策略] ${CAR_META[call.carIdx].code}: BOX! (${call.reason} · 胎命 ${call.wearPct}%)`);
       }
       updateAiStrategyUI();
     }
@@ -1124,11 +1137,6 @@ function animate(now) {
             if (rs.lap > totalLaps) {
               onCarFinished(idx);
               justFinished = true;
-            } else if (raceBanner && !raceComplete) {
-              raceBanner.textContent = isPurple
-                ? `🟣 刷紫最快圈! ${CAR_META[idx].name} ${lapTime.toFixed(2)}s (第 ${rs.lap}/${totalLaps} 圈)`
-                : `⚡ ${CAR_META[idx].name} 进入第 ${rs.lap}/${totalLaps} 圈!`;
-              raceBanner.classList.remove('hidden');
             }
           }
         } else if (carS >= finS) {
@@ -1305,6 +1313,86 @@ function getTuneCfg() {
   return state.carConfigs[idx];
 }
 
+function getActiveTuneTarget() {
+  const cfg = getTuneCfg();
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  if (isLoop && state.tuneMode === 'pit' && cfg.pitSetup) {
+    return cfg.pitSetup;
+  }
+  return cfg;
+}
+
+function pushPitSetupToLiveCar(idx) {
+  const cfg = state.carConfigs[idx];
+  const ent = carEntities[idx];
+  if (cfg && cfg.pitSetup && ent && ent.setNextPitSetup) {
+    ent.setNextPitSetup(cfg.pitSetup);
+  }
+}
+
+const tuneModeSection = document.getElementById('tune-mode-section');
+const pitSetupControls = document.getElementById('pit-setup-controls');
+const btnPitSetupEnable = document.getElementById('btn-pit-setup-enable');
+const pitSetupEnableTitle = document.getElementById('pit-setup-enable-title');
+const btnPitSetupCopy = document.getElementById('btn-pit-setup-copy');
+
+function updatePitSetupUI() {
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  if (!isLoop && state.tuneMode === 'pit') state.tuneMode = 'garage';
+  if (tuneModeSection) tuneModeSection.classList.toggle('hidden', !isLoop);
+  if (!isLoop) return;
+  document.querySelectorAll('#tune-mode-selector button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tuneMode === state.tuneMode);
+  });
+  if (pitSetupControls) pitSetupControls.classList.toggle('hidden', state.tuneMode !== 'pit');
+  const cfg = getTuneCfg();
+  const ps = cfg.pitSetup;
+  if (btnPitSetupEnable && ps) {
+    btnPitSetupEnable.classList.toggle('active', !!ps.enabled);
+    if (pitSetupEnableTitle) {
+      pitSetupEnableTitle.textContent = ps.enabled
+        ? '🔧 下次进站启用改装 (+1.0s)：已开启'
+        : '下次进站启用改装 (+1.0s)：关';
+    }
+  }
+}
+
+document.querySelectorAll('#tune-mode-selector button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.tuneMode = btn.dataset.tuneMode || 'garage';
+    syncTuningUIFromCar();
+  });
+});
+
+if (btnPitSetupEnable) {
+  btnPitSetupEnable.addEventListener('click', () => {
+    const active = getActiveCarIndices();
+    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const ps = state.carConfigs[idx]?.pitSetup;
+    if (!ps) return;
+    ps.enabled = !ps.enabled;
+    pushPitSetupToLiveCar(idx);
+    updatePitSetupUI();
+  });
+}
+
+if (btnPitSetupCopy) {
+  btnPitSetupCopy.addEventListener('click', () => {
+    const active = getActiveCarIndices();
+    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const cfg = state.carConfigs[idx];
+    if (!cfg || !cfg.pitSetup) return;
+    cfg.pitSetup.weightMass = cfg.weightMass;
+    cfg.pitSetup.comX = cfg.comX;
+    cfg.pitSetup.comY = cfg.comY;
+    cfg.pitSetup.comZ = cfg.comZ;
+    cfg.pitSetup.wheel = cfg.wheel;
+    cfg.pitSetup.mods = [...(cfg.mods || [])];
+    pushPitSetupToLiveCar(idx);
+    syncTuningUIFromCar();
+  });
+}
+
 const modCountBadge = document.getElementById('mod-count-badge');
 const aiStrategySection = document.getElementById('ai-strategy-section');
 const btnAiToggle = document.getElementById('btn-ai-toggle');
@@ -1364,8 +1452,25 @@ if (btnAiToggle) {
   });
 }
 
+function applyTuneChange() {
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  if (isLoop && state.tuneMode === 'pit') {
+    const active = getActiveCarIndices();
+    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const ps = state.carConfigs[idx]?.pitSetup;
+    if (ps) {
+      ps.enabled = true;
+      pushPitSetupToLiveCar(idx);
+      updatePitSetupUI();
+    }
+  } else {
+    resetToGarage();
+  }
+}
+
 function syncTuningUIFromCar() {
-  const cfg = getTuneCfg();
+  updatePitSetupUI();
+  const cfg = getActiveTuneTarget();
   const mods = cfg.mods || [];
   slWeight.value = String(cfg.weightMass);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
@@ -1406,34 +1511,34 @@ document.querySelectorAll('#car-tune-selector button').forEach((btn) => {
 });
 
 slWeight.addEventListener('input', () => {
-  const cfg = getTuneCfg();
+  const cfg = getActiveTuneTarget();
   cfg.weightMass = parseFloat(slWeight.value);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
-  resetToGarage();
+  applyTuneChange();
 });
 
 slComX.addEventListener('input', () => {
-  const cfg = getTuneCfg();
+  const cfg = getActiveTuneTarget();
   const v = parseFloat(slComX.value);
   cfg.comX = v;
   valComX.textContent = v < -0.05 ? `偏尾 (${v.toFixed(2)})` : v > 0.05 ? `偏头 (+${v.toFixed(2)})` : '居中 (0.00)';
-  resetToGarage();
+  applyTuneChange();
 });
 
 slComY.addEventListener('input', () => {
-  const cfg = getTuneCfg();
+  const cfg = getActiveTuneTarget();
   const v = parseFloat(slComY.value);
   cfg.comY = v;
   valComY.textContent = v < 0 ? `超低 (${v.toFixed(2)})` : v > 0.25 ? `偏高 (+${v.toFixed(2)})` : `标准 (+${v.toFixed(2)})`;
-  resetToGarage();
+  applyTuneChange();
 });
 
 slComZ.addEventListener('input', () => {
-  const cfg = getTuneCfg();
+  const cfg = getActiveTuneTarget();
   const v = parseFloat(slComZ.value);
   cfg.comZ = v;
   valComZ.textContent = v < -0.05 ? `偏左 (${v.toFixed(2)})` : v > 0.05 ? `偏右 (+${v.toFixed(2)})` : '居中 (0.00)';
-  resetToGarage();
+  applyTuneChange();
 });
 
 const slBrightness = document.getElementById('slider-brightness');
@@ -1450,14 +1555,14 @@ document.querySelectorAll('#wheel-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#wheel-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    getTuneCfg().wheel = btn.dataset.wheel;
-    resetToGarage();
+    getActiveTuneTarget().wheel = btn.dataset.wheel;
+    applyTuneChange();
   });
 });
 
 document.querySelectorAll('#mod-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const cfg = getTuneCfg();
+    const cfg = getActiveTuneTarget();
     const id = btn.dataset.mod;
     if (id === 'none') {
       cfg.mods = [];
@@ -1471,7 +1576,7 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
       }
     }
     syncTuningUIFromCar();
-    resetToGarage();
+    applyTuneChange();
   });
 });
 
@@ -1499,7 +1604,10 @@ btnCam.addEventListener('click', () => {
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
   clearTimeout(freeHintTimer);
   if (state.camMode === 4) {
-    initFreeCamFromCurrent();
+    // 记住同一赛道上次自由视角停下的位置与朝向，仅在首次进入或切换新赛道时从当前视角初始化
+    if (!state.freeCam.initialized || state.freeCam.trackId !== state.trackId) {
+      initFreeCamFromCurrent();
+    }
     freeHintEl.classList.remove('hidden');
     // 操作提示显示 3.5 秒后自动淡出隐藏，不遮挡手机端自由视角画面
     freeHintTimer = setTimeout(() => {
@@ -1646,11 +1754,13 @@ function toggleFocusedCarBox() {
   updateBoxBtnUI();
   updateAiStrategyUI();
   updateF1Leaderboard();
-  if (raceBanner && state.mode === 'racing' && !raceComplete) {
-    raceBanner.textContent = nextReq
-      ? `🔧 BOX BOX! ${CAR_META[idx].name} 已预约本圈进站换胎`
-      : `⚡ ${CAR_META[idx].name} 已取消进站预约 (Stay Out)`;
-    raceBanner.classList.remove('hidden');
+  if (state.mode === 'racing' && !raceComplete) {
+    const hasPitSetup = !!(state.carConfigs[idx]?.pitSetup?.enabled);
+    showPitBanner(
+      nextReq
+        ? `🔧 BOX BOX! ${CAR_META[idx].code} 已预约本圈进站${hasPitSetup ? '（含改装调校 +1.0s）' : '换胎'}`
+        : `⚡ ${CAR_META[idx].code} 已取消进站预约 (Stay Out)`
+    );
   }
 }
 
