@@ -366,7 +366,7 @@ body.panel-collapsed .hud-top {
   top: 76px;
   left: 16px;
   z-index: 18;
-  width: 190px;
+  width: 218px;
   --f1-row-h: 32px;
   background: transparent;
   border-radius: 0;
@@ -1332,7 +1332,7 @@ input[type="range"] {
 /* Mobile Portrait: Smaller Compact F1 Timing Tower */
 @media (max-width: 680px) and (orientation: portrait) {
   .f1-board {
-    width: 152px;
+    width: 176px;
     top: 108px;
     left: 8px;
     --f1-row-h: 24px;

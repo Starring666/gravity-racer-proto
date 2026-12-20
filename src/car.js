@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=141';
+import { WHEELS, MODS } from './parts.js?v=142';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2813,14 +2813,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               pitStopTimer = 0;
 
               // F1 真实「安全放行（Safe Release）」棒棒糖检测：
-              // 过车道空闲时 0 秒延迟立即弹射出位；仅当过车道 (-12m..+4.5m) 正有车高速经过时短暂按住（上限 0.60s），杜绝侧面硬插变并排！
+              // 收紧为真正会侧面相撞的 (-7.5m..+3.8m) 窗口、最长按住 0.40s，既防硬插又绝不人为拉开大差距！
               let fastLaneBusy = false;
-              if (otherList.length > 0 && pitHoldTimer < 0.60) {
+              if (otherList.length > 0 && pitHoldTimer < 0.40) {
                 for (let oi = 0; oi < otherList.length; oi++) {
                   const oPos = otherList[oi];
                   toLead.subVectors(oPos, pThree);
                   const longOff = toLead.dot(trackFrame.T);
-                  if (longOff > -12.0 && longOff < 4.5) {
+                  if (longOff > -7.5 && longOff < 3.8) {
                     relCenter.subVectors(oPos, trackFrame.pos);
                     const oLat = relCenter.dot(trackFrame.R);
                     if (oLat > effTrackHW - 0.25 && oLat < effTrackHW + pz.dividerOffset + 0.45) {
@@ -2892,13 +2892,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               targetLat = Math.max(effTrackHW + 1.05, fastLaneLat - 0.60);
               desiredSlopeR = THREE.MathUtils.clamp((targetLat - curLat) * 0.14, -0.25, 0.25);
             }
-            if (minAheadDist < (isEntryPhase ? 8.0 : 7.0)) {
+            const followThreshold = isEntryPhase ? 7.2 : 5.2;
+            if (minAheadDist < followThreshold) {
+              // 进站阶段留足减速余量；出站阶段采用紧密车头贴车尾队列（最低保持 74%~82% 速度，绝不暴降到 17m/s 人为拉大出站差距！）
               const gapScale = isEntryPhase
-                ? THREE.MathUtils.clamp((minAheadDist - 3.8) / 4.2, 0.22, 1.0)
-                : THREE.MathUtils.clamp((minAheadDist - 3.5) / 3.5, 0.28, 1.0);
+                ? THREE.MathUtils.clamp((minAheadDist - 3.6) / 3.6, 0.35, 1.0)
+                : THREE.MathUtils.clamp(0.76 + ((minAheadDist - 3.6) / 1.6) * 0.24, 0.74, 1.0);
               targetSpd *= gapScale;
               // 若出位时过车道正有前车贴身，略缓切入过车道，顺滑排到前车正后方
-              if (pitState === 'pulling_out' && minAheadDist < 4.6 && curLat > effTrackHW + pz.dividerOffset - 0.1) {
+              if (pitState === 'pulling_out' && minAheadDist < 4.4 && curLat > effTrackHW + pz.dividerOffset - 0.1) {
                 targetLat = Math.max(targetLat, effTrackHW + pz.dividerOffset + 0.25);
               }
             }
