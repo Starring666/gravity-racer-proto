@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=138';
+import { WHEELS, MODS } from './parts.js?v=139';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1922,6 +1922,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitState = 'none';     // 'none' | 'entering' | 'in_pit' | 'pulling_in' | 'stopping' | 'pulling_out' | 'exiting'
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
+  let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.60s so it never stalls!)
   const compoundWearRate = config.wheel === 'ceramic' ? 0.65 : config.wheel === 'monster' ? 1.35 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
@@ -2568,8 +2569,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const DOOR_DUR = 0.55;
       if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
 
-      // 严格收紧触发区：仅当本车最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
-      if (doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
+      // 严格收紧触发区：仅当本车在主赛道上（非维修区）且最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
+      if (pitState === 'none' && doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
         for (let oi = 0; oi < otherList.length; oi++) {
           const otherPos = otherList[oi];
           toLead.subVectors(otherPos, pThree);
@@ -2731,6 +2732,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           pitState = 'stopping';
           pitStopTimer = pz.stopDur;
           pitPhaseTimer = 0;
+          pitHoldTimer = 0;
         } else if (pitState === 'pulling_out' && sCur >= pz.laneEnd) {
           pitState = 'exiting';
           pitPhaseTimer = 0;
@@ -2806,8 +2808,32 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               tireWear = 1.0;       // 换上 100% 全新轮胎！
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
-              pitPhaseTimer = 0;
-              pitState = 'pulling_out';
+
+              // F1 真实「安全放行（Safe Release）」棒棒糖检测：
+              // 过车道空闲时 0 秒延迟立即弹射出位；仅当过车道 (-12m..+4.5m) 正有车高速经过时短暂按住（上限 0.60s），杜绝侧面硬插变并排！
+              let fastLaneBusy = false;
+              if (otherList.length > 0 && pitHoldTimer < 0.60) {
+                for (let oi = 0; oi < otherList.length; oi++) {
+                  const oPos = otherList[oi];
+                  toLead.subVectors(oPos, pThree);
+                  const longOff = toLead.dot(trackFrame.T);
+                  if (longOff > -12.0 && longOff < 4.5) {
+                    relCenter.subVectors(oPos, trackFrame.pos);
+                    const oLat = relCenter.dot(trackFrame.R);
+                    if (oLat > effTrackHW - 0.25 && oLat < effTrackHW + pz.dividerOffset + 0.45) {
+                      fastLaneBusy = true;
+                      break;
+                    }
+                  }
+                }
+              }
+              if (fastLaneBusy) {
+                pitHoldTimer += dt;
+              } else {
+                pitPhaseTimer = 0;
+                pitHoldTimer = 0;
+                pitState = 'pulling_out';
+              }
             }
           } else if (pitState === 'pulling_out') {
             // 真实 F1 左转出位：车身自然左转 ~30° 驶出车位汇入 Fast Lane，汇入后平滑回正！
@@ -2831,6 +2857,33 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               : 0.0;
             desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.45, 0.45);
             targetSpd = 40.0;
+          }
+
+          // 出站单列纵队自适应跟车（pulling_out / exiting 阶段）：
+          // 检测前方 0.1~7.5m 同通道出站车，微调目标速度拉出 ~4.5m 安全纵距，高速一字单列汇出，彻底杜绝并排挤飞！
+          if ((pitState === 'pulling_out' || pitState === 'exiting') && otherList.length > 0) {
+            let minAheadDist = Infinity;
+            for (let oi = 0; oi < otherList.length; oi++) {
+              const oPos = otherList[oi];
+              toLead.subVectors(oPos, pThree);
+              const longAhead = toLead.dot(trackFrame.T);
+              if (longAhead > 0.10 && longAhead < 7.5) {
+                relCenter.subVectors(oPos, trackFrame.pos);
+                const oLat = relCenter.dot(trackFrame.R);
+                const nearSameCorridor = Math.abs(oLat - targetLat) < 2.35 || Math.abs(oLat - curLat) < 2.15;
+                if (oLat > effTrackHW - 1.4 && nearSameCorridor && longAhead < minAheadDist) {
+                  minAheadDist = longAhead;
+                }
+              }
+            }
+            if (minAheadDist < 7.0) {
+              const gapScale = THREE.MathUtils.clamp((minAheadDist - 3.5) / 3.5, 0.28, 1.0);
+              targetSpd *= gapScale;
+              // 若出位时过车道正有前车贴身，略缓切入过车道，顺滑排到前车正后方
+              if (pitState === 'pulling_out' && minAheadDist < 4.6 && curLat > effTrackHW + pz.dividerOffset - 0.1) {
+                targetLat = Math.max(targetLat, effTrackHW + pz.dividerOffset + 0.25);
+              }
+            }
           }
 
           if (pitState !== 'stopping') {
