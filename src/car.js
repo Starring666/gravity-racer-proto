@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=143';
+import { WHEELS, MODS } from './parts.js?v=144';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2166,6 +2166,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // --- 真实牛顿力学四角护栏碰撞（前轮/车头先蹭到护栏 -> 在前角施加向内推力 -> 自然产生 τ = r × F 回正力矩！） ---
     // 方案 A 专属电磁道岔：仅对预约/正在进站的本车放开右侧维修道走廊，非进站车右侧护栏严格保持 +cHW 绝不误进！
     let rubbingWall = 0;
+    let wallImpulseSum = 0; // 仅用于计算向墙面的真实挤压力大小（只作用于胎耗，完全不改变车速！）
+    let wallPenDepth = 0;
     const pz = trackSpline ? trackSpline.pitZone : null;
     const carExtraPitW = (pz && pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(trackFrame ? trackFrame.s : 0) : 0;
     if (trackFrame && !trackFrame.isGap && effTrackHW) {
@@ -2247,6 +2249,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               const vInto = -ptVel.dot(ct.normal); // >0 表示正在往墙里撞
               if (vInto > 0.001) {
                 const jn = Math.min(mass * 32, ct.mEff * vInto);
+                wallImpulseSum += jn;
                 const vTan = ptVel.dot(ct.tangent);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
 
@@ -2281,6 +2284,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
           // 2) 纯位置防穿模修正：严格沿车身质心所在截面的平行路面方向 trackFrame.R 推回（绝不沿车尾倾斜法线把底盘硬按进路面 Trimesh 炸飞！）
           if (maxPen > 0.002 && hasMaxPenNormal) {
+            wallPenDepth = maxPen;
             const rawPush = maxPen > 0.02 ? (maxPen - 0.012) : (maxPen - 0.002) * 0.22;
             const push = Math.min(0.06, rawPush);
             const pushDir = Math.sign(maxPenNormal.dot(trackFrame.R)) || 1;
@@ -2698,7 +2702,36 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const turnLoad = Math.abs(vAng.dot(upW)) + Math.abs(trackFrame.curvature || 0) * speed * 0.45;
         const turnPenalty = Math.min(0.65, turnLoad * 0.24);
         const slidePenalty = vLatAbs > 0.6 ? Math.min(2.4, vLatAbs * 0.14 + slipRatio * 1.65) : 0.0;
-        const wallPenalty = rubbingWall !== 0 ? 0.90 : 0.0;
+        // 向墙面挤压力大小（完全不影响速度，仅作用于胎耗！）：
+        // 综合 1) 真实护栏法向冲量 wallImpulseSum/(mass*dt)、2) 持续压墙深度 wallPenDepth、3) 旁车夹击压迫力度
+        let wallPenalty = 0.0;
+        if (rubbingWall !== 0) {
+          const wallNormalAcc = wallImpulseSum / Math.max(1e-4, mass * dt);
+          const penPressure = Math.min(1.0, wallPenDepth / 0.045);
+          let wallPressure = Math.min(2.2, wallNormalAcc / 45.0 + penPressure * 0.75);
+          // 若另一侧紧贴着并行的车把本车死死夹压在墙上，按贴近挤压程度叠加额外夹击压迫力！
+          if (otherList.length > 0) {
+            let maxPinch = 0.0;
+            for (let oi = 0; oi < otherList.length; oi++) {
+              toLead.subVectors(otherList[oi], pThree);
+              const longD = Math.abs(toLead.dot(trackFrame.T));
+              if (longD < 3.5) {
+                // rubbingWall = +1 (压右墙) 时，旁车在左侧 (toLead·R < 0)；rubbingWall = -1 (压左墙) 时，旁车在右侧 (toLead·R > 0)
+                const latSide = toLead.dot(trackFrame.R);
+                if (latSide * rubbingWall < 0) {
+                  const sideDist = Math.abs(latSide);
+                  if (sideDist < 2.15) {
+                    const p = THREE.MathUtils.clamp((2.15 - sideDist) / 0.65, 0, 1);
+                    if (p > maxPinch) maxPinch = p;
+                  }
+                }
+              }
+            }
+            wallPressure += maxPinch * 1.15;
+          }
+          // 轻蹭墙约 +40%，高速重压墙约 +120%，被旁车死死夹在墙上最高 +270%（纯胎耗惩罚，零减速影响！）
+          wallPenalty = 0.35 + Math.min(2.75, wallPressure) * 0.85;
+        }
         const freshAirWearMult = draftFactor < 0.05 ? 0.80 : 1.0;
         const wearDelta = speed * dt * 0.000145 * compoundWearRate * freshAirWearMult * (1.0 + turnPenalty + slidePenalty + wallPenalty);
         tireWear = Math.max(0.0, tireWear - wearDelta);
