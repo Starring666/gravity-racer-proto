@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=139';
+import { WHEELS, MODS } from './parts.js?v=140';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2780,11 +2780,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             targetSpd = THREE.MathUtils.clamp(distToBox * 3.2, 4.5, 22.0);
           } else if (pitState === 'stopping') {
             // 1.1s 闪电换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat, 航向 0° 回正)！
-            pitStopTimer -= dt;
             const sErr = myBoxS - sCur;
             const latErrBox = boxLaneLat - curLat;
-            const fLongLock = slopeGravityFF + THREE.MathUtils.clamp((sErr * 56.0 - vAlongT * 20.0) * mass, -mass * 110, mass * 110);
-            const fLatLock = THREE.MathUtils.clamp((latErrBox * 56.0 - vAlongR * 20.0) * mass, -mass * 110, mass * 110);
+            // 仅当车身已停稳在专属车位范围内（或超过 0.55s 防卡死兜底）才开始换胎倒计时，绝不在车位外换胎！
+            if ((Math.abs(sErr) < 1.35 && Math.abs(latErrBox) < 0.95) || pitPhaseTimer > 0.55) {
+              pitStopTimer -= dt;
+            }
+            const fLongLock = slopeGravityFF + THREE.MathUtils.clamp((sErr * 64.0 - vAlongT * 22.0) * mass, -mass * 125, mass * 125);
+            const fLatLock = THREE.MathUtils.clamp((latErrBox * 64.0 - vAlongR * 22.0) * mass, -mass * 125, mass * 125);
             body.addForce(
               {
                 x: trackFrame.T.x * fLongLock + trackFrame.R.x * fLatLock,
@@ -2859,25 +2862,40 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             targetSpd = 40.0;
           }
 
-          // 出站单列纵队自适应跟车（pulling_out / exiting 阶段）：
-          // 检测前方 0.1~7.5m 同通道出站车，微调目标速度拉出 ~4.5m 安全纵距，高速一字单列汇出，彻底杜绝并排挤飞！
-          if ((pitState === 'pulling_out' || pitState === 'exiting') && otherList.length > 0) {
+          // 进出站全流程单列队列与过车道避让（entering / in_pit / pulling_out / exiting）：
+          // 1) 进站/过车道 (entering / in_pit)：若前车正右转入位则主动靠过车道左侧贴边绕过；若同道紧跟则平滑控距排成单列，绝不追尾把 1 号位前车顶飞！
+          // 2) 出站/汇出 (pulling_out / exiting)：微调纵距排成高速一字纵队依次汇入主道，彻底杜绝并排挤飞！
+          if ((pitState === 'entering' || pitState === 'in_pit' || pitState === 'pulling_out' || pitState === 'exiting') && otherList.length > 0) {
+            const isEntryPhase = pitState === 'entering' || pitState === 'in_pit';
+            const scanDist = isEntryPhase ? 8.5 : 7.5;
             let minAheadDist = Infinity;
+            let aheadTurningRightIntoBox = false;
             for (let oi = 0; oi < otherList.length; oi++) {
               const oPos = otherList[oi];
               toLead.subVectors(oPos, pThree);
               const longAhead = toLead.dot(trackFrame.T);
-              if (longAhead > 0.10 && longAhead < 7.5) {
+              if (longAhead > 0.10 && longAhead < scanDist) {
                 relCenter.subVectors(oPos, trackFrame.pos);
                 const oLat = relCenter.dot(trackFrame.R);
-                const nearSameCorridor = Math.abs(oLat - targetLat) < 2.35 || Math.abs(oLat - curLat) < 2.15;
+                // 进站过车道前方若有车正往右侧工位切入 (oLat 偏向 dividerOffset 右侧)，后车可借加宽的 3.51m 过车道靠左丝滑绕行！
+                if (pitState === 'in_pit' && oLat > effTrackHW + pz.dividerOffset - 0.65 && oLat < effTrackHW + pz.boxLaneOffset + 0.5) {
+                  aheadTurningRightIntoBox = true;
+                }
+                const nearSameCorridor = Math.abs(oLat - targetLat) < 2.25 || Math.abs(oLat - curLat) < 2.05;
                 if (oLat > effTrackHW - 1.4 && nearSameCorridor && longAhead < minAheadDist) {
                   minAheadDist = longAhead;
                 }
               }
             }
-            if (minAheadDist < 7.0) {
-              const gapScale = THREE.MathUtils.clamp((minAheadDist - 3.5) / 3.5, 0.28, 1.0);
+            if (aheadTurningRightIntoBox && pitState === 'in_pit') {
+              // 主动靠加宽过车道最左侧 (fastLaneLat - 0.60m) 绕过正在入位的前车，零刮蹭、不减速！
+              targetLat = Math.max(effTrackHW + 1.05, fastLaneLat - 0.60);
+              desiredSlopeR = THREE.MathUtils.clamp((targetLat - curLat) * 0.14, -0.25, 0.25);
+            }
+            if (minAheadDist < (isEntryPhase ? 8.0 : 7.0)) {
+              const gapScale = isEntryPhase
+                ? THREE.MathUtils.clamp((minAheadDist - 3.8) / 4.2, 0.22, 1.0)
+                : THREE.MathUtils.clamp((minAheadDist - 3.5) / 3.5, 0.28, 1.0);
               targetSpd *= gapScale;
               // 若出位时过车道正有前车贴身，略缓切入过车道，顺滑排到前车正后方
               if (pitState === 'pulling_out' && minAheadDist < 4.6 && curLat > effTrackHW + pz.dividerOffset - 0.1) {
