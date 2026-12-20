@@ -265,14 +265,13 @@ export function createF1Strategist() {
 
       const pastPitEntry = sCur > pz.entryStart + 1.5;
 
-      // --- A. Multi-Stop Convex DP with Fresh-Air -20%..-30% & Stage-2 Flow + Optional +1s Pit Compound Swap ---
+      // --- A. Multi-Stop Convex DP with Fresh-Air -20%..-30% & Stage-2 Flow + Optional +1s Pit Wheel & Mod Swap ---
       const wearAtPitEntry = Math.max(0, wear - Math.max(0, (pz.entryStart - sCur) / lapLen) * stayWearRate);
-      // 评估进站保持当前轮组 (+0s) vs 额外花 +1.0s 切换软/中/硬轮组的最优总耗时！
       const userLockedPitSetup = !!(cfg.pitSetup && cfg.pitSetup.enabled);
       const keepWheelTotal = calibratedPitLossSec + optimalFreshFinishTime(m.baseLapSec, postPitBaseWearRate, lapsAfterThis, calibratedPitLossSec);
       let pitNowTotal = keepWheelTotal;
       let chosenPitWheel = liveWheel;
-      let wantWheelSwap = false;
+      let wheelGainSec = 0;
 
       if (!userLockedPitSetup && lapsAfterThis >= 1) {
         const candidates = ['ceramic', 'standard', 'monster'];
@@ -282,12 +281,11 @@ export function createF1Strategist() {
           if (candW === liveWheel) continue;
           const candLap = normalizedBaseLap * COMPOUND_PACE_MULT[candW];
           const candWear = Math.max(0.05, Math.min(0.35, COMPOUND_PRIOR_WEAR_PER_LAP[candW] * wearRatioScale * 0.90));
-          const candTotal = calibratedPitLossSec + 1.0 + optimalFreshFinishTime(candLap, candWear, lapsAfterThis, calibratedPitLossSec);
-          // 只有净收益明确大于 0.45s（扣除 +1.0s 换装时间后仍快 >0.45s）才果断换配方！
-          if (candTotal < pitNowTotal - 0.45) {
-            pitNowTotal = candTotal;
+          const candTotalNoFee = calibratedPitLossSec + optimalFreshFinishTime(candLap, candWear, lapsAfterThis, calibratedPitLossSec);
+          const gain = keepWheelTotal - candTotalNoFee;
+          if (gain > wheelGainSec) {
+            wheelGainSec = gain;
             chosenPitWheel = candW;
-            wantWheelSwap = true;
           }
         }
       }
@@ -305,8 +303,6 @@ export function createF1Strategist() {
           bestPlannedPitLap = curLap + waitLaps;
         }
       }
-
-      const dpAdvantageSec = bestStayOutTotal - pitNowTotal; // >0 => mathematically faster to pit NOW
 
       // --- B. Game-Native Race Situation Analysis (Slipstream Trains, Rejoin Pack, Rivals) ---
       const myDist = getCarTotalDist(idx);
@@ -370,6 +366,67 @@ export function createF1Strategist() {
       }
 
       const isLeader = carsAheadTotal === 0;
+
+      // --- B2. Situational Pit-Stop Mod Package Optimizer (shares the SAME +1.0s swap fee with wheel change!) ---
+      let targetMods = mods.slice();
+      let modGainSec = 0;
+      let wantPitPackageSwap = false;
+      let finalPitWheel = liveWheel;
+
+      if (!userLockedPitSetup && lapsAfterThis >= 1) {
+        const desired = [];
+        const isFinalSprint = lapsAfterThis <= 2;
+        const inTrafficOrChasing = !isLeader || rejoinFastDraftTargets > 0 || rejoinSlowJamCount > 0;
+        const isTwistyTrack = spline.id === 'silverstone' || spline.id === 'f1gravity';
+
+        // 1) 晶体GT尾翼（-30% 风阻 + 稳姿）：几乎所有高节奏赛段的核心首选
+        desired.push('spoiler');
+        // 2) 冲刺/短赛段或出站抢位置：装上全新「定时推进器」出站 2 秒后瞬间弹射弥补进站损失！
+        if (isFinalSprint || lapsAfterThis <= 4 || closeRivalPitting) {
+          desired.push('spring');
+        }
+        // 3) 追击/车阵中必带「弹射超车门」；单飞领跑无前车时果断卸下超车门换成纯速度/防磨件！
+        if (inTrafficOrChasing) {
+          desired.push('doors');
+        } else {
+          desired.push('soap');
+        }
+        // 补满 3 个槽位：刀锋软胎在多弯赛道配磁力吸轨稳抓地防滑磨胎，其余补洗洁精涂层减阻防蹭墙
+        if (desired.length < 3) {
+          const nextWheelCandidate = wheelGainSec > 0.35 ? chosenPitWheel : liveWheel;
+          if (nextWheelCandidate === 'ceramic' && isTwistyTrack && !desired.includes('magnet')) {
+            desired.push('magnet');
+          } else if (!desired.includes('soap')) {
+            desired.push('soap');
+          } else if (!desired.includes('doors')) {
+            desired.push('doors');
+          }
+        }
+        targetMods = desired.slice(0, 3);
+
+        // 计算这套进站改装包相对当前装备的等效收益（秒）
+        const hadMod = (id) => mods.includes(id);
+        const wantMod = (id) => targetMods.includes(id);
+        if (wantMod('spoiler') && !hadMod('spoiler')) modGainSec += 0.62 * Math.min(lapsAfterThis, 6);
+        // 每次进站重装/刷新推进器都能获得一次全新 +120 弹射脉冲（约抵消 1.35s 进站损失！）
+        if (wantMod('spring')) modGainSec += 1.35;
+        if (wantMod('doors') && !hadMod('doors') && inTrafficOrChasing) modGainSec += 0.42 * Math.min(lapsAfterThis, 5);
+        if (!wantMod('doors') && hadMod('doors') && !inTrafficOrChasing) modGainSec += 0.15;
+        if (wantMod('soap') && !hadMod('soap')) modGainSec += 0.22 * Math.min(lapsAfterThis, 5);
+        if (wantMod('magnet') && !hadMod('magnet') && (chosenPitWheel === 'ceramic' || liveWheel === 'ceramic')) {
+          modGainSec += 0.20 * Math.min(lapsAfterThis, 5);
+        }
+
+        const totalSwapGain = wheelGainSec + modGainSec;
+        // 轮组 + 改装共享同一笔 +1.0s 停站代价：只要综合净收益 > 1.35s（扣除 1.0s 后仍净赚 > 0.35s）就果断执行进站换装！
+        if (totalSwapGain > 1.35) {
+          wantPitPackageSwap = true;
+          finalPitWheel = wheelGainSec > 0.25 ? chosenPitWheel : liveWheel;
+          pitNowTotal = keepWheelTotal - totalSwapGain + 1.0;
+        }
+      }
+
+      const dpAdvantageSec = bestStayOutTotal - pitNowTotal; // >0 => mathematically faster to pit NOW
 
       // --- C. Multi-Factor Tactical Utility Scoring (in equivalent race-seconds) ---
       // 1) Rejoin Fast Slipstream Train Bonus:
@@ -464,11 +521,16 @@ export function createF1Strategist() {
 
       if (!pastPitEntry && sCur >= 240) {
         if (wantBox && !pReq) {
-          // 若 AI 评估出花 +1.0s 换轮组配方更划算（且玩家未手动锁定进站预配），自动预约换胎配方！
+          // 若 AI 评估出花 +1.0s 换轮组/改装包更划算（且玩家未手动锁定进站预配），自动预约整套进站改装方案！
           let swapTag = '';
-          if (wantWheelSwap && !userLockedPitSetup && ent.setNextPitSetup) {
-            ent.setNextPitSetup({ enabled: true, wheel: chosenPitWheel });
-            swapTag = chosenPitWheel === 'ceramic' ? ' +换刀锋软胎(S)' : chosenPitWheel === 'monster' ? ' +换大脚硬胎(H)' : ' +换中性胎(M)';
+          if (wantPitPackageSwap && !userLockedPitSetup && ent.setNextPitSetup) {
+            ent.setNextPitSetup({ enabled: true, wheel: finalPitWheel, mods: targetMods });
+            const modShort = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
+            const wTag = finalPitWheel !== liveWheel
+              ? (finalPitWheel === 'ceramic' ? '软胎S' : finalPitWheel === 'monster' ? '硬胎H' : '中性M')
+              : '';
+            const mTag = targetMods.map((id) => modShort[id] || id).join('+');
+            swapTag = ` +换装(${wTag ? wTag + '/' : ''}${mTag})`;
           }
           ent.requestPit(true);
           if (m.lastDecisionLap !== curLap) {

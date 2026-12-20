@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=151';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=151';
-import { GhostSystem } from './ghost.js?v=151';
-import { drawAttitudeHUD } from './hud.js?v=151';
-import { LATEST_BUILD } from './changelog.js?v=151';
-import { createF1Strategist } from './ai_strategist.js?v=151';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=152';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=152';
+import { GhostSystem } from './ghost.js?v=152';
+import { drawAttitudeHUD } from './hud.js?v=152';
+import { LATEST_BUILD } from './changelog.js?v=152';
+import { createF1Strategist } from './ai_strategist.js?v=152';
 
 const f1Strategist = createF1Strategist();
 
@@ -1069,8 +1069,11 @@ function animate(now) {
       if (ent.consumePitSwapFlag && ent.consumePitSwapFlag()) {
         if (state.carConfigs[idx]?.pitSetup) state.carConfigs[idx].pitSetup.enabled = false;
         const wNow = ent.getWheelType ? ent.getWheelType() : 'standard';
-        const wName = wNow === 'ceramic' ? '刀锋软胎(S)' : wNow === 'monster' ? '大脚硬胎(H)' : '标准中性胎(M)';
-        showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · 当前轮组: ${wName}`);
+        const wName = wNow === 'ceramic' ? '软胎S' : wNow === 'monster' ? '硬胎H' : '中性M';
+        const mNow = ent.getActiveMods ? ent.getActiveMods() : [];
+        const mMap = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
+        const mStr = mNow.length > 0 ? mNow.map((id) => mMap[id] || id).join('+') : '无改装';
+        showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`);
         updatePitSetupUI();
         updateF1Leaderboard();
       }
