@@ -1,10 +1,10 @@
 export const LATEST_BUILD = {
-  version: 'v1.67',
-  time: '2026-12-22 21:03',
-  title: 'Three.js GroundedSkybox 真照片全景实景环境 + 透明承影地板',
+  version: 'v1.68',
+  time: '2026-12-22 21:08',
+  title: '还原清爽展厅环境 + 真实风火轮注塑塑料轨道材质升级',
   notes: [
-    '改用 Three.js 官方 GroundedSkybox，将 3K 真实实拍日光橡木客厅全景（lebombo_sky.jpg，仅 251 KB）下半球精准压平铺在赛道底面，彻底告别代码手砌建筑的塑料感；',
-    '搭配透明 ShadowMaterial 承影地板与 100% 静态全赛道太阳主光（精准对齐照片里落地窗的真实阳光方向），赛道与桥墩的阴影直接落在真照片木地板上；',
-    '整套环境仅 2 个 Draw Call，且晶体车身清漆通过同源 32-bit HDRI（lebombo_1k.hdr）与实景反射完全融为一体，手机端更轻更顺滑！',
+    '将环境还原回清爽的 v1.66 阳光现代展厅（保留 100% 静态全赛道阳光阴影与 2.0s 基础进站）；',
+    '彻底重做主赛道材质（src/tracks.js）：从旧版死板的哑光金属感（roughness 0.92 / metalness 0.24 / envMap 0.26）升级为真实风火轮注塑 ABS/PP 玩具塑料（MeshPhysicalMaterial, metalness 0, IOR 1.49, clearcoat 0.65, envMapIntensity 1.25）；',
+    '新增 1024×512 真实注塑塑料三通道纹理：每 10m 一道带倒角高光边缘的拼接段缝、纵向挤出细筋与微擦痕粗糙度变化，让阳光与窗光在橙色塑料轨道与弯道护栏上真实流动！',
   ],
 };

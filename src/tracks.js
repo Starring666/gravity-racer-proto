@@ -2,77 +2,137 @@ import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
 
-// Cached high-craft procedural 512x512 seamless Micro-Roughness & Micro-Bump textures (0 extra draw calls, mobile-friendly!)
+// Cached high-craft procedural 1024x512 Injection-Molded Hot Wheels Plastic (Color + Roughness + Bump, 0 extra draw calls!)
 let _cachedTrackMicroTex = null;
 function getTrackMicroSurfaceTextures() {
   if (_cachedTrackMicroTex) return _cachedTrackMicroTex;
-  const size = 512;
+  const W = 1024; // 10m along track (1 molded Hot Wheels snap-together segment!)
+  const H = 512;  // 4m across track
+
+  const colC = document.createElement('canvas');
+  colC.width = W; colC.height = H;
+  const cCtx = colC.getContext('2d');
 
   const roughC = document.createElement('canvas');
-  roughC.width = size;
-  roughC.height = size;
+  roughC.width = W; roughC.height = H;
   const rCtx = roughC.getContext('2d');
 
   const bumpC = document.createElement('canvas');
-  bumpC.width = size;
-  bumpC.height = size;
+  bumpC.width = W; bumpC.height = H;
   const bCtx = bumpC.getContext('2d');
 
-  const rImg = rCtx.createImageData(size, size);
-  const bImg = bCtx.createImageData(size, size);
+  const cImg = cCtx.createImageData(W, H);
+  const rImg = rCtx.createImageData(W, H);
+  const bImg = bCtx.createImageData(W, H);
+  const cData = cImg.data;
   const rData = rImg.data;
   const bData = bImg.data;
 
-  // Deterministic fast hash for crisp tileable mineral / brushed micro-grain
-  let seed = 1337;
+  // Deterministic fast hash for fine injection-mold micro-pebble & longitudinal extrusion grain
+  let seed = 4207;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  // Pre-generate subtle longitudinal tire-track / brushed-anodized streaks along U (track direction)
-  const colStreak = new Float32Array(size);
-  for (let y = 0; y < size; y++) {
-    colStreak[y] = (rand() - 0.5) * 18.0 + Math.sin((y / size) * Math.PI * 12) * 5.0;
+  // Authentic molded plastic longitudinal extrusion lines & subtle wheel-polished sheen bands along travel direction (X)
+  const rowExtrude = new Float32Array(H);
+  const rowRib = new Float32Array(H);
+  for (let y = 0; y < H; y++) {
+    const yn = y / H;
+    rowExtrude[y] = (rand() - 0.5) * 14.0 + Math.sin(yn * Math.PI * 24) * 5.0 + Math.sin(yn * Math.PI * 6) * 8.0;
+    // Signature Hot Wheels fine extruded longitudinal guide micro-ribs
+    const ribWave = Math.sin(yn * Math.PI * 48);
+    rowRib[y] = ribWave > 0.72 ? (ribWave - 0.72) * 45.0 : 0.0;
   }
 
-  for (let y = 0; y < size; y++) {
-    const streak = colStreak[y];
-    for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4;
-      // Fine high-frequency mineral grain + subtle directional micro-sheen
-      const fine = (rand() - 0.5) * 34.0;
-      const microWave = Math.sin((x / size) * Math.PI * 16 + (y / size) * Math.PI * 8) * 6.0;
+  for (let y = 0; y < H; y++) {
+    const ext = rowExtrude[y];
+    const rib = rowRib[y];
+    for (let x = 0; x < W; x++) {
+      const idx = (y * W + x) * 4;
+      const xn = x / W;
+      const fine = (rand() - 0.5) * 20.0;
 
-      // Roughness value (0.64..0.88 range -> silky matte satin with delicate specular breakup!)
-      const rVal = Math.max(135, Math.min(238, Math.round(192 + fine * 0.85 + streak * 0.75 + microWave)));
+      // 1) Molded Hot Wheels snap-together segment joint seam at x = 0 (every 10m!)
+      const distSeam = Math.min(x, W - x);
+      let seamAO = 0.0;
+      let seamBump = 0.0;
+      let seamRough = 0.0;
+      if (distSeam <= 2) {
+        // Crisp recessed dark hairline mold joint
+        seamAO = -52.0 * (1.0 - distSeam * 0.25);
+        seamBump = -95.0;
+        seamRough = 65.0;
+      } else if (distSeam <= 6) {
+        // Molded plastic beveled lip edge catching a bright specular highlight!
+        const lip = 1.0 - (distSeam - 2) / 4.0;
+        seamAO = 16.0 * lip;
+        seamBump = 36.0 * lip;
+        seamRough = -22.0 * lip;
+      }
+
+      // Subtle injection-molded pigment & flow-line modulation across each 10m plastic strip
+      const moldFlow = Math.sin(xn * Math.PI * 4 + (y / H) * Math.PI * 2) * 3.5;
+
+      // Base vibrant Hot Wheels injection-molded orange plastic (#f45218)
+      const rCol = Math.max(0, Math.min(255, Math.round(244 + moldFlow + seamAO * 0.95 + rib * 0.12 + fine * 0.18)));
+      const gCol = Math.max(0, Math.min(255, Math.round(82  + moldFlow * 0.5 + seamAO * 0.55 + rib * 0.08 + fine * 0.12)));
+      const bCol = Math.max(0, Math.min(255, Math.round(24  + seamAO * 0.25 + fine * 0.08)));
+      cData[idx] = rCol;
+      cData[idx + 1] = gCol;
+      cData[idx + 2] = bCol;
+      cData[idx + 3] = 255;
+
+      // Roughness map (72..155 -> multiplied by roughness:0.72 gives crisp 0.20..0.44 glossy-satin ABS plastic!)
+      const rVal = Math.max(58, Math.min(185, Math.round(108 + fine * 0.9 + ext * 0.95 - rib * 0.5 + seamRough)));
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
       rData[idx + 2] = rVal;
       rData[idx + 3] = 255;
 
-      // Bump heightfield (crisp tactile surface micro-relief under grazing light!)
-      const bVal = Math.max(40, Math.min(220, Math.round(128 + fine * 1.15 + streak * 0.45)));
+      // Bump heightfield: fine mold micro-pebble + subtle extruded ribs + crisp segment snap seam
+      const bVal = Math.max(12, Math.min(245, Math.round(128 + fine * 0.55 + ext * 0.35 + rib * 0.9 + seamBump)));
       bData[idx] = bVal;
       bData[idx + 1] = bVal;
       bData[idx + 2] = bVal;
       bData[idx + 3] = 255;
     }
   }
+  cCtx.putImageData(cImg, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
   bCtx.putImageData(bImg, 0, 0);
+
+  // Add subtle crosswise molded plastic stress/scuff micro-scratches on roughness for tactile realism
+  rCtx.strokeStyle = 'rgba(165, 165, 165, 0.22)';
+  rCtx.lineWidth = 1;
+  for (let i = 0; i < 65; i++) {
+    const sx = rand() * W;
+    const sy = rand() * H;
+    const len = 18 + rand() * 75;
+    rCtx.beginPath();
+    rCtx.moveTo(sx, sy);
+    rCtx.lineTo(sx + len, sy + (rand() - 0.5) * 4);
+    rCtx.stroke();
+  }
+
+  const colorTex = new THREE.CanvasTexture(colC);
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.wrapS = THREE.RepeatWrapping;
+  colorTex.wrapT = THREE.RepeatWrapping;
+  colorTex.anisotropy = 8;
 
   const roughTex = new THREE.CanvasTexture(roughC);
   roughTex.wrapS = THREE.RepeatWrapping;
   roughTex.wrapT = THREE.RepeatWrapping;
-  roughTex.anisotropy = 4;
+  roughTex.anisotropy = 8;
 
   const bumpTex = new THREE.CanvasTexture(bumpC);
   bumpTex.wrapS = THREE.RepeatWrapping;
   bumpTex.wrapT = THREE.RepeatWrapping;
-  bumpTex.anisotropy = 4;
+  bumpTex.anisotropy = 8;
 
-  _cachedTrackMicroTex = { roughTex, bumpTex };
+  _cachedTrackMicroTex = { colorTex, roughTex, bumpTex };
   return _cachedTrackMicroTex;
 }
 
@@ -814,8 +874,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     const pt = (fr, rOff, uOff) => {
       const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
-      // 4m × 4m 无缝赛道表面 UV（零拉伸、适配 360° 回环与任意弯道！）
-      v._u = (fr.s || 0) * 0.25;
+      // 10m × 4m 注塑风火轮轨道段 UV（每 10 米一段真实拼接卡扣缝，零拉伸适配 360° 回环！）
+      v._u = (fr.s || 0) * 0.10;
       v._v = (rOff + uOff) * 0.25;
       return v;
     };
@@ -936,22 +996,25 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const physPosArr = new Float32Array(physPositions);
   const physIdxArr = new Uint32Array(physIndices);
 
-  // Three.js Solid Track Mesh (Hot Wheels Orange-Red Matte Brushed Metal with Micro-Roughness & Bump Relief!)
-  const { roughTex, bumpTex } = getTrackMicroSurfaceTextures();
+  // Three.js Solid Track Mesh — Authentic Hot Wheels Injection-Molded ABS/PP Toy Plastic!
+  const { colorTex, roughTex, bumpTex } = getTrackMicroSurfaceTextures();
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   trackGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
   trackGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(weldedUV), 2));
   trackGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
 
-  const trackMat = new THREE.MeshStandardMaterial({
-    color: 0xee4818, // 经典风火轮橙红色
-    roughness: 0.92,
+  const trackMat = new THREE.MeshPhysicalMaterial({
+    map: colorTex,
     roughnessMap: roughTex,
     bumpMap: bumpTex,
-    bumpScale: 0.018,
-    metalness: 0.24,
-    envMapIntensity: 0.26,
+    bumpScale: 0.024,
+    roughness: 0.72,          // 乘以 roughTex 后落在实际 0.20~0.44 柔光注塑塑料区间！
+    metalness: 0.0,           // 纯非金属电介质，高光呈真实塑料清透白亮而非发脏橙色！
+    ior: 1.49,                // 真实 ABS/PP 玩具塑料折射率
+    clearcoat: 0.65,          // 注塑模具表面特有的润泽清漆反光层，弯道护栏与坡面拉出真实塑料高光！
+    clearcoatRoughness: 0.20,
+    envMapIntensity: 1.25,    // 承接真实室内 HDRI 落地窗与天光反射！
     side: THREE.DoubleSide,
   });
 
