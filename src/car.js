@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=173';
-import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=173';
+import { WHEELS, MODS } from './parts.js?v=174';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=174';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -711,18 +711,12 @@ export function createSupercarVisual(isGhost = false, paintColor = 0xc80e0c, liv
           }`
         );
 
-        const patchedLightsChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
-          'getPointLightInfo( pointLight, geometryPosition, directLight );',
-          'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
-        );
-
         shader.fragmentShader =
           `varying vec3 vCarWorldPos;\nuniform vec3 uEnvBoxMin;\nuniform vec3 uEnvBoxMax;\nuniform vec3 uEnvRoomPos;\n` +
           shader.fragmentShader
-            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk)
-            .replace('#include <lights_fragment_begin>', patchedLightsChunk);
+            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk);
       };
-      mat.customProgramCacheKey = () => 'car-bpcem-no-track-pointlights-v1';
+      mat.customProgramCacheKey = () => 'car-bpcem-with-pointlights-v2';
     };
     applyCarReflectionShader(paintMat);
     applyCarReflectionShader(glassMat);
@@ -1267,17 +1261,12 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, l
             reflectVec = normalize( ( vCarWorldPos + reflectVec * _fa ) - uEnvRoomPos );
           }`
         );
-        const patchedLightsChunk = THREE.ShaderChunk.lights_fragment_begin.replace(
-          'getPointLightInfo( pointLight, geometryPosition, directLight );',
-          'getPointLightInfo( pointLight, geometryPosition, directLight ); directLight.color = vec3( 0.0 ); directLight.visible = false;'
-        );
         shader.fragmentShader =
           `varying vec3 vCarWorldPos;\nuniform vec3 uEnvBoxMin;\nuniform vec3 uEnvBoxMax;\nuniform vec3 uEnvRoomPos;\n` +
           shader.fragmentShader
-            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk)
-            .replace('#include <lights_fragment_begin>', patchedLightsChunk);
+            .replace('#include <envmap_physical_pars_fragment>', patchedEnvChunk);
       };
-      mat.customProgramCacheKey = () => 'car-bpcem-no-track-pointlights-v1';
+      mat.customProgramCacheKey = () => 'car-bpcem-with-pointlights-v2';
     };
     applyCarReflectionShader(paintMat);
     applyCarReflectionShader(glassMat);

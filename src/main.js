@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=173';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=173';
-import { GhostSystem } from './ghost.js?v=173';
-import { drawAttitudeHUD } from './hud.js?v=173';
-import { LATEST_BUILD } from './changelog.js?v=173';
-import { createF1Strategist } from './ai_strategist.js?v=173';
-import { createCrystalShardFX } from './fx.js?v=173';
-import { createSunlitGalleryEnvironment } from './environment.js?v=173';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=174';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=174';
+import { GhostSystem } from './ghost.js?v=174';
+import { drawAttitudeHUD } from './hud.js?v=174';
+import { LATEST_BUILD } from './changelog.js?v=174';
+import { createF1Strategist } from './ai_strategist.js?v=174';
+import { createCrystalShardFX } from './fx.js?v=174';
+import { createSunlitGalleryEnvironment } from './environment.js?v=174';
 
 const f1Strategist = createF1Strategist();
 
@@ -1254,11 +1254,9 @@ function animate(now) {
     for (let m = 0; m < nLights; m++) {
       const pi = _nearLampIdx[m];
       if (pi >= 0) {
-        const d = Math.sqrt(_nearLampDistSq[m]);
-        // 在 0..28m 内保持 100% 真实满额物理亮度（真实照亮塑料赛道与晶体车身清漆！），仅在 28..44m 远处柔和淡出交接
-        const handover = THREE.MathUtils.clamp(1.0 - (d - 28.0) / 16.0, 0.0, 1.0);
+        // 无论自由视角飞多远都保持 100% 常亮（绝不因拉远镜头而熄灭！）
         nightLampLights[m].position.copy(coords[pi]);
-        nightLampLights[m].intensity = 72.0 * handover;
+        nightLampLights[m].intensity = 72.0;
       } else {
         nightLampLights[m].intensity = 0;
       }
