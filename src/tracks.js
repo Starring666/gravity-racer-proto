@@ -2113,7 +2113,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group.add(fiberMesh);
   }
 
-  // --- Scale-Accurate Miniature Trackside Streetlights (1-Piece Curved Gooseneck Pole + Real Physical PointLight Reflection, ZERO Fake Floating Stickers!) ---
+  // --- Scale-Accurate Miniature Trackside Streetlights (Every SINGLE lamp has its own permanent real PointLight -> NEVER turns off at any distance!) ---
+  const streetlightPointLights = [];
   {
     const lampPoleMat = new THREE.MeshStandardMaterial({
       map: pitTex.carbonTex,
@@ -2123,7 +2124,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       envMapIntensity: 1.1,
     });
     const lampBulbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xfff4dd), // Crisp warm-white 3800K miniature LED bulb (always on!)
+      color: new THREE.Color(0xfff4dd),
       toneMapped: false,
     });
     const lampHaloMat = new THREE.MeshBasicMaterial({
@@ -2136,9 +2137,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       side: THREE.DoubleSide,
     });
 
-    // Single unbroken 1-piece curved gooseneck lamp post (impossible to detach or float!)
-    const side = -1; // Outer left side (-R), opposite the right-side Pit Lane
-    const reachZ = -side * 1.42; // +1.42m inward over the track edge
+    const side = -1;
+    const reachZ = -side * 1.42;
     const gooseneckCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0.0, 0),
       new THREE.Vector3(0, 2.4, 0),
@@ -2152,8 +2152,11 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const bulbGeo = new THREE.PlaneGeometry(0.20, 0.44);
     const haloGeo = new THREE.PlaneGeometry(1.15, 1.15);
 
-    const lampStep = trackId === 'mega2k' ? 32 : 22;
-    for (let ls = 14; ls < spline.length - 10; ls += lampStep) {
+    // Every single streetlight gets its own permanent real PointLight (capped to 10 on mobile / 18 on desktop -> 60fps & ZERO distant lamps turning off!)
+    const isMob = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const maxLamps = isMob ? 10 : 18;
+    const lampStep = Math.max(26, (spline.length - 24) / maxLamps);
+    for (let ls = 14; ls < spline.length - 10 && streetlightPointLights.length < maxLamps; ls += lampStep) {
       const fr = spline.sample(ls);
       if (fr.isGap || fr.U.y < 0.55) continue;
       const locHW = hw * (fr.widthMult || 1.0);
@@ -2163,7 +2166,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       lampNode.position.copy(fr.pos).addScaledVector(fr.R, side * (locHW + railThick + 0.08));
       lampNode.quaternion.copy(qLamp);
 
-      // Seamless 1-piece curved gooseneck pole + bolted base collar + directly attached lamp head!
       const baseCollar = new THREE.Mesh(baseCollarGeo, lampPoleMat);
       baseCollar.position.set(0, 0.09, 0);
       const pole = new THREE.Mesh(gooseneckGeo, lampPoleMat);
@@ -2172,7 +2174,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
       bulb.position.set(0, 4.66, reachZ + -side * 0.16);
       bulb.rotation.x = Math.PI / 2;
-      // Compact realistic warm bulb glow right at the LED lens (NO fake floating ground sticker!)
       const halo = new THREE.Mesh(haloGeo, lampHaloMat);
       halo.position.set(0, 4.63, reachZ + -side * 0.16);
       halo.rotation.x = Math.PI / 2;
@@ -2180,10 +2181,14 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       lampNode.add(baseCollar, pole, head, bulb, halo);
       streetlightsGroup.add(lampNode);
 
-      // Exact world-space bulb coordinate directly under the lamp head for REAL physical PointLight reflections!
+      // Permanent real physical PointLight directly on this lamp (always visible=true in group, intensity=0 in day -> ZERO stutter & NEVER turns off!)
       const worldBulb = fr.pos.clone()
         .addScaledVector(fr.R, side * (locHW + railThick + 0.08 - (reachZ + 0.16)))
         .addScaledVector(fr.U, 4.45);
+      const pl = new THREE.PointLight(0xffebd0, 0, 28, 1.8);
+      pl.position.copy(worldBulb);
+      group.add(pl);
+      streetlightPointLights.push(pl);
       streetlightCoords.push(worldBulb);
     }
   }
@@ -2269,19 +2274,38 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   scene.add(group);
 
   let dynClock = 0;
+  let curLampIntensity = 95;
+  let curLampDistance = 28;
+  let curIsNight = false;
+
+  function setStreetlightParams(intensity, distance, isNight = curIsNight) {
+    curLampIntensity = intensity;
+    curLampDistance = distance;
+    curIsNight = !!isNight;
+    for (let i = 0; i < streetlightPointLights.length; i++) {
+      streetlightPointLights[i].intensity = curIsNight ? curLampIntensity : 0.0;
+      streetlightPointLights[i].distance = curLampDistance;
+    }
+  }
+
   function setNightMode(isNight) {
-    streetlightsGroup.visible = !!isNight;
+    curIsNight = !!isNight;
+    streetlightsGroup.visible = curIsNight;
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
-      g.mat.emissiveIntensity = isNight ? g.nightIntensity : g.dayIntensity;
+      g.mat.emissiveIntensity = curIsNight ? g.nightIntensity : g.dayIntensity;
     }
     for (let i = 0; i < nightPitLights.length; i++) {
-      nightPitLights[i].intensity = isNight ? 28.0 : 0.0;
+      nightPitLights[i].intensity = curIsNight ? 28.0 : 0.0;
+    }
+    for (let i = 0; i < streetlightPointLights.length; i++) {
+      streetlightPointLights[i].intensity = curIsNight ? curLampIntensity : 0.0;
+      streetlightPointLights[i].distance = curLampDistance;
     }
     for (let i = 0; i < pitBayControllers.length; i++) {
       const b = pitBayControllers[i];
-      b.underLightMat.emissiveIntensity = isNight ? 1.15 : 0.25;
-      b.pitPoolMat.opacity = isNight ? 0.52 : 0.0;
+      b.underLightMat.emissiveIntensity = curIsNight ? 1.15 : 0.25;
+      b.pitPoolMat.opacity = curIsNight ? 0.52 : 0.0;
     }
   }
 
@@ -2346,6 +2370,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     trackCollider,
     streetlightCoords,
     setNightMode,
+    setStreetlightParams,
     updateDynamics,
     dispose() {
       scene.remove(group);

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=174';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=174';
-import { GhostSystem } from './ghost.js?v=174';
-import { drawAttitudeHUD } from './hud.js?v=174';
-import { LATEST_BUILD } from './changelog.js?v=174';
-import { createF1Strategist } from './ai_strategist.js?v=174';
-import { createCrystalShardFX } from './fx.js?v=174';
-import { createSunlitGalleryEnvironment } from './environment.js?v=174';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=175';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=175';
+import { GhostSystem } from './ghost.js?v=175';
+import { drawAttitudeHUD } from './hud.js?v=175';
+import { LATEST_BUILD } from './changelog.js?v=175';
+import { createF1Strategist } from './ai_strategist.js?v=175';
+import { createCrystalShardFX } from './fx.js?v=175';
+import { createSunlitGalleryEnvironment } from './environment.js?v=175';
 
 const f1Strategist = createF1Strategist();
 
@@ -45,6 +45,8 @@ const state = {
   tuneCar: 0,
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
   nightMode: false,   // 手动切换日间 / 夜间模式（夜间自动点亮 P 房与赛道单侧微缩路灯）
+  nightLampIntensity: 95,
+  nightLampDistance: 28,
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -129,24 +131,17 @@ dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// 夜间模式真实物理路灯点光源池（桌面 6 盏 / 手机 4 盏；始终常驻 scene 仅切换 intensity，彻底消除切换夜景卡顿！）
-const NIGHT_LAMP_POOL_SIZE = isMobileDevice ? 4 : 6;
-const nightLampLights = [];
-for (let i = 0; i < NIGHT_LAMP_POOL_SIZE; i++) {
-  const nl = new THREE.PointLight(0xffebd0, 0, 22, 1.8);
-  nl.position.set(0, -500, 0);
-  scene.add(nl);
-  nightLampLights.push(nl);
-}
-const _nearLampIdx = new Int32Array(NIGHT_LAMP_POOL_SIZE);
-const _nearLampDistSq = new Float32Array(NIGHT_LAMP_POOL_SIZE);
-
 function applyDayNightMode() {
   const isNight = !!state.nightMode;
   sunlitGallery.setNightMode(isNight);
   if (currentTrack && currentTrack.setNightMode) {
     currentTrack.setNightMode(isNight);
+    if (currentTrack.setStreetlightParams) {
+      currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, isNight);
+    }
   }
+  const nightTuningEl = document.getElementById('night-lamp-tuning');
+  if (nightTuningEl) nightTuningEl.classList.toggle('hidden', !isNight);
   if (isNight) {
     hemiLight.color.setHex(0x3a5480);
     hemiLight.groundColor.setHex(0x141720);
@@ -161,9 +156,6 @@ function applyDayNightMode() {
     dirLight.color.setHex(0xfff1d6);
     dirLight.intensity = 2.25;
     renderer.toneMappingExposure = 0.94;
-    for (let i = 0; i < nightLampLights.length; i++) {
-      nightLampLights[i].intensity = 0;
-    }
   }
 }
 
@@ -268,6 +260,9 @@ function loadTrack(trackId) {
   const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor, code: CAR_META[i].code }));
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
+  if (currentTrack.setStreetlightParams) {
+    currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, state.nightMode);
+  }
   if (currentTrack.spline.isLoop) {
     currentTrack.spline.totalLaps = state.config.f1Laps || 5;
   }
@@ -1227,41 +1222,6 @@ function animate(now) {
   if (currentTrack && currentTrack.updateDynamics) {
     currentTrack.updateDynamics(dt, carEntities, state.nightMode);
   }
-  if (state.nightMode && currentTrack && currentTrack.streetlightCoords && currentTrack.streetlightCoords.length > 0) {
-    const focusEnt = carEntities[state.focusCar] || carEntities[0];
-    const refPos = (state.camMode === 4 || !focusEnt)
-      ? camera.position
-      : focusEnt.rootGroup.position;
-    const coords = currentTrack.streetlightCoords;
-    const nLights = nightLampLights.length;
-    for (let m = 0; m < nLights; m++) {
-      _nearLampIdx[m] = -1;
-      _nearLampDistSq[m] = Infinity;
-    }
-    // Zero-allocation insertion sort for the K closest real streetlight bulbs!
-    for (let k = 0; k < coords.length; k++) {
-      const dSq = coords[k].distanceToSquared(refPos);
-      if (dSq >= _nearLampDistSq[nLights - 1]) continue;
-      let pos = nLights - 1;
-      while (pos > 0 && dSq < _nearLampDistSq[pos - 1]) {
-        _nearLampDistSq[pos] = _nearLampDistSq[pos - 1];
-        _nearLampIdx[pos] = _nearLampIdx[pos - 1];
-        pos--;
-      }
-      _nearLampDistSq[pos] = dSq;
-      _nearLampIdx[pos] = k;
-    }
-    for (let m = 0; m < nLights; m++) {
-      const pi = _nearLampIdx[m];
-      if (pi >= 0) {
-        // 无论自由视角飞多远都保持 100% 常亮（绝不因拉远镜头而熄灭！）
-        nightLampLights[m].position.copy(coords[pi]);
-        nightLampLights[m].intensity = 72.0;
-      } else {
-        nightLampLights[m].intensity = 0;
-      }
-    }
-  }
 
   crystalFX.update(dt);
   renderer.render(scene, camera);
@@ -1833,6 +1793,30 @@ if (btnNight) {
     btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
     btnNight.classList.toggle('active', state.nightMode);
     applyDayNightMode();
+  });
+}
+
+const slLampInt = document.getElementById('slider-lamp-intensity');
+const valLampInt = document.getElementById('val-lamp-intensity');
+const slLampDist = document.getElementById('slider-lamp-distance');
+const valLampDist = document.getElementById('val-lamp-distance');
+function syncNightLampSliders() {
+  if (valLampInt) valLampInt.textContent = String(state.nightLampIntensity);
+  if (valLampDist) valLampDist.textContent = `${state.nightLampDistance} m`;
+  if (currentTrack && currentTrack.setStreetlightParams) {
+    currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, state.nightMode);
+  }
+}
+if (slLampInt) {
+  slLampInt.addEventListener('input', () => {
+    state.nightLampIntensity = Number(slLampInt.value);
+    syncNightLampSliders();
+  });
+}
+if (slLampDist) {
+  slLampDist.addEventListener('input', () => {
+    state.nightLampDistance = Number(slLampDist.value);
+    syncNightLampSliders();
   });
 }
 

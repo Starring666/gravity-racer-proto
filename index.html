@@ -113,6 +113,24 @@
       <strong>改装调校 GARAGE</strong>
       <button id="btn-close-panel" class="chip-btn">折叠 ▸</button>
     </div>
+
+    <div id="night-lamp-tuning" class="panel-section hidden">
+      <h2>🌙 夜间路灯实时调试</h2>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>路灯亮度</span>
+          <strong id="val-lamp-intensity">95</strong>
+        </div>
+        <input type="range" id="slider-lamp-intensity" min="10" max="300" step="5" value="95" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>光照范围</span>
+          <strong id="val-lamp-distance">28 m</strong>
+        </div>
+        <input type="range" id="slider-lamp-distance" min="8" max="60" step="2" value="28" />
+      </div>
+    </div>
     <div class="panel-section">
       <h2>1. 风火轮 3D 赛道 TRACK</h2>
       <div class="segmented" id="track-selector">
@@ -301,6 +319,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=174"></script>
+  <script type="module" src="./src/main.js?v=175"></script>
 </body>
 </html>
