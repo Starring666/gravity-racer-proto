@@ -724,7 +724,7 @@ export function buildTrackSpline(id, pitCars = null) {
       boxLaneOffset:  5.16, // 换胎工位道中心（宽 2.70m）
       dividerOffset:  3.86, // Fast Lane 与 Working Lane 分界白虚线
       totalWidth:     6.56, // 维修区总宽（3.51m 过车道 + 2.70m 工位道）
-      stopDur:        1.1,  // 换胎停靠时长减半 (1.1s 闪电换胎!)
+      stopDur:        2.0,  // 基础进站换胎时长 2.0s（仅换胎不加时，改配重/改装件额外 +1.0s）
       boxes,
     };
   }

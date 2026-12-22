@@ -50,10 +50,10 @@ export function createF1Strategist() {
     savedSec: 0,
   }));
 
-  let calibratedPitLossSec = 4.6;
+  let calibratedPitLossSec = 5.5;
 
   function reset(carConfigs) {
-    calibratedPitLossSec = 4.6;
+    calibratedPitLossSec = 5.5;
     for (let i = 0; i < 5; i++) {
       const m = carMem[i];
       const wheel = (carConfigs && carConfigs[i] && carConfigs[i].wheel) || 'standard';

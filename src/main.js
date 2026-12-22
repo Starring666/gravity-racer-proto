@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=164';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=164';
-import { GhostSystem } from './ghost.js?v=164';
-import { drawAttitudeHUD } from './hud.js?v=164';
-import { LATEST_BUILD } from './changelog.js?v=164';
-import { createF1Strategist } from './ai_strategist.js?v=164';
-import { createCrystalShardFX } from './fx.js?v=164';
-import { createSunlitGalleryEnvironment } from './environment.js?v=164';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=165';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=165';
+import { GhostSystem } from './ghost.js?v=165';
+import { drawAttitudeHUD } from './hud.js?v=165';
+import { LATEST_BUILD } from './changelog.js?v=165';
+import { createF1Strategist } from './ai_strategist.js?v=165';
+import { createCrystalShardFX } from './fx.js?v=165';
+import { createSunlitGalleryEnvironment } from './environment.js?v=165';
 
 const f1Strategist = createF1Strategist();
 
@@ -113,18 +113,18 @@ const dirLight = new THREE.DirectionalLight(0xfff1d6, 2.25);
 dirLight.position.set(72, 102, -95);
 dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = isMobileDevice ? 1024 : 2048;
-dirLight.shadow.mapSize.height = isMobileDevice ? 1024 : 2048;
+dirLight.shadow.mapSize.width = isMobileDevice ? 1536 : 2048;
+dirLight.shadow.mapSize.height = isMobileDevice ? 1536 : 2048;
 dirLight.shadow.camera.near = 10;
-dirLight.shadow.camera.far = 260;
-// 动态聚焦跟随阴影框（52m × 52m 紧锁跟拍车周围 -> 阴影精度提升 12 倍，手机 1024 贴图也能拉出超锐利晶体投影！）
-const shadowD = 26;
+dirLight.shadow.camera.far = 520;
+// 100% 静态世界空间太阳阴影（覆盖整条赛道，绝不追着车跑！）
+const shadowD = 135;
 dirLight.shadow.camera.left = -shadowD;
 dirLight.shadow.camera.right = shadowD;
 dirLight.shadow.camera.top = shadowD;
 dirLight.shadow.camera.bottom = -shadowD;
-dirLight.shadow.bias = -0.0004;
-dirLight.shadow.normalBias = 0.024;
+dirLight.shadow.bias = -0.0005;
+dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
@@ -258,7 +258,23 @@ function loadTrack(trackId) {
     f1LapsRow.classList.toggle('hidden', !currentTrack.spline.isLoop);
   }
   updateBoxBtnUI();
-  sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
+  const hallBounds = sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
+  // 将太阳主光阴影盒 100% 静态锁死在整条赛道包围盒上（零追车阴影移动！）
+  const sRad = Math.max(75, Math.min(260, hallBounds.halfRadius));
+  dirLight.target.position.set(hallBounds.cx, hallBounds.cy, hallBounds.cz);
+  dirLight.position.set(
+    hallBounds.cx + sunlitGallery.sunDir.x * (sRad * 1.8 + 75),
+    hallBounds.cy + sunlitGallery.sunDir.y * (sRad * 1.8 + 75),
+    hallBounds.cz + sunlitGallery.sunDir.z * (sRad * 1.8 + 75)
+  );
+  dirLight.shadow.camera.left = -sRad;
+  dirLight.shadow.camera.right = sRad;
+  dirLight.shadow.camera.top = sRad;
+  dirLight.shadow.camera.bottom = -sRad;
+  dirLight.shadow.camera.near = 10;
+  dirLight.shadow.camera.far = sRad * 4.5 + 160;
+  dirLight.shadow.camera.updateProjectionMatrix();
+  dirLight.target.updateMatrixWorld();
   trackDesc.textContent = TRACK_META[trackId].desc;
 
   const best = ghost.loadBest(trackId);
@@ -791,15 +807,6 @@ const _camTargetUp = new THREE.Vector3();
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   sunDisc.position.copy(camera.position).addScaledVector(sunlitGallery.sunDir, 280);
   sunDisc.lookAt(camera.position);
-
-  // 动态跟随主光源阴影框（按 0.5m 量化防阴影闪烁，跟拍车周围 52m 内始终拥有 12 倍锐利实时晶体投影！）
-  const shTarget = carPos || camera.position;
-  const snapX = Math.round(shTarget.x * 2) * 0.5;
-  const snapY = Math.round(shTarget.y * 2) * 0.5;
-  const snapZ = Math.round(shTarget.z * 2) * 0.5;
-  dirLight.target.position.set(snapX, snapY, snapZ);
-  dirLight.position.set(snapX + 42, snapY + 62, snapZ - 70);
-  dirLight.target.updateMatrixWorld();
 
   if (state.camMode === 4) {
     updateFreeCam(dt);
