@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=163';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=163';
-import { GhostSystem } from './ghost.js?v=163';
-import { drawAttitudeHUD } from './hud.js?v=163';
-import { LATEST_BUILD } from './changelog.js?v=163';
-import { createF1Strategist } from './ai_strategist.js?v=163';
-import { createCrystalShardFX } from './fx.js?v=163';
-import { createSunlitGalleryEnvironment } from './environment.js?v=163';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=164';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=164';
+import { GhostSystem } from './ghost.js?v=164';
+import { drawAttitudeHUD } from './hud.js?v=164';
+import { LATEST_BUILD } from './changelog.js?v=164';
+import { createF1Strategist } from './ai_strategist.js?v=164';
+import { createCrystalShardFX } from './fx.js?v=164';
+import { createSunlitGalleryEnvironment } from './environment.js?v=164';
 
 const f1Strategist = createF1Strategist();
 
@@ -789,7 +789,7 @@ const _camFrame = {
 const _camTargetUp = new THREE.Vector3();
 
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
-  sunDisc.position.copy(camera.position).addScaledVector(sunVec, 280);
+  sunDisc.position.copy(camera.position).addScaledVector(sunlitGallery.sunDir, 280);
   sunDisc.lookAt(camera.position);
 
   // 动态跟随主光源阴影框（按 0.5m 量化防阴影闪烁，跟拍车周围 52m 内始终拥有 12 倍锐利实时晶体投影！）
