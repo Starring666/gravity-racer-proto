@@ -283,10 +283,10 @@ function getPitComplexTextures() {
   poolC.width = 256; poolC.height = 256;
   const pCtx = poolC.getContext('2d');
   pCtx.clearRect(0, 0, 256, 256);
-  const pGrad = pCtx.createRadialGradient(128, 128, 6, 128, 128, 124);
-  pGrad.addColorStop(0.00, 'rgba(255, 240, 210, 0.62)');
-  pGrad.addColorStop(0.28, 'rgba(255, 232, 192, 0.36)');
-  pGrad.addColorStop(0.62, 'rgba(255, 222, 175, 0.12)');
+  const pGrad = pCtx.createRadialGradient(128, 128, 8, 128, 128, 124);
+  pGrad.addColorStop(0.00, 'rgba(255, 245, 222, 0.84)');
+  pGrad.addColorStop(0.30, 'rgba(255, 236, 200, 0.54)');
+  pGrad.addColorStop(0.64, 'rgba(255, 224, 178, 0.18)');
   pGrad.addColorStop(1.00, 'rgba(255, 214, 160, 0.00)');
   pCtx.fillStyle = pGrad;
   pCtx.fillRect(0, 0, 256, 256);
@@ -2129,18 +2129,18 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     });
     const lampHaloMat = new THREE.MeshBasicMaterial({
       map: pitTex.lightPoolTex,
-      color: new THREE.Color(0xffe6bc),
+      color: new THREE.Color(0xffebd0),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const lampPoolMat = new THREE.MeshBasicMaterial({
       map: pitTex.lightPoolTex,
-      color: new THREE.Color(0xffeed4),
+      color: new THREE.Color(0xfff1dc),
       transparent: true,
-      opacity: 0.62, // 100% permanent uniform illumination under EVERY lamp along the entire track (never pops on!)
+      opacity: 0.90, // 清晰温暖的全赛道常亮路面光斑（仍保留灯间暗部过渡，不刺眼！）
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
@@ -2151,9 +2151,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const poleGeo = new THREE.CylinderGeometry(0.045, 0.068, 4.4, 8);
     const armGeo = new THREE.CylinderGeometry(0.036, 0.042, 1.55, 8);
     const headGeo = new THREE.BoxGeometry(0.28, 0.10, 0.56);
-    const bulbGeo = new THREE.PlaneGeometry(0.22, 0.44);
-    const haloGeo = new THREE.PlaneGeometry(1.4, 1.4);
-    const poolGeo = new THREE.PlaneGeometry(7.6, 6.6); // Realistic ~6.8m localized miniature bulb light pool!
+    const bulbGeo = new THREE.PlaneGeometry(0.24, 0.48);
+    const haloGeo = new THREE.PlaneGeometry(1.9, 1.9);
+    const poolGeo = new THREE.PlaneGeometry(9.2, 7.6);
 
     const lampStep = trackId === 'mega2k' ? 32 : 22;
     for (let ls = 14; ls < spline.length - 10; ls += lampStep) {

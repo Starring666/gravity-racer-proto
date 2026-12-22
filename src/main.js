@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=171';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=171';
-import { GhostSystem } from './ghost.js?v=171';
-import { drawAttitudeHUD } from './hud.js?v=171';
-import { LATEST_BUILD } from './changelog.js?v=171';
-import { createF1Strategist } from './ai_strategist.js?v=171';
-import { createCrystalShardFX } from './fx.js?v=171';
-import { createSunlitGalleryEnvironment } from './environment.js?v=171';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=172';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=172';
+import { GhostSystem } from './ghost.js?v=172';
+import { drawAttitudeHUD } from './hud.js?v=172';
+import { LATEST_BUILD } from './changelog.js?v=172';
+import { createF1Strategist } from './ai_strategist.js?v=172';
+import { createCrystalShardFX } from './fx.js?v=172';
+import { createSunlitGalleryEnvironment } from './environment.js?v=172';
 
 const f1Strategist = createF1Strategist();
 
@@ -132,7 +132,7 @@ scene.add(dirLight.target);
 // 夜间模式等比例微缩路灯实时高光点光源（仅 3 盏短距离柔光平滑跟随跟拍车附近最近路灯，零突变、专供车身反射！）
 const nightLampLights = [];
 for (let i = 0; i < 3; i++) {
-  const nl = new THREE.PointLight(0xffebd0, 0, 12, 2.0);
+  const nl = new THREE.PointLight(0xffeed4, 0, 18, 1.8);
   nl.visible = false;
   scene.add(nl);
   nightLampLights.push(nl);
@@ -1244,10 +1244,10 @@ function animate(now) {
       const pi = picks[m];
       if (pi >= 0) {
         const d = Math.sqrt(coords[pi].distanceToSquared(refPos));
-        // 平滑距离渐变（绝不突然变亮！路面亮度由全赛道常亮光斑负责，点光源仅柔和提供车身漆面掠过灯下的实时反射高光）
-        const fade = THREE.MathUtils.clamp(1.0 - (d - 4.0) / 10.0, 0.0, 1.0);
+        // 平滑距离渐变（绝不突然变亮！路面亮度由全赛道常亮光斑负责，点光源提供清晰温暖的车身漆面高光）
+        const fade = THREE.MathUtils.clamp(1.0 - (d - 5.0) / 14.0, 0.0, 1.0);
         nightLampLights[m].position.copy(coords[pi]);
-        nightLampLights[m].intensity = 15.0 * fade * fade;
+        nightLampLights[m].intensity = 38.0 * fade * fade;
         nightLampLights[m].visible = fade > 0.01;
       } else {
         nightLampLights[m].visible = false;
