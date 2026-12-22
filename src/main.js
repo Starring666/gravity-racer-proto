@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=162';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=162';
-import { GhostSystem } from './ghost.js?v=162';
-import { drawAttitudeHUD } from './hud.js?v=162';
-import { LATEST_BUILD } from './changelog.js?v=162';
-import { createF1Strategist } from './ai_strategist.js?v=162';
-import { createCrystalShardFX } from './fx.js?v=162';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=163';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=163';
+import { GhostSystem } from './ghost.js?v=163';
+import { drawAttitudeHUD } from './hud.js?v=163';
+import { LATEST_BUILD } from './changelog.js?v=163';
+import { createF1Strategist } from './ai_strategist.js?v=163';
+import { createCrystalShardFX } from './fx.js?v=163';
+import { createSunlitGalleryEnvironment } from './environment.js?v=163';
 
 const f1Strategist = createF1Strategist();
 
@@ -72,18 +73,18 @@ const container = document.getElementById('canvas-container');
 const hudCanvas = document.getElementById('hud-canvas');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xedf0f5);
-scene.fog = new THREE.Fog(0xedf0f5, 160, 560);
+scene.background = new THREE.Color(0xede9e0);
+scene.fog = new THREE.Fog(0xede9e0, 210, 860);
 
 const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 850);
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 2200);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.86; // 整体亮度压低至原来的 75%
+renderer.toneMappingExposure = 0.94;
 container.appendChild(renderer.domElement);
 
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -101,69 +102,36 @@ function resizeHud() {
 }
 resizeHud();
 
-// --- Restore High-Contrast Showroom HDRI Environment (authentic mirror clearcoat!) ---
-function buildStudioEnvironment() {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x161c26);
+// --- Photorealistic Sunlit Modern Architectural Collector's Hall (CC0 Poly Haven HDRI + PBR Oak/Plaster!) ---
+const sunlitGallery = createSunlitGalleryEnvironment(scene, renderer, isMobileDevice);
 
-  const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(10.0, 10.4, 11.2) });
-  for (let x = -30; x <= 30; x += 10) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 38.0), stripMat);
-    strip.position.set(x, 14, 0);
-    strip.rotation.x = Math.PI / 2;
-    envScene.add(strip);
-  }
-
-  const sideStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.5, 7.0, 8.0) });
-  for (const side of [-1, 1]) {
-    const sLight = new THREE.Mesh(new THREE.PlaneGeometry(42, 3.2), sideStripMat);
-    sLight.position.set(0, 6.5, side * 20);
-    sLight.lookAt(0, 6.5, 0);
-    envScene.add(sLight);
-  }
-
-  const groundBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(140, 140),
-    new THREE.MeshBasicMaterial({ color: 0x0c0f14 })
-  );
-  groundBounce.position.y = -10;
-  groundBounce.rotation.x = -Math.PI / 2;
-  envScene.add(groundBounce);
-
-  const envRT = pmrem.fromScene(envScene, 0.0);
-  scene.environment = envRT.texture;
-  pmrem.dispose();
-}
-buildStudioEnvironment();
-
-// --- Lighting ---
-const hemiLight = new THREE.HemisphereLight(0xf6f9ff, 0x8e867c, 0.72);
+// --- Warm Sun + Cool Sky + Warm Oak Floor Bounce Lighting ---
+const hemiLight = new THREE.HemisphereLight(0xe4f1ff, 0xb8966e, 0.58);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
-dirLight.position.set(65, 130, -25);
+const dirLight = new THREE.DirectionalLight(0xfff1d6, 2.25);
+dirLight.position.set(72, 102, -95);
 dirLight.target.position.set(30, 35, 5);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = isMobileDevice ? 1024 : 2048;
 dirLight.shadow.mapSize.height = isMobileDevice ? 1024 : 2048;
 dirLight.shadow.camera.near = 10;
-dirLight.shadow.camera.far = 220;
+dirLight.shadow.camera.far = 260;
 // 动态聚焦跟随阴影框（52m × 52m 紧锁跟拍车周围 -> 阴影精度提升 12 倍，手机 1024 贴图也能拉出超锐利晶体投影！）
 const shadowD = 26;
 dirLight.shadow.camera.left = -shadowD;
 dirLight.shadow.camera.right = shadowD;
 dirLight.shadow.camera.top = shadowD;
 dirLight.shadow.camera.bottom = -shadowD;
-dirLight.shadow.bias = -0.0005;
-dirLight.shadow.normalBias = 0.025;
+dirLight.shadow.bias = -0.0004;
+dirLight.shadow.normalBias = 0.024;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
 // 单 DrawCall 写实蓝紫高光水晶碎屑贴图特效系统（零 3D 粒子实体开销！）
 const crystalFX = createCrystalShardFX(scene, isMobileDevice ? 130 : 200);
 
-// --- Visible 3D Overhead Studio Softbox Lights & 100% Static World-Space PointLights (NEVER move with car!) ---
+// --- Visible 3D Overhead Studio Softbox Lights (optional debug toggle, default hidden) ---
 const studioLightsGroup = new THREE.Group();
 const lampFrameMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.5, metalness: 0.5 });
 const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -178,63 +146,12 @@ for (let x = -40; x <= 140; x += 28) {
   }
 }
 
-// 6 盏完全固定在世界坐标的天顶灯箱点光源（覆盖全部紧凑 3D 赛道，绝不随车移动！）
-const fixedCeilingCoords = [
-  [-12, 90.0, -48],
-  [ 44, 90.0, -48],
-  [100, 90.0, -48],
-  [-12, 90.0,  24],
-  [ 44, 90.0,  24],
-  [100, 90.0,  24],
-];
-for (const [lx, ly, lz] of fixedCeilingCoords) {
-  const pl = new THREE.PointLight(0xf6f9ff, 1800, 220, 1.6);
-  pl.position.set(lx, ly, lz);
-  scene.add(pl);
-}
-
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 24), new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide }));
-const sunVec = new THREE.Vector3(0.42, 0.82, -0.38).normalize();
-sunDisc.position.copy(sunVec).multiplyScalar(280);
+sunDisc.position.copy(sunlitGallery.sunDir).multiplyScalar(280);
 sunDisc.lookAt(0, 0, 0);
 studioLightsGroup.add(sunDisc);
 studioLightsGroup.visible = false; // 默认隐藏光源模型
 scene.add(studioLightsGroup);
-
-// --- Minimalist Architectural Grid Floor ---
-function createGridFloor() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#e5e2da';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(30, 34, 42, 0.10)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 512; i += 102.4) {
-    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(30, 34, 42, 0.22)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(0, 0, 512, 512);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(24, 24);
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(1200, 1200),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88, metalness: 0.05 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
-  return floor;
-}
-const floorMesh = createGridFloor();
 
 // --- Physics & Entities (populated after RAPIER.init) ---
 let world = null;
@@ -341,7 +258,7 @@ function loadTrack(trackId) {
     f1LapsRow.classList.toggle('hidden', !currentTrack.spline.isLoop);
   }
   updateBoxBtnUI();
-  floorMesh.position.set(120, currentTrack.floorY, 0);
+  sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
   trackDesc.textContent = TRACK_META[trackId].desc;
 
   const best = ghost.loadBest(trackId);
@@ -881,7 +798,7 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   const snapY = Math.round(shTarget.y * 2) * 0.5;
   const snapZ = Math.round(shTarget.z * 2) * 0.5;
   dirLight.target.position.set(snapX, snapY, snapZ);
-  dirLight.position.set(snapX + 32, snapY + 86, snapZ - 26);
+  dirLight.position.set(snapX + 42, snapY + 62, snapZ - 70);
   dirLight.target.updateMatrixWorld();
 
   if (state.camMode === 4) {
