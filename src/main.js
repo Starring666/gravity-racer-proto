@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=170';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=170';
-import { GhostSystem } from './ghost.js?v=170';
-import { drawAttitudeHUD } from './hud.js?v=170';
-import { LATEST_BUILD } from './changelog.js?v=170';
-import { createF1Strategist } from './ai_strategist.js?v=170';
-import { createCrystalShardFX } from './fx.js?v=170';
-import { createSunlitGalleryEnvironment } from './environment.js?v=170';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=171';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=171';
+import { GhostSystem } from './ghost.js?v=171';
+import { drawAttitudeHUD } from './hud.js?v=171';
+import { LATEST_BUILD } from './changelog.js?v=171';
+import { createF1Strategist } from './ai_strategist.js?v=171';
+import { createCrystalShardFX } from './fx.js?v=171';
+import { createSunlitGalleryEnvironment } from './environment.js?v=171';
 
 const f1Strategist = createF1Strategist();
 
@@ -129,10 +129,10 @@ dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// 夜间模式等比例微缩路灯实时高光点光源（仅 3 盏短距离柔光动态跟随当前跟拍车附近最近路灯，零性能负担！）
+// 夜间模式等比例微缩路灯实时高光点光源（仅 3 盏短距离柔光平滑跟随跟拍车附近最近路灯，零突变、专供车身反射！）
 const nightLampLights = [];
 for (let i = 0; i < 3; i++) {
-  const nl = new THREE.PointLight(0xffebd0, 24, 16, 2.0);
+  const nl = new THREE.PointLight(0xffebd0, 0, 12, 2.0);
   nl.visible = false;
   scene.add(nl);
   nightLampLights.push(nl);
@@ -166,28 +166,6 @@ function applyDayNightMode() {
 
 // 单 DrawCall 写实蓝紫高光水晶碎屑贴图特效系统（零 3D 粒子实体开销！）
 const crystalFX = createCrystalShardFX(scene, isMobileDevice ? 130 : 200);
-
-// --- Visible 3D Overhead Studio Softbox Lights (optional debug toggle, default hidden) ---
-const studioLightsGroup = new THREE.Group();
-const lampFrameMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.5, metalness: 0.5 });
-const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-for (let x = -40; x <= 140; x += 28) {
-  for (let z = -84; z <= 84; z += 36) {
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 11.5), lampFrameMat);
-    housing.position.set(x, 92.25, z);
-    const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 11.0), lampGlowMat);
-    diffuser.position.set(x, 91.98, z);
-    diffuser.rotation.x = Math.PI / 2;
-    studioLightsGroup.add(housing, diffuser);
-  }
-}
-
-const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 24), new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide }));
-sunDisc.position.copy(sunlitGallery.sunDir).multiplyScalar(280);
-sunDisc.lookAt(0, 0, 0);
-studioLightsGroup.add(sunDisc);
-studioLightsGroup.visible = false; // 默认隐藏光源模型
-scene.add(studioLightsGroup);
 
 // --- Physics & Entities (populated after RAPIER.init) ---
 let world = null;
@@ -258,7 +236,6 @@ const btnCar3 = document.getElementById('btn-car3');
 const btnCar4 = document.getElementById('btn-car4');
 const btnCar5 = document.getElementById('btn-car5');
 const btnFocusCar = document.getElementById('btn-focus-car');
-const btnLights = document.getElementById('btn-lights');
 const btnBox = document.getElementById('btn-box');
 const btnToggleToolbar = document.getElementById('btn-toggle-toolbar');
 const toolbarButtons = document.getElementById('toolbar-buttons');
@@ -842,9 +819,6 @@ const _camFrame = {
 const _camTargetUp = new THREE.Vector3();
 
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
-  sunDisc.position.copy(camera.position).addScaledVector(sunlitGallery.sunDir, 280);
-  sunDisc.lookAt(camera.position);
-
   if (state.camMode === 4) {
     updateFreeCam(dt);
     return;
@@ -1269,8 +1243,12 @@ function animate(now) {
     for (let m = 0; m < nightLampLights.length; m++) {
       const pi = picks[m];
       if (pi >= 0) {
+        const d = Math.sqrt(coords[pi].distanceToSquared(refPos));
+        // 平滑距离渐变（绝不突然变亮！路面亮度由全赛道常亮光斑负责，点光源仅柔和提供车身漆面掠过灯下的实时反射高光）
+        const fade = THREE.MathUtils.clamp(1.0 - (d - 4.0) / 10.0, 0.0, 1.0);
         nightLampLights[m].position.copy(coords[pi]);
-        nightLampLights[m].visible = true;
+        nightLampLights[m].intensity = 15.0 * fade * fade;
+        nightLampLights[m].visible = fade > 0.01;
       } else {
         nightLampLights[m].visible = false;
       }
@@ -1847,14 +1825,6 @@ if (btnNight) {
     btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
     btnNight.classList.toggle('active', state.nightMode);
     applyDayNightMode();
-  });
-}
-
-if (btnLights) {
-  btnLights.addEventListener('click', () => {
-    studioLightsGroup.visible = !studioLightsGroup.visible;
-    btnLights.textContent = `光源: ${studioLightsGroup.visible ? '显示' : '隐藏'}`;
-    btnLights.classList.toggle('active', studioLightsGroup.visible);
   });
 }
 
