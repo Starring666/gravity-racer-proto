@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=169';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=169';
-import { GhostSystem } from './ghost.js?v=169';
-import { drawAttitudeHUD } from './hud.js?v=169';
-import { LATEST_BUILD } from './changelog.js?v=169';
-import { createF1Strategist } from './ai_strategist.js?v=169';
-import { createCrystalShardFX } from './fx.js?v=169';
-import { createSunlitGalleryEnvironment } from './environment.js?v=169';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=170';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=170';
+import { GhostSystem } from './ghost.js?v=170';
+import { drawAttitudeHUD } from './hud.js?v=170';
+import { LATEST_BUILD } from './changelog.js?v=170';
+import { createF1Strategist } from './ai_strategist.js?v=170';
+import { createCrystalShardFX } from './fx.js?v=170';
+import { createSunlitGalleryEnvironment } from './environment.js?v=170';
 
 const f1Strategist = createF1Strategist();
 
@@ -44,6 +44,7 @@ const state = {
   focusCar: 0, // 0: 红车, 1: 抹茶绿, 2: 珍珠白, 3: 暗夜黑, 4: 银箭W17
   tuneCar: 0,
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
+  nightMode: false,   // 手动切换日间 / 夜间模式（夜间自动点亮 P 房与赛道单侧微缩路灯）
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -127,6 +128,41 @@ dirLight.shadow.bias = -0.0005;
 dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
+
+// 夜间模式等比例微缩路灯实时高光点光源（仅 3 盏短距离柔光动态跟随当前跟拍车附近最近路灯，零性能负担！）
+const nightLampLights = [];
+for (let i = 0; i < 3; i++) {
+  const nl = new THREE.PointLight(0xffebd0, 24, 16, 2.0);
+  nl.visible = false;
+  scene.add(nl);
+  nightLampLights.push(nl);
+}
+
+function applyDayNightMode() {
+  const isNight = !!state.nightMode;
+  sunlitGallery.setNightMode(isNight);
+  if (currentTrack && currentTrack.setNightMode) {
+    currentTrack.setNightMode(isNight);
+  }
+  if (isNight) {
+    hemiLight.color.setHex(0x3a5480);
+    hemiLight.groundColor.setHex(0x141720);
+    hemiLight.intensity = 0.34;
+    dirLight.color.setHex(0x7ea4d8);
+    dirLight.intensity = 0.46;
+    renderer.toneMappingExposure = 1.02;
+  } else {
+    hemiLight.color.setHex(0xe4f1ff);
+    hemiLight.groundColor.setHex(0xb8966e);
+    hemiLight.intensity = 0.58;
+    dirLight.color.setHex(0xfff1d6);
+    dirLight.intensity = 2.25;
+    renderer.toneMappingExposure = 0.94;
+  }
+  for (let i = 0; i < nightLampLights.length; i++) {
+    nightLampLights[i].visible = isNight;
+  }
+}
 
 // 单 DrawCall 写实蓝紫高光水晶碎屑贴图特效系统（零 3D 粒子实体开销！）
 const crystalFX = createCrystalShardFX(scene, isMobileDevice ? 130 : 200);
@@ -249,8 +285,9 @@ function loadTrack(trackId) {
     recreatePhysicsWorld();
   }
   if (currentTrack) currentTrack.dispose();
-  const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor }));
+  const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor, code: CAR_META[i].code }));
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
+  if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
   if (currentTrack.spline.isLoop) {
     currentTrack.spline.totalLaps = state.config.f1Laps || 5;
   }
@@ -1210,6 +1247,36 @@ function animate(now) {
     }
   }
 
+  if (currentTrack && currentTrack.updateDynamics) {
+    currentTrack.updateDynamics(dt, carEntities, state.nightMode);
+  }
+  if (state.nightMode && currentTrack && currentTrack.streetlightCoords && currentTrack.streetlightCoords.length > 0) {
+    const focusEnt = carEntities[state.focusCar] || carEntities[0];
+    const refPos = (state.camMode === 4 || !focusEnt)
+      ? camera.position
+      : focusEnt.rootGroup.position;
+    const coords = currentTrack.streetlightCoords;
+    // Find 3 nearest streetlight bulbs to focused car/camera (zero allocations!)
+    let i0 = -1, i1 = -1, i2 = -1;
+    let d0 = Infinity, d1 = Infinity, d2 = Infinity;
+    for (let k = 0; k < coords.length; k++) {
+      const dSq = coords[k].distanceToSquared(refPos);
+      if (dSq < d0) { d2 = d1; i2 = i1; d1 = d0; i1 = i0; d0 = dSq; i0 = k; }
+      else if (dSq < d1) { d2 = d1; i2 = i1; d1 = dSq; i1 = k; }
+      else if (dSq < d2) { d2 = dSq; i2 = k; }
+    }
+    const picks = [i0, i1, i2];
+    for (let m = 0; m < nightLampLights.length; m++) {
+      const pi = picks[m];
+      if (pi >= 0) {
+        nightLampLights[m].position.copy(coords[pi]);
+        nightLampLights[m].visible = true;
+      } else {
+        nightLampLights[m].visible = false;
+      }
+    }
+  }
+
   crystalFX.update(dt);
   renderer.render(scene, camera);
 }
@@ -1772,6 +1839,16 @@ bindExtraCarToggle(btnCar2, 'car2Enabled', '2绿:开', '+2绿');
 bindExtraCarToggle(btnCar3, 'car3Enabled', '3白:开', '+3白');
 bindExtraCarToggle(btnCar4, 'car4Enabled', '4黑:开', '+4黑');
 bindExtraCarToggle(btnCar5, 'car5Enabled', '5W17:开', '+5W17');
+
+const btnNight = document.getElementById('btn-night');
+if (btnNight) {
+  btnNight.addEventListener('click', () => {
+    state.nightMode = !state.nightMode;
+    btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
+    btnNight.classList.toggle('active', state.nightMode);
+    applyDayNightMode();
+  });
+}
 
 if (btnLights) {
   btnLights.addEventListener('click', () => {

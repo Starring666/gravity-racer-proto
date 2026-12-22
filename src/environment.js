@@ -26,30 +26,39 @@ const SKY_VERT = /* glsl */`
 const SKY_FRAG = /* glsl */`
   precision highp float;
   uniform vec3 uSunDir;
+  uniform float uNight;
   varying vec3 vWorldDir;
 
   void main() {
     vec3 dir = normalize(vWorldDir);
     float h = clamp(dir.y, -0.15, 1.0);
 
-    // Realistic sunlit daylight sky gradient: warm sunlit horizon -> crisp sky blue zenith
-    vec3 colHorizon = vec3(0.97, 0.94, 0.88);
-    vec3 colMid     = vec3(0.68, 0.83, 0.96);
-    vec3 colZenith  = vec3(0.36, 0.62, 0.88);
+    // Day: warm sunlit horizon -> crisp sky blue zenith
+    vec3 dayHorizon = vec3(0.97, 0.94, 0.88);
+    vec3 dayMid     = vec3(0.68, 0.83, 0.96);
+    vec3 dayZenith  = vec3(0.36, 0.62, 0.88);
+    vec3 daySky = mix(dayHorizon, dayMid, smoothstep(-0.02, 0.24, h));
+    daySky = mix(daySky, dayZenith, smoothstep(0.22, 0.82, h));
 
-    vec3 sky = mix(colHorizon, colMid, smoothstep(-0.02, 0.24, h));
-    sky = mix(sky, colZenith, smoothstep(0.22, 0.82, h));
-
-    // Warm atmospheric scattering glow around the sun direction
     float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
     float haloWide = pow(sunDot, 5.0) * 0.32;
     float haloTight = pow(sunDot, 48.0) * 0.55;
     float sunCore = smoothstep(0.9965, 0.9992, sunDot) * 1.4;
-    sky += vec3(1.0, 0.93, 0.78) * (haloWide + haloTight) + vec3(1.0, 0.98, 0.92) * sunCore;
+    daySky += vec3(1.0, 0.93, 0.78) * (haloWide + haloTight) + vec3(1.0, 0.98, 0.92) * sunCore;
+    daySky = mix(vec3(0.86, 0.81, 0.74), daySky, smoothstep(-0.12, 0.02, h));
 
-    // Below horizon soft warm bounce so window base never looks dark
-    vec3 belowCol = vec3(0.86, 0.81, 0.74);
-    sky = mix(belowCol, sky, smoothstep(-0.12, 0.02, h));
+    // Night: deep architectural midnight sky -> soft cool moonlit horizon
+    vec3 nightHorizon = vec3(0.08, 0.12, 0.20);
+    vec3 nightMid     = vec3(0.04, 0.07, 0.14);
+    vec3 nightZenith  = vec3(0.015, 0.025, 0.055);
+    vec3 nightSky = mix(nightHorizon, nightMid, smoothstep(-0.02, 0.28, h));
+    nightSky = mix(nightSky, nightZenith, smoothstep(0.25, 0.85, h));
+    // Soft cool moon halo
+    float moonHalo = pow(sunDot, 22.0) * 0.22 + smoothstep(0.9975, 0.9994, sunDot) * 0.75;
+    nightSky += vec3(0.62, 0.78, 1.0) * moonHalo;
+    nightSky = mix(vec3(0.04, 0.05, 0.08), nightSky, smoothstep(-0.12, 0.02, h));
+
+    vec3 sky = mix(daySky, nightSky, uNight);
 
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
@@ -65,28 +74,53 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   // Sun direction: shining diagonally through the panoramic -Z / +X window wall!
   const sunDir = new THREE.Vector3(0.42, 0.56, -0.71).normalize();
 
-  // 1. Instant warm architectural fallback PMREM on frame 0 (zero dark flash while HDR streams in)
-  let activeEnvRT = null;
+  // 1. Instant warm architectural fallback PMREM + dedicated low-key Night PMREM
+  let dayEnvRT = null;
+  let nightEnvRT = null;
+  let isNightState = false;
+
+  function buildNightEnv() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const nScene = new THREE.Scene();
+    nScene.background = new THREE.Color(0x0b101b);
+    // Cool midnight moonlight window panel
+    const moonWin = new THREE.Mesh(
+      new THREE.PlaneGeometry(44, 20),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.8, 2.8) })
+    );
+    moonWin.position.set(16, 12, -26);
+    moonWin.lookAt(0, 6, 0);
+    nScene.add(moonWin);
+    // Subtle warm pin-light reflections (so crystal cars catch crisp nighttime highlights!)
+    const pinMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 3.6, 2.6) });
+    for (const [px, py, pz] of [[-14, 16, 12], [12, 18, 14], [0, 22, -4]]) {
+      const pin = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), pinMat);
+      pin.position.set(px, py, pz);
+      pin.lookAt(0, 0, 0);
+      nScene.add(pin);
+    }
+    nightEnvRT = pmrem.fromScene(nScene, 0.04);
+    pmrem.dispose();
+  }
+  buildNightEnv();
+
   function buildFallbackEnv() {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     envScene.background = new THREE.Color(0xc8c2b6);
 
-    // Bright sunlit window panel on -Z/+X side
     const winMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7.5, 7.2, 6.6) });
     const winMesh = new THREE.Mesh(new THREE.PlaneGeometry(46, 22), winMat);
     winMesh.position.set(16, 12, -26);
     winMesh.lookAt(0, 6, 0);
     envScene.add(winMesh);
 
-    // Overhead skylight soft diffuser
     const skyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 4.1, 4.8) });
     const skyPanel = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), skyMat);
     skyPanel.position.set(0, 26, 0);
     skyPanel.rotation.x = Math.PI / 2;
     envScene.add(skyPanel);
 
-    // Warm oak floor bounce
     const woodBounce = new THREE.Mesh(
       new THREE.PlaneGeometry(120, 120),
       new THREE.MeshBasicMaterial({ color: 0x9b7a54 })
@@ -95,14 +129,14 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     woodBounce.rotation.x = -Math.PI / 2;
     envScene.add(woodBounce);
 
-    activeEnvRT = pmrem.fromScene(envScene, 0.04);
-    scene.environment = activeEnvRT.texture;
+    dayEnvRT = pmrem.fromScene(envScene, 0.04);
+    scene.environment = dayEnvRT.texture;
     if ('environmentIntensity' in scene) scene.environmentIntensity = 0.72;
     pmrem.dispose();
   }
   buildFallbackEnv();
 
-  // 2. Load authentic Poly Haven CC0 32-bit HDRI (lebombo_1k.hdr) for photorealistic window & oak reflections!
+  // 2. Load authentic Poly Haven CC0 32-bit HDRI (lebombo_1k.hdr) for photorealistic daytime window & oak reflections!
   const rgbeLoader = new RGBELoader();
   rgbeLoader.load(
     './assets/env/lebombo_1k.hdr',
@@ -110,10 +144,12 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const rt = pmrem.fromEquirectangular(hdrTex);
-      if (activeEnvRT) activeEnvRT.dispose();
-      activeEnvRT = rt;
-      scene.environment = rt.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
+      if (dayEnvRT) dayEnvRT.dispose();
+      dayEnvRT = rt;
+      if (!isNightState) {
+        scene.environment = dayEnvRT.texture;
+        if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
+      }
       hdrTex.dispose();
       pmrem.dispose();
     },
@@ -123,11 +159,15 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     }
   );
 
-  // 3. Outdoor Atmospheric Daylight Sky Dome (seen through the panoramic floor-to-ceiling windows)
+  // 3. Outdoor Atmospheric Daylight / Night Sky Dome (seen through the panoramic floor-to-ceiling windows)
+  const skyUniforms = {
+    uSunDir: { value: sunDir.clone() },
+    uNight: { value: 0.0 },
+  };
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(1400, 32, 20),
     new THREE.ShaderMaterial({
-      uniforms: { uSunDir: { value: sunDir.clone() } },
+      uniforms: skyUniforms,
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
       side: THREE.BackSide,
@@ -411,8 +451,26 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     return { cx, cy: 0.5 * (minY + maxY), cz, halfRadius };
   }
 
+  function setNightMode(isNight) {
+    isNightState = !!isNight;
+    skyUniforms.uNight.value = isNightState ? 1.0 : 0.0;
+    sunbeamMat.visible = !isNightState;
+    if (isNightState) {
+      if (nightEnvRT) scene.environment = nightEnvRT.texture;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.56;
+      scene.background = new THREE.Color(0x0b101b);
+      scene.fog = new THREE.Fog(0x0c1220, 190, 780);
+    } else {
+      if (dayEnvRT) scene.environment = dayEnvRT.texture;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
+      scene.background = new THREE.Color(0xede9e0);
+      scene.fog = new THREE.Fog(0xede9e0, 210, 860);
+    }
+  }
+
   return {
     sunDir,
     fitToTrack,
+    setNightMode,
   };
 }

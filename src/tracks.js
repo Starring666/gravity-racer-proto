@@ -121,19 +121,340 @@ function getTrackMicroSurfaceTextures() {
   colorTex.wrapS = THREE.RepeatWrapping;
   colorTex.wrapT = THREE.RepeatWrapping;
   colorTex.anisotropy = 8;
+  colorTex._sharedCached = true;
 
   const roughTex = new THREE.CanvasTexture(roughC);
   roughTex.wrapS = THREE.RepeatWrapping;
   roughTex.wrapT = THREE.RepeatWrapping;
   roughTex.anisotropy = 8;
+  roughTex._sharedCached = true;
 
   const bumpTex = new THREE.CanvasTexture(bumpC);
   bumpTex.wrapS = THREE.RepeatWrapping;
   bumpTex.wrapT = THREE.RepeatWrapping;
   bumpTex.anisotropy = 8;
+  bumpTex._sharedCached = true;
 
   _cachedTrackMicroTex = { colorTex, roughTex, bumpTex };
   return _cachedTrackMicroTex;
+}
+
+// Cached photorealistic procedural PBR textures for the Pit Complex, P-Room Garages, Tires & Night Light Pools
+let _cachedPitTex = null;
+function getPitComplexTextures() {
+  if (_cachedPitTex) return _cachedPitTex;
+
+  let seed = 9187;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // 1) Brushed Anodized Titanium / Aluminum (eliminates flat milky-white metal look!)
+  const aluC = document.createElement('canvas');
+  aluC.width = 256; aluC.height = 256;
+  const aCtx = aluC.getContext('2d');
+  const aImg = aCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    const rowTone = 178 + (rand() - 0.5) * 26 + Math.sin(y * 0.35) * 6;
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4;
+      const v = Math.max(120, Math.min(235, Math.round(rowTone + (rand() - 0.5) * 14)));
+      aImg.data[i] = v;
+      aImg.data[i + 1] = Math.min(240, v + 3);
+      aImg.data[i + 2] = Math.min(245, v + 8);
+      aImg.data[i + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  const aluTex = new THREE.CanvasTexture(aluC);
+  aluTex.colorSpace = THREE.SRGBColorSpace;
+  aluTex.wrapS = THREE.RepeatWrapping;
+  aluTex.wrapT = THREE.RepeatWrapping;
+  aluTex.anisotropy = 4;
+  aluTex._sharedCached = true;
+
+  // 2) Architectural Woven Carbon / Dark Slate Pit Wall Texture (eliminates flat black CAD blocks!)
+  const carbC = document.createElement('canvas');
+  carbC.width = 256; carbC.height = 256;
+  const cbCtx = carbC.getContext('2d');
+  const cbImg = cbCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4;
+      const twill = ((x >> 2) + (y >> 2)) & 1;
+      const fine = (rand() - 0.5) * 10;
+      const seam = (x % 64 === 0 || y % 64 === 0) ? -12 : 0;
+      const v = Math.max(18, Math.min(82, Math.round((twill ? 44 : 32) + fine + seam)));
+      cbImg.data[i] = v;
+      cbImg.data[i + 1] = v + 2;
+      cbImg.data[i + 2] = v + 6;
+      cbImg.data[i + 3] = 255;
+    }
+  }
+  cbCtx.putImageData(cbImg, 0, 0);
+  const carbonTex = new THREE.CanvasTexture(carbC);
+  carbonTex.colorSpace = THREE.SRGBColorSpace;
+  carbonTex.wrapS = THREE.RepeatWrapping;
+  carbonTex.wrapT = THREE.RepeatWrapping;
+  carbonTex.repeat.set(3, 3);
+  carbonTex.anisotropy = 4;
+  carbonTex._sharedCached = true;
+
+  // 3) Realistic Matte Rubber Spare Tire Tread & Sidewall Texture
+  const tireC = document.createElement('canvas');
+  tireC.width = 256; tireC.height = 256;
+  const tCtx = tireC.getContext('2d');
+  const tImg = tCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    const band = Math.abs(y - 128) < 14 ? 8 : 0;
+    const groove = (y === 88 || y === 168 || y === 112 || y === 144) ? -14 : 0;
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4;
+      const micro = (rand() - 0.5) * 18;
+      const rib = ((x % 16) < 2 && Math.abs(y - 128) > 42) ? 10 : 0;
+      const v = Math.max(16, Math.min(72, Math.round(36 + band + groove + rib + micro)));
+      tImg.data[i] = v;
+      tImg.data[i + 1] = v;
+      tImg.data[i + 2] = v + 2;
+      tImg.data[i + 3] = 255;
+    }
+  }
+  tCtx.putImageData(tImg, 0, 0);
+  // Subtle motorsport sidewall compound stripe
+  tCtx.strokeStyle = 'rgba(225, 228, 235, 0.42)';
+  tCtx.lineWidth = 3;
+  tCtx.beginPath(); tCtx.moveTo(0, 44); tCtx.lineTo(256, 44); tCtx.stroke();
+  tCtx.beginPath(); tCtx.moveTo(0, 212); tCtx.lineTo(256, 212); tCtx.stroke();
+  const tireTex = new THREE.CanvasTexture(tireC);
+  tireTex.colorSpace = THREE.SRGBColorSpace;
+  tireTex.wrapS = THREE.RepeatWrapping;
+  tireTex.wrapT = THREE.RepeatWrapping;
+  tireTex._sharedCached = true;
+
+  // 4) Realistic P-Room Garage Interior Wall & Equipment Backdrop (512x256)
+  const garC = document.createElement('canvas');
+  garC.width = 512; garC.height = 256;
+  const gCtx = garC.getContext('2d');
+  // Architectural grey-white modular garage wall panels
+  const gBg = gCtx.createLinearGradient(0, 0, 0, 256);
+  gBg.addColorStop(0.0, '#d8dde6');
+  gBg.addColorStop(0.65, '#c4cbd6');
+  gBg.addColorStop(1.0, '#78808e');
+  gCtx.fillStyle = gBg;
+  gCtx.fillRect(0, 0, 512, 256);
+  // Modular wall seam grid
+  gCtx.strokeStyle = 'rgba(30, 36, 48, 0.24)';
+  gCtx.lineWidth = 2;
+  for (let x = 64; x < 512; x += 64) {
+    gCtx.beginPath(); gCtx.moveTo(x, 0); gCtx.lineTo(x, 256); gCtx.stroke();
+  }
+  // Recessed dark equipment tool cabinets along lower wall
+  for (let x = 18; x < 490; x += 96) {
+    gCtx.fillStyle = '#252a34';
+    gCtx.fillRect(x, 148, 78, 96);
+    gCtx.fillStyle = '#3b4252';
+    for (let dy = 156; dy < 236; dy += 16) {
+      gCtx.fillRect(x + 6, dy, 66, 11);
+      gCtx.fillStyle = '#9aa3b2';
+      gCtx.fillRect(x + 28, dy + 4, 22, 3);
+      gCtx.fillStyle = '#3b4252';
+    }
+  }
+  // Telemetry wall monitors in upper-center of garage
+  for (let mx = 148; mx <= 316; mx += 84) {
+    gCtx.fillStyle = '#111622';
+    gCtx.fillRect(mx, 44, 68, 42);
+    gCtx.fillStyle = '#1e3a5f';
+    gCtx.fillRect(mx + 4, 48, 60, 34);
+    gCtx.strokeStyle = '#38bdf8';
+    gCtx.lineWidth = 2;
+    gCtx.beginPath();
+    gCtx.moveTo(mx + 8, 72); gCtx.lineTo(mx + 22, 62); gCtx.lineTo(mx + 38, 66); gCtx.lineTo(mx + 58, 54);
+    gCtx.stroke();
+  }
+  const garageBackTex = new THREE.CanvasTexture(garC);
+  garageBackTex.colorSpace = THREE.SRGBColorSpace;
+  garageBackTex.anisotropy = 4;
+  garageBackTex._sharedCached = true;
+
+  // 5) Soft localized warm-white miniature light pool decal (for Night Mode streetlights & pit work bays!)
+  const poolC = document.createElement('canvas');
+  poolC.width = 256; poolC.height = 256;
+  const pCtx = poolC.getContext('2d');
+  pCtx.clearRect(0, 0, 256, 256);
+  const pGrad = pCtx.createRadialGradient(128, 128, 6, 128, 128, 124);
+  pGrad.addColorStop(0.00, 'rgba(255, 240, 210, 0.62)');
+  pGrad.addColorStop(0.28, 'rgba(255, 232, 192, 0.36)');
+  pGrad.addColorStop(0.62, 'rgba(255, 222, 175, 0.12)');
+  pGrad.addColorStop(1.00, 'rgba(255, 214, 160, 0.00)');
+  pCtx.fillStyle = pGrad;
+  pCtx.fillRect(0, 0, 256, 256);
+  const lightPoolTex = new THREE.CanvasTexture(poolC);
+  lightPoolTex.colorSpace = THREE.SRGBColorSpace;
+  lightPoolTex._sharedCached = true;
+
+  // 6) Scheme B: Embedded Brushed Titanium Magnetic Rail + Ultra-Slim Fiber-Optic Strips (512x256)
+  const bC = document.createElement('canvas');
+  bC.width = 512; bC.height = 256;
+  const bCtx = bC.getContext('2d');
+  bCtx.clearRect(0, 0, 512, 256);
+  // Subtle recessed dark-titanium magnetic channel in center (y = 74..182)
+  const railGrad = bCtx.createLinearGradient(0, 70, 0, 186);
+  railGrad.addColorStop(0.00, 'rgba(18, 22, 30, 0.00)');
+  railGrad.addColorStop(0.08, 'rgba(22, 26, 34, 0.88)');
+  railGrad.addColorStop(0.20, 'rgba(56, 62, 74, 0.94)');
+  railGrad.addColorStop(0.50, 'rgba(78, 86, 100, 0.96)');
+  railGrad.addColorStop(0.80, 'rgba(56, 62, 74, 0.94)');
+  railGrad.addColorStop(0.92, 'rgba(22, 26, 34, 0.88)');
+  railGrad.addColorStop(1.00, 'rgba(18, 22, 30, 0.00)');
+  bCtx.fillStyle = railGrad;
+  bCtx.fillRect(0, 72, 512, 112);
+  // Fine brushed titanium longitudinal lines & precision magnetic induction coils
+  for (let y = 80; y < 176; y += 3) {
+    bCtx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)';
+    bCtx.fillRect(0, y, 512, 1);
+  }
+  for (let x = 0; x < 512; x += 64) {
+    bCtx.fillStyle = 'rgba(16, 20, 28, 0.45)';
+    bCtx.fillRect(x, 82, 3, 92);
+    bCtx.fillStyle = 'rgba(215, 224, 238, 0.22)';
+    bCtx.fillRect(x + 3, 82, 2, 92);
+  }
+  // Ultra-slim crisp brushed-silver chamfer rails framing the titanium slot
+  bCtx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+  bCtx.fillRect(0, 76, 512, 3);
+  bCtx.fillRect(0, 177, 512, 3);
+
+  const boostRailTex = new THREE.CanvasTexture(bC);
+  boostRailTex.colorSpace = THREE.SRGBColorSpace;
+  boostRailTex.wrapS = THREE.RepeatWrapping;
+  boostRailTex.wrapT = THREE.ClampToEdgeWrapping;
+  boostRailTex.anisotropy = 8;
+  boostRailTex._sharedCached = true;
+
+  // Separate animated ultra-slim ice-white fiber-optic pulse texture (flows smoothly along the two slim edges!)
+  const fC = document.createElement('canvas');
+  fC.width = 512; fC.height = 256;
+  const fCtx = fC.getContext('2d');
+  fCtx.clearRect(0, 0, 512, 256);
+  // Continuous hairline base fiber glow along both sides of the titanium rail (y=62 & y=194)
+  for (const fy of [62, 194]) {
+    fCtx.fillStyle = 'rgba(224, 242, 254, 0.38)';
+    fCtx.fillRect(0, fy - 2, 512, 4);
+    // Sleek traveling light pulses along the ultra-slim fiber-optic strip
+    for (const px of [40, 296]) {
+      const pG = fCtx.createLinearGradient(px, 0, px + 145, 0);
+      pG.addColorStop(0.00, 'rgba(224, 242, 254, 0.0)');
+      pG.addColorStop(0.55, 'rgba(224, 242, 254, 0.85)');
+      pG.addColorStop(0.88, 'rgba(255, 255, 255, 1.0)');
+      pG.addColorStop(1.00, 'rgba(255, 255, 255, 0.0)');
+      fCtx.fillStyle = pG;
+      fCtx.fillRect(px, fy - 3, 145, 6);
+    }
+  }
+  const boostFiberTex = new THREE.CanvasTexture(fC);
+  boostFiberTex.colorSpace = THREE.SRGBColorSpace;
+  boostFiberTex.wrapS = THREE.RepeatWrapping;
+  boostFiberTex.wrapT = THREE.ClampToEdgeWrapping;
+  boostFiberTex.anisotropy = 8;
+  boostFiberTex._sharedCached = true;
+
+  _cachedPitTex = { aluTex, carbonTex, tireTex, garageBackTex, lightPoolTex, boostRailTex, boostFiberTex };
+  return _cachedPitTex;
+}
+
+// Stenciled painted-asphalt Pit Box decal (blends directly into tarmac — zero floating plastic rectangle!)
+function createPitBoxDecalTex(paintColor, carCode) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 256);
+
+  const hex = '#' + (paintColor >>> 0).toString(16).padStart(6, '0');
+  // Subtle worn paint alpha
+  ctx.globalAlpha = 0.86;
+
+  // Crisp angled team-colored L-corner brackets (authentic F1 painted tarmac look!)
+  ctx.fillStyle = hex;
+  const lw = 12;
+  const armX = 86;
+  const armY = 58;
+  // Top-left, Top-right, Bottom-left, Bottom-right L-brackets
+  ctx.fillRect(10, 10, armX, lw); ctx.fillRect(10, 10, lw, armY);
+  ctx.fillRect(502 - armX, 10, armX, lw); ctx.fillRect(502 - lw, 10, lw, armY);
+  ctx.fillRect(10, 246 - lw, armX, lw); ctx.fillRect(10, 246 - armY, lw, armY);
+  ctx.fillRect(502 - armX, 246 - lw, armX, lw); ctx.fillRect(502 - lw, 246 - armY, lw, armY);
+
+  // Subtle dashed white perimeter guide lines connecting the corners
+  ctx.strokeStyle = 'rgba(235, 240, 248, 0.42)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([14, 12]);
+  ctx.strokeRect(16, 16, 480, 224);
+  ctx.setLineDash([]);
+
+  // 4 crisp painted tire-stop alignment boxes (front-L/R, rear-L/R)
+  ctx.strokeStyle = 'rgba(240, 244, 250, 0.72)';
+  ctx.lineWidth = 4;
+  for (const rx of [118, 342]) {
+    for (const ry of [38, 178]) {
+      ctx.strokeRect(rx, ry, 52, 40);
+    }
+  }
+
+  // Crisp yellow center-stop alignment bar
+  ctx.fillStyle = 'rgba(245, 178, 22, 0.88)';
+  ctx.fillRect(250, 26, 12, 204);
+
+  // Stenciled motorsport car code painted cleanly on the tarmac
+  ctx.fillStyle = 'rgba(238, 242, 248, 0.55)';
+  ctx.font = 'bold 46px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(carCode || 'BOX', 182, 128);
+
+  // Micro tarmac speckle wear so paint looks genuinely sprayed on rough asphalt!
+  ctx.globalCompositeOperation = 'destination-out';
+  let s = 31337;
+  for (let i = 0; i < 650; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const x = (s & 511);
+    const y = ((s >>> 10) & 255);
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Crisp P-Room Overhead Team Signboard Texture (car code + illuminated border)
+function createTeamSignTex(paintColor, carCode) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 96;
+  const ctx = c.getContext('2d');
+  const hex = '#' + (paintColor >>> 0).toString(16).padStart(6, '0');
+
+  ctx.fillStyle = '#12151d';
+  ctx.fillRect(0, 0, 256, 96);
+  // Team color vertical accent bar on left
+  ctx.fillStyle = hex;
+  ctx.fillRect(0, 0, 26, 96);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(26, 0, 2, 96);
+  // Crisp white motorsport typography
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 50px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(carCode || 'GP', 142, 50);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
 export const TRACK_META = {
@@ -750,26 +1071,27 @@ export function buildTrackSpline(id, pitCars = null) {
           ]
         : [];
 
-  // Dynamic multi-box 2-lane F1 Pit Lane (Fast Lane + Working/Box Lane, auto-placed on final straight of ANY F1 loop!)
+  // Dynamic multi-box 2-lane F1 Pit Lane + Full-Width P-Room Garages (wider 10.2m bay pitch!)
   const activePitCars = Array.isArray(pitCars) && pitCars.length > 0
     ? pitCars
-    : [{ idx: 0, paintColor: 0xd40e0e }];
+    : [{ idx: 0, paintColor: 0xd40e0e, code: 'F40' }];
   let pitZone = null;
   if (isLoop) {
     const nBoxes = activePitCars.length;
-    const boxPitch = 7.6;
-    const boxLen = 5.2;
+    const boxPitch = 10.2; // 适当拉开各车维修区间距，给每台车独立完整的写实 P 房车库！
+    const boxLen = 5.4;
     const snapHalf = (v) => Math.round(v * 2) * 0.5;
-    const midS = snapHalf(length - 37.0);
+    const midS = snapHalf(length - 43.0);
     const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
     const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
-    const laneStart = snapHalf(Math.max(length - 62.0, firstBoxS - 8.5));
-    const laneEnd = snapHalf(Math.min(length - 12.5, lastBoxS + 8.5));
-    const entryStart = snapHalf(Math.max(length - 74.0, laneStart - 12.5));
+    const laneStart = snapHalf(Math.max(length - 74.0, firstBoxS - 7.5));
+    const laneEnd = snapHalf(Math.min(length - 12.5, lastBoxS + 7.5));
+    const entryStart = snapHalf(Math.max(length - 86.0, laneStart - 12.0));
     const exitEnd = snapHalf(Math.min(length - 1.0, laneEnd + 11.5));
     const boxes = activePitCars.map((c, slot) => ({
       carIdx: c.idx,
       paintColor: c.paintColor ?? 0xf59e0b,
+      code: c.code || `C${c.idx + 1}`,
       slot,
       centerS: firstBoxS + slot * boxPitch,
       boxLen,
@@ -1096,60 +1418,139 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
 
-  // --- Right-Side 2-Lane Parallel F1 Pit Lane (Fast Lane + Working Lane) & Exquisite Per-Car Pit Complex! ---
+  // Dynamic controllers populated below for live Pit Traffic Lights, Wheel-Gun Booms, Fiber-Optic Boost Pulse & Night Streetlights!
+  const pitBayControllers = [];
+  const nightPitGlows = []; // { mat, dayIntensity, nightIntensity }
+  const nightOnlyMeshes = [];
+  let boostFiberTexRef = null;
+  const streetlightCoords = [];
+  const streetlightsGroup = new THREE.Group();
+  streetlightsGroup.visible = false; // Auto-enabled in Night Mode!
+  group.add(streetlightsGroup);
+
+  const pitTex = getPitComplexTextures();
+
+  // --- Right-Side 2-Lane Parallel F1 Pit Lane + Textured 2-Story P-Room Pit Building + Live Dynamics! ---
   if (spline.pitZone) {
     const pz = spline.pitZone;
     const pitAsphaltMat = new THREE.MeshStandardMaterial({
       color: 0x262a34,
-      roughness: 0.86,
+      roughness: 0.88,
       roughnessMap: roughTex,
       bumpMap: bumpTex,
-      bumpScale: 0.020,
-      metalness: 0.06,
+      bumpScale: 0.022,
+      metalness: 0.05,
       envMapIntensity: 0.65,
     });
     const pitWorkMat = new THREE.MeshStandardMaterial({
       color: 0x1e222b,
-      roughness: 0.82,
+      roughness: 0.84,
       roughnessMap: roughTex,
       bumpMap: bumpTex,
-      bumpScale: 0.018,
-      metalness: 0.08,
+      bumpScale: 0.020,
+      metalness: 0.06,
       envMapIntensity: 0.72,
     });
+    // Real woven-carbon / dark architectural slate pit wall (NO flat black CAD blocks!)
     const pitWallMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1e26,
-      roughness: 0.36,
-      metalness: 0.48,
-      envMapIntensity: 1.15,
+      map: pitTex.carbonTex,
+      bumpMap: pitTex.carbonTex,
+      bumpScale: 0.014,
+      roughness: 0.44,
+      metalness: 0.28,
+      envMapIntensity: 1.05,
     });
+    // Real brushed anodized aluminum/titanium (NO milky-white plastic!)
     const brushedAluMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd2dc,
-      roughness: 0.28,
+      map: pitTex.aluTex,
+      bumpMap: pitTex.aluTex,
+      bumpScale: 0.008,
+      color: 0xd0d6e0,
+      roughness: 0.34,
       metalness: 0.86,
       envMapIntensity: 1.35,
     });
+    // Real dark textured woven carbon frame
     const carbonFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x14171e,
-      roughness: 0.40,
-      metalness: 0.35,
-      envMapIntensity: 0.95,
+      map: pitTex.carbonTex,
+      bumpMap: pitTex.carbonTex,
+      bumpScale: 0.012,
+      color: 0x9aa2b0,
+      roughness: 0.42,
+      metalness: 0.36,
+      envMapIntensity: 1.0,
     });
+    // Real rubber spare tire material with tread & sidewall compound stripe!
     const spareTireMat = new THREE.MeshStandardMaterial({
-      color: 0x15171c,
+      map: pitTex.tireTex,
+      bumpMap: pitTex.tireTex,
+      bumpScale: 0.018,
       roughness: 0.88,
       metalness: 0.04,
+      envMapIntensity: 0.45,
     });
-    const whiteDashMat = new THREE.MeshBasicMaterial({ color: 0xedf0f5, transparent: true, opacity: 0.88 });
-    const pitLineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-    const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-    const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-    const ledRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444, toneMapped: false });
-    const ledAmberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, toneMapped: false });
-    const ledGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, toneMapped: false });
-    const canopyLightMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, toneMapped: false });
+    // P-Room building architectural exterior concrete/cladding & dark VIP tinted glass
+    const pRoomWallMat = new THREE.MeshStandardMaterial({
+      map: pitTex.aluTex,
+      bumpMap: pitTex.aluTex,
+      bumpScale: 0.010,
+      color: 0x3b414e,
+      roughness: 0.56,
+      metalness: 0.42,
+      envMapIntensity: 0.95,
+    });
+    const pRoomGarageFloorMat = new THREE.MeshStandardMaterial({
+      color: 0x363c48,
+      roughness: 0.32,
+      metalness: 0.08,
+      envMapIntensity: 1.05,
+    });
+    const pRoomGarageBackMat = new THREE.MeshStandardMaterial({
+      map: pitTex.garageBackTex,
+      roughness: 0.62,
+      metalness: 0.14,
+      emissive: new THREE.Color(0xdbe8ff),
+      emissiveMap: pitTex.garageBackTex,
+      emissiveIntensity: 0.08,
+    });
+    nightPitGlows.push({ mat: pRoomGarageBackMat, dayIntensity: 0.08, nightIntensity: 0.58 });
 
-    // Continuous seamless extruded Pit Lane deck + seamless outer safety wall + metallic top rail + continuous entry/exit guide ribbons!
+    // 2nd Floor VIP Paddock Club dark-tinted architectural glass (warm golden glow at night!)
+    const vipGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x161c26,
+      roughness: 0.10,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.65,
+      emissive: new THREE.Color(0xffcf88),
+      emissiveIntensity: 0.04,
+    });
+    nightPitGlows.push({ mat: vipGlassMat, dayIntensity: 0.04, nightIntensity: 0.38 });
+
+    // Garage overhead cool-white LED ceiling panel
+    const garageCeilingLightMat = new THREE.MeshStandardMaterial({
+      color: 0xeef6ff,
+      emissive: new THREE.Color(0xeef6ff),
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+    });
+    nightPitGlows.push({ mat: garageCeilingLightMat, dayIntensity: 0.35, nightIntensity: 1.35 });
+
+    // Pit-wall telemetry monitor glowing screen
+    const screenGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.35,
+      roughness: 0.18,
+    });
+    nightPitGlows.push({ mat: screenGlowMat, dayIntensity: 0.35, nightIntensity: 1.1 });
+
+    const whiteDashMat = new THREE.MeshBasicMaterial({ color: 0xe5e9f0, transparent: true, opacity: 0.85 });
+    const pitEntryGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.84, side: THREE.DoubleSide });
+    const pitExitGlowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.84, side: THREE.DoubleSide });
+
+    // Continuous seamless extruded Pit Lane deck + seamless outer safety wall + brushed aluminum top cap + entry/exit guide ribbons
     const pitDeckPos = [];
     const pitWallPos = [];
     const pitWallCapPos = [];
@@ -1179,7 +1580,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const hwA = hw * (frA.widthMult || 1.0);
       const hwB = hw * (frB.widthMult || 1.0);
 
-      // Seamless Pit Lane asphalt deck (top + bottom)
       const dAL = ptAt(frA, hwA, 0.006),            dBL = ptAt(frB, hwB, 0.006);
       const dAR = ptAt(frA, hwA + wA, 0.006),       dBR = ptAt(frB, hwB + wB, 0.006);
       const bAL = ptAt(frA, hwA, -deckThick),       bBL = ptAt(frB, hwB, -deckThick);
@@ -1187,7 +1587,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       pushQuadFlat(pitDeckPos, dAL, dAR, dBR, dBL);
       pushQuadFlat(pitDeckPos, bAR, bAL, bBL, bBR);
 
-      // Seamless continuous Outer Safety Wall + brushed aluminum top cap rail
       const wiA0 = ptAt(frA, hwA + wA, 0),                      wiB0 = ptAt(frB, hwB + wB, 0);
       const wiA1 = ptAt(frA, hwA + wA, railH),                  wiB1 = ptAt(frB, hwB + wB, railH);
       const woA1 = ptAt(frA, hwA + wA + railThick, railH),      woB1 = ptAt(frB, hwB + wB + railThick, railH);
@@ -1205,7 +1604,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const mainHW = hw * (fr.widthMult || 1.0);
       const qSeg = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
 
-      // Inside full-width 2-lane zone: distinct Working Lane surface + F1 white dashed Fast/Working Lane divider!
       if (sMid >= pz.laneStart && sMid <= pz.laneEnd) {
         const workW = pz.totalWidth - pz.dividerOffset;
         const workOverlay = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, workW), pitWorkMat);
@@ -1218,7 +1616,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         group.add(workOverlay);
 
         if ((dashToggle++ % 3) < 2) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.85, 0.14), whiteDashMat);
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.85, 0.13), whiteDashMat);
           dash.position.copy(fr.pos)
             .addScaledVector(fr.R, mainHW + pz.dividerOffset)
             .addScaledVector(fr.U, 0.022);
@@ -1267,6 +1665,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     const pitWallGeo = new THREE.BufferGeometry();
     pitWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitWallPos, 3));
+    const pitWallUV = new Float32Array((pitWallPos.length / 3) * 2);
+    for (let i = 0; i < pitWallPos.length; i += 3) {
+      pitWallUV[(i / 3) * 2] = pitWallPos[i] * 0.45;
+      pitWallUV[(i / 3) * 2 + 1] = pitWallPos[i + 1] * 0.45;
+    }
+    pitWallGeo.setAttribute('uv', new THREE.BufferAttribute(pitWallUV, 2));
     pitWallGeo.computeVertexNormals();
     const pitWallMesh = new THREE.Mesh(pitWallGeo, pitWallMat);
     pitWallMesh.castShadow = true;
@@ -1278,7 +1682,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     pitCapGeo.computeVertexNormals();
     group.add(new THREE.Mesh(pitCapGeo, brushedAluMat));
 
-    // Sleek PIT IN & PIT OUT architectural portal arches spanning the Pit Lane!
+    // Sleek PIT IN & PIT OUT architectural portal arches spanning the Pit Lane
     for (const [portalS, glowMat] of [[pz.laneStart + 0.5, pitEntryGlowMat], [pz.laneEnd - 0.5, pitExitGlowMat]]) {
       const pFr = spline.sample(portalS);
       const pMainHW = hw * (pFr.widthMult || 1.0);
@@ -1286,30 +1690,34 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const portal = new THREE.Group();
       portal.position.copy(pFr.pos).addScaledVector(pFr.R, pMainHW + pz.totalWidth * 0.5);
       portal.quaternion.copy(pQ);
-      const archH = 3.55;
+      const archH = 3.65;
       const halfSpan = pz.totalWidth * 0.5;
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.20, archH, 0.20), carbonFrameMat);
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.22, archH, 0.22), carbonFrameMat);
       pL.position.set(0, archH * 0.5, -halfSpan + 0.14);
-      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.20, archH, 0.20), carbonFrameMat);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.22, archH, 0.22), carbonFrameMat);
       pR.position.set(0, archH * 0.5, halfSpan + 0.08);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, pz.totalWidth + 0.3), carbonFrameMat);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, pz.totalWidth + 0.3), carbonFrameMat);
       beam.position.set(0, archH, 0);
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.06, pz.totalWidth + 0.1), brushedAluMat);
-      trim.position.set(0, archH + 0.14, 0);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, pz.totalWidth + 0.1), brushedAluMat);
+      trim.position.set(0, archH + 0.16, 0);
       const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, pz.totalWidth - 0.4), glowMat);
-      ledStrip.position.set(0, archH - 0.14, 0);
+      ledStrip.position.set(0, archH - 0.15, 0);
       portal.add(pL, pR, beam, trim, ledStrip);
       group.add(portal);
     }
 
-    // Shared small geometries for exquisite pit-box details
-    const wheelPadGeo = new THREE.PlaneGeometry(0.72, 0.34);
-    const spareTireGeo = new THREE.TorusGeometry(0.22, 0.095, 10, 18);
-    const hoseGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.35, 8);
+    // Shared small geometries for exquisite pit-box & P-room details
+    const spareTireGeo = new THREE.TorusGeometry(0.22, 0.095, 10, 20);
+    const hoseGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.32, 8);
     const gunGeo = new THREE.CylinderGeometry(0.055, 0.042, 0.18, 8);
-    const ledLensGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 10);
+    const ledLensGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.032, 12);
 
-    // Build ONE exquisite, collector-grade Pit Box per active car in the Working Lane!
+    // Build ONE exquisite Pit Box + Full-Width 2-Story P-Room Garage per active car!
+    const pRoomPitch = 10.2;
+    const pRoomDepth = 6.4;
+    const gFloorH = 3.55;
+    const vipFloorH = 2.65;
+
     for (const bx of pz.boxes) {
       const boxFr = spline.sample(bx.centerS);
       const boxMainHW = hw * (boxFr.widthMult || 1.0);
@@ -1324,209 +1732,271 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         clearcoat: 1.0,
         clearcoatRoughness: 0.015,
         reflectivity: 1.0,
-        envMapIntensity: 2.3,
+        envMapIntensity: 2.35,
       });
 
       const bayGroup = new THREE.Group();
       bayGroup.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR);
       bayGroup.quaternion.copy(boxQ);
 
-      const boxW = 2.32;
+      const boxW = 2.38;
       const boxL = bx.boxLen;
 
-      // 1) Precision Pit Box Floor Markings (crisp corner L-brackets + 4 wheel-stop contact pads + center alignment bar!)
-      const frameOuter = new THREE.Mesh(new THREE.PlaneGeometry(boxL, boxW), teamCrystalMat);
-      frameOuter.position.set(0, 0.022, 0);
-      frameOuter.rotation.x = -Math.PI / 2;
-      bayGroup.add(frameOuter);
+      // 1) Painted-Asphalt Pit Box Stencil Decal (blends right onto tarmac — ZERO floating solid plastic slab!)
+      const boxDecalTex = createPitBoxDecalTex(bx.paintColor, bx.code);
+      const boxDecalMat = new THREE.MeshStandardMaterial({
+        map: boxDecalTex,
+        transparent: true,
+        roughness: 0.88,
+        metalness: 0.02,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const boxDecal = new THREE.Mesh(new THREE.PlaneGeometry(boxL, boxW), boxDecalMat);
+      boxDecal.position.set(0, 0.024, 0);
+      boxDecal.rotation.x = -Math.PI / 2;
+      bayGroup.add(boxDecal);
 
-      const frameInner = new THREE.Mesh(new THREE.PlaneGeometry(boxL - 0.28, boxW - 0.28), pitWorkMat);
-      frameInner.position.set(0, 0.025, 0);
-      frameInner.rotation.x = -Math.PI / 2;
-      frameInner.receiveShadow = true;
-      bayGroup.add(frameInner);
+      // Night Mode subtle localized pit-bay floor light pool (illuminated by overhead gantry work light + garage door!)
+      const pitPoolMat = new THREE.MeshBasicMaterial({
+        map: pitTex.lightPoolTex,
+        color: new THREE.Color(0xfff5e4),
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const pitPool = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 5.4), pitPoolMat);
+      pitPool.position.set(0, 0.032, 0.65);
+      pitPool.rotation.x = -Math.PI / 2;
+      bayGroup.add(pitPool);
 
-      // Subtle white inner precision guide line + yellow center stop bar
-      const stopBar = new THREE.Mesh(new THREE.PlaneGeometry(0.14, boxW - 0.44), pitLineMat);
-      stopBar.position.set(0, 0.029, 0);
-      stopBar.rotation.x = -Math.PI / 2;
-      bayGroup.add(stopBar);
-
-      // 4 crisp wheel-contact alignment pads (front-L/R, rear-L/R)
-      for (const wx of [-1.22, 1.22]) {
-        for (const wz of [-0.66, 0.66]) {
-          const wPad = new THREE.Mesh(wheelPadGeo, whiteDashMat);
-          wPad.position.set(wx, 0.028, wz);
-          wPad.rotation.x = -Math.PI / 2;
-          bayGroup.add(wPad);
-        }
-      }
-
-      // 2) Exquisite Multi-Part Overhead Pit Gantry (anchored outside pit wall)
+      // 2) Exquisite Multi-Part Overhead Pit Gantry with Live Traffic Light Pod & Swinging Wheel-Gun Booms
       const wallZ = boxW * 0.5 + 0.36;
-      // Bolted brushed-aluminum baseplate + structural twin-column mast
-      const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.10, 0.52), brushedAluMat);
+      const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.10, 0.54), brushedAluMat);
       basePlate.position.set(0, 0.05, wallZ);
-      const mastMain = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.25, 0.28), carbonFrameMat);
+      const mastMain = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.30, 0.28), carbonFrameMat);
       mastMain.position.set(0, 1.65, wallZ);
       mastMain.castShadow = true;
-      // Sleek vertical crystal team-color accent inlay along the mast!
-      const mastAccent = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.35, 0.10), teamCrystalMat);
+      const mastAccent = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.40, 0.10), teamCrystalMat);
       mastAccent.position.set(0, 1.72, wallZ - 0.12);
 
-      // Diagonal gusset brace supporting cantilever arm
       const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 1.05), brushedAluMat);
-      brace.position.set(0, 2.75, wallZ - 0.45);
+      brace.position.set(0, 2.78, wallZ - 0.45);
       brace.rotation.x = -0.58;
 
-      // Sculpted cantilever boom housing (carbon-black structural spine + brushed aluminum top cap)
-      const boomLen = boxW + 0.68;
+      const boomLen = boxW + 0.72;
       const boomZ = wallZ - boomLen * 0.5 + 0.14;
       const boomCore = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, boomLen), carbonFrameMat);
-      boomCore.position.set(0, 3.22, boomZ);
+      boomCore.position.set(0, 3.26, boomZ);
       boomCore.castShadow = true;
       const boomTopTrim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, boomLen + 0.04), brushedAluMat);
-      boomTopTrim.position.set(0, 3.35, boomZ);
-
-      // Signature Team-Color Crystal Clearcoat Fascia Bar on BOTH sides of the overhead boom (exact car paint finish!)
+      boomTopTrim.position.set(0, 3.39, boomZ);
+      // Team-color crystal clearcoat fascia bar on overhead boom (matches car body!)
       const boomTeamBar = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, boomLen - 0.12), teamCrystalMat);
-      boomTeamBar.position.set(0, 3.22, boomZ);
+      boomTeamBar.position.set(0, 3.26, boomZ);
 
-      // Recessed overhead pit-bay work light strip underneath the boom
-      const underLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, boomLen - 0.65), canopyLightMat);
-      underLight.position.set(0, 3.10, boomZ);
+      // Dynamic overhead pit-bay work light strip
+      const underLightMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: new THREE.Color(0xfff6e5),
+        emissiveIntensity: 0.25,
+        roughness: 0.2,
+      });
+      const underLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.035, boomLen - 0.65), underLightMat);
+      underLight.position.set(0, 3.14, boomZ);
 
-      // Dual hanging pneumatic wheel-gun air hoses (front & rear wheel positions!)
-      for (const hz of [-0.58, 0.58]) {
-        const hose = new THREE.Mesh(hoseGeo, carbonFrameMat);
-        hose.position.set(0, 2.44, hz);
-        const gun = new THREE.Mesh(gunGeo, brushedAluMat);
-        gun.position.set(0, 1.74, hz);
-        bayGroup.add(hose, gun);
-      }
+      // Dynamic Dual Pneumatic Wheel-Gun Booms (pivot subtly inward during stopping!)
+      const hosePivotL = new THREE.Group();
+      hosePivotL.position.set(0, 3.14, -0.58);
+      const hoseL = new THREE.Mesh(hoseGeo, carbonFrameMat);
+      hoseL.position.set(0, -0.66, 0);
+      const gunL = new THREE.Mesh(gunGeo, brushedAluMat);
+      gunL.position.set(0, -1.36, 0);
+      hosePivotL.add(hoseL, gunL);
 
-      // Sleek Pit-Stop Traffic Light Pod mounted at the trackside tip of the gantry (visible to driver!)
-      const podZ = -boxW * 0.5 + 0.08;
-      const lightPod = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, 0.22), carbonFrameMat);
-      lightPod.position.set(0.32, 2.95, podZ);
-      for (const [ly, lMat] of [[3.09, ledRedMat], [2.95, ledAmberMat], [2.81, ledGreenMat]]) {
+      const hosePivotR = new THREE.Group();
+      hosePivotR.position.set(0, 3.14, 0.58);
+      const hoseR = new THREE.Mesh(hoseGeo, carbonFrameMat);
+      hoseR.position.set(0, -0.66, 0);
+      const gunR = new THREE.Mesh(gunGeo, brushedAluMat);
+      gunR.position.set(0, -1.36, 0);
+      hosePivotR.add(hoseR, gunR);
+      bayGroup.add(hosePivotL, hosePivotR);
+
+      // LIVE Pit-Stop Traffic Light Pod (Red = servicing, Amber pulse = boxing, Green = release!)
+      const podZ = -boxW * 0.5 + 0.06;
+      const lightPod = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.54, 0.24), carbonFrameMat);
+      lightPod.position.set(0.32, 2.96, podZ);
+      const podRedMat = new THREE.MeshStandardMaterial({ color: 0x3b0a0a, emissive: new THREE.Color(0xff2222), emissiveIntensity: 0.06, roughness: 0.18 });
+      const podAmberMat = new THREE.MeshStandardMaterial({ color: 0x3b2608, emissive: new THREE.Color(0xffaa00), emissiveIntensity: 0.06, roughness: 0.18 });
+      const podGreenMat = new THREE.MeshStandardMaterial({ color: 0x0a3b18, emissive: new THREE.Color(0x22ff66), emissiveIntensity: 0.06, roughness: 0.18 });
+
+      for (const [ly, lMat] of [[3.12, podRedMat], [2.96, podAmberMat], [2.80, podGreenMat]]) {
         const lens = new THREE.Mesh(ledLensGeo, lMat);
         lens.rotation.z = Math.PI / 2;
-        lens.position.set(0.22, ly, podZ);
+        lens.position.set(0.21, ly, podZ);
         bayGroup.add(lens);
       }
 
-      // 3) Garage Back-Wall Module + Crystal Team Fascia + Stacked Miniature Spare Tires!
-      const wallModule = new THREE.Mesh(new THREE.BoxGeometry(boxL - 0.7, 1.35, 0.24), carbonFrameMat);
-      wallModule.position.set(0, 0.68, wallZ + 0.28);
-      const wallTeamStrip = new THREE.Mesh(new THREE.BoxGeometry(boxL - 0.9, 0.24, 0.28), teamCrystalMat);
-      wallTeamStrip.position.set(0, 1.16, wallZ + 0.26);
-      const wallTrim = new THREE.Mesh(new THREE.BoxGeometry(boxL - 0.7, 0.06, 0.30), brushedAluMat);
-      wallTrim.position.set(0, 1.37, wallZ + 0.28);
-
-      // Miniature stacked spare tire rack tucked beside the gantry base
+      // 3) Miniature Stacked Textured Rubber Spare Tires + Tubular Rack + Telemetry Console
+      const rackPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.85, 8), brushedAluMat);
+      rackPost.position.set(-2.35, 0.42, wallZ + 0.16);
       for (let ti = 0; ti < 3; ti++) {
         const st = new THREE.Mesh(spareTireGeo, spareTireMat);
         st.rotation.x = Math.PI / 2;
-        st.position.set(-1.35, 0.14 + ti * 0.20, wallZ + 0.02);
+        st.position.set(-2.35, 0.14 + ti * 0.21, wallZ + 0.16);
         bayGroup.add(st);
       }
-      // Small pit-wall telemetry stand
-      const consolePost = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.92, 0.10), brushedAluMat);
-      consolePost.position.set(1.35, 0.46, wallZ + 0.05);
-      const consoleHead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.12), carbonFrameMat);
-      consoleHead.position.set(1.35, 0.98, wallZ + 0.02);
+      const consolePost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.94, 0.11), brushedAluMat);
+      consolePost.position.set(2.35, 0.47, wallZ + 0.10);
+      const consoleHead = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.30, 0.10), carbonFrameMat);
+      consoleHead.position.set(2.35, 1.00, wallZ + 0.06);
       consoleHead.rotation.x = -0.35;
+      const consoleScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.22), screenGlowMat);
+      consoleScreen.position.set(2.35, 1.01, wallZ + 0.005);
+      consoleScreen.rotation.x = -0.35;
+      consoleScreen.rotation.y = Math.PI;
+      bayGroup.add(rackPost, consolePost, consoleHead, consoleScreen);
+
+      // 4) FULL 2-STORY PHOTOREALISTIC P-ROOM PIT BUILDING (P房) BEHIND EACH PIT BAY!
+      const pFrontZ = wallZ + 0.65;
+      const pCenterZ = pFrontZ + pRoomDepth * 0.5;
+      const bayW = pRoomPitch - 0.12;
+      const doorW = bayW - 2.1; // Generous open garage bay doorway!
+      const pillarW = (bayW - doorW) * 0.5;
+
+      // Ground-floor recessed epoxy garage floor & detailed equipment backdrop wall
+      const gFloor = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.14, pRoomDepth), pRoomGarageFloorMat);
+      gFloor.position.set(0, -0.04, pCenterZ);
+      gFloor.receiveShadow = true;
+
+      const gBackWall = new THREE.Mesh(new THREE.PlaneGeometry(doorW + 0.4, gFloorH - 0.2), pRoomGarageBackMat);
+      gBackWall.position.set(0, gFloorH * 0.5, pFrontZ + pRoomDepth - 0.28);
+      gBackWall.rotation.y = Math.PI;
+
+      // Solid structural back wall + left/right garage partition walls
+      const gSolidBack = new THREE.Mesh(new THREE.BoxGeometry(bayW, gFloorH + vipFloorH, 0.26), pRoomWallMat);
+      gSolidBack.position.set(0, (gFloorH + vipFloorH) * 0.5, pFrontZ + pRoomDepth - 0.12);
+      gSolidBack.castShadow = true;
+
+      const gDivL = new THREE.Mesh(new THREE.BoxGeometry(0.28, gFloorH, pRoomDepth), pRoomWallMat);
+      gDivL.position.set(-bayW * 0.5 + 0.14, gFloorH * 0.5, pCenterZ);
+      const gDivR = new THREE.Mesh(new THREE.BoxGeometry(0.28, gFloorH, pRoomDepth), pRoomWallMat);
+      gDivR.position.set(bayW * 0.5 - 0.14, gFloorH * 0.5, pCenterZ);
+
+      // Front architectural framing piers flanking the open garage bay
+      const pierL = new THREE.Mesh(new THREE.BoxGeometry(pillarW, gFloorH, 0.48), pRoomWallMat);
+      pierL.position.set(-bayW * 0.5 + pillarW * 0.5, gFloorH * 0.5, pFrontZ);
+      pierL.castShadow = true;
+      const pierR = new THREE.Mesh(new THREE.BoxGeometry(pillarW, gFloorH, 0.48), pRoomWallMat);
+      pierR.position.set(bayW * 0.5 - pillarW * 0.5, gFloorH * 0.5, pFrontZ);
+      pierR.castShadow = true;
+
+      // Garage interior overhead LED light panel (spills cool garage glow out onto the pit bay at night!)
+      const gCeilLight = new THREE.Mesh(new THREE.PlaneGeometry(doorW - 1.2, 1.35), garageCeilingLightMat);
+      gCeilLight.position.set(0, gFloorH - 0.12, pFrontZ + pRoomDepth * 0.42);
+      gCeilLight.rotation.x = Math.PI / 2;
+
+      // Mid-level architectural slab + Team-Color Crystal Clearcoat Fascia Header + Team Signboard!
+      const midSlab = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.14, 0.52, pRoomDepth + 1.1), pRoomWallMat);
+      midSlab.position.set(0, gFloorH + 0.26, pCenterZ - 0.52);
+      midSlab.castShadow = true;
+
+      const fasciaTeam = new THREE.Mesh(new THREE.BoxGeometry(bayW - 0.16, 0.34, 0.12), teamCrystalMat);
+      fasciaTeam.position.set(0, gFloorH + 0.26, pFrontZ - 1.08);
+      const fasciaTrim = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.14, 0.07, 0.16), brushedAluMat);
+      fasciaTrim.position.set(0, gFloorH + 0.52, pFrontZ - 1.06);
+
+      // Illuminated Team Code Signboard centered above each garage bay
+      const signTex = createTeamSignTex(bx.paintColor, bx.code);
+      const signMat = new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: signTex,
+        emissiveIntensity: 0.28,
+        roughness: 0.25,
+      });
+      nightPitGlows.push({ mat: signMat, dayIntensity: 0.28, nightIntensity: 0.92 });
+      const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 0.88), signMat);
+      signBoard.position.set(0, gFloorH + 0.26, pFrontZ - 1.15);
+      signBoard.rotation.y = Math.PI;
+
+      // 2nd Floor VIP Paddock Club Hospitality Suite (dark-tinted glass curtain wall + slim brushed mullions + roof overhang!)
+      const vipY = gFloorH + 0.52 + vipFloorH * 0.5;
+      const vipGlass = new THREE.Mesh(new THREE.BoxGeometry(bayW - 0.24, vipFloorH - 0.12, 0.14), vipGlassMat);
+      vipGlass.position.set(0, vipY, pFrontZ - 0.18);
+
+      // Vertical brushed aluminum window mullions on 2nd floor
+      for (const mx of [-bayW * 0.48, -bayW * 0.16, bayW * 0.16, bayW * 0.48]) {
+        const mull = new THREE.Mesh(new THREE.BoxGeometry(0.11, vipFloorH, 0.20), brushedAluMat);
+        mull.position.set(mx, vipY, pFrontZ - 0.20);
+        bayGroup.add(mull);
+      }
+
+      // Cantilevered architectural roof canopy crowning the 2nd floor
+      const roofY = gFloorH + 0.52 + vipFloorH;
+      const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.14, 0.36, pRoomDepth + 1.6), carbonFrameMat);
+      roofSlab.position.set(0, roofY + 0.18, pCenterZ - 0.72);
+      roofSlab.castShadow = true;
+      const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.16, 0.08, 0.14), brushedAluMat);
+      roofTrim.position.set(0, roofY + 0.34, pFrontZ - 1.52);
 
       bayGroup.add(
         basePlate, mastMain, mastAccent, brace,
-        boomCore, boomTopTrim, boomTeamBar, underLight,
-        lightPod, wallModule, wallTeamStrip, wallTrim,
-        consolePost, consoleHead
+        boomCore, boomTopTrim, boomTeamBar, underLight, lightPod,
+        gFloor, gBackWall, gSolidBack, gDivL, gDivR, pierL, pierR, gCeilLight,
+        midSlab, fasciaTeam, fasciaTrim, signBoard, vipGlass, roofSlab, roofTrim
       );
       group.add(bayGroup);
+
+      pitBayControllers.push({
+        carIdx: bx.carIdx,
+        podRedMat,
+        podAmberMat,
+        podGreenMat,
+        hosePivotL,
+        hosePivotR,
+        underLightMat,
+        pitPoolMat,
+        hoseSwing: 0,
+      });
     }
   }
 
-  // --- Conformal Molded Speed Booster Strips (100% hugs banking/camber/crests with ZERO clipping!) ---
+  // --- Scheme B: Conformal Embedded Brushed Titanium Magnetic Rail + Ultra-Slim Animated Fiber-Optic Strips! ---
   if (spline.boostZones && spline.boostZones.length > 0) {
-    const boostC = document.createElement('canvas');
-    boostC.width = 512; boostC.height = 256;
-    const bCtx = boostC.getContext('2d');
-    bCtx.clearRect(0, 0, 512, 256);
+    boostFiberTexRef = pitTex.boostFiberTex;
 
-    // Subtle semi-transparent smoked-amber recessed track inlay (blends harmoniously with orange plastic track!)
-    const bgGrad = bCtx.createLinearGradient(0, 0, 0, 256);
-    bgGrad.addColorStop(0.00, 'rgba(26, 14, 10, 0.00)');
-    bgGrad.addColorStop(0.08, 'rgba(26, 14, 10, 0.52)');
-    bgGrad.addColorStop(0.50, 'rgba(34, 18, 10, 0.42)');
-    bgGrad.addColorStop(0.92, 'rgba(26, 14, 10, 0.52)');
-    bgGrad.addColorStop(1.00, 'rgba(26, 14, 10, 0.00)');
-    bCtx.fillStyle = bgGrad;
-    bCtx.fillRect(0, 0, 512, 256);
-
-    // Sleek metallic brushed-silver / warm-gold side guide rails along both edges of the booster strip
-    bCtx.fillStyle = 'rgba(255, 226, 168, 0.85)';
-    bCtx.fillRect(0, 20, 512, 6);
-    bCtx.fillRect(0, 230, 512, 6);
-    bCtx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    bCtx.fillRect(0, 30, 512, 2);
-    bCtx.fillRect(0, 224, 512, 2);
-
-    // Crisp, refined aerodynamic warm-gold & pure-white chevron inlays (seamless 2-chevron tile per 4m)
-    for (let cx = 36; cx < 512; cx += 256) {
-      // Outer soft amber-gold energy chevron
-      const chevGrad = bCtx.createLinearGradient(cx, 0, cx + 148, 0);
-      chevGrad.addColorStop(0.0, 'rgba(255, 168, 38, 0.35)');
-      chevGrad.addColorStop(0.55, 'rgba(255, 214, 102, 0.92)');
-      chevGrad.addColorStop(1.0, 'rgba(255, 252, 236, 1.00)');
-      bCtx.fillStyle = chevGrad;
-      bCtx.beginPath();
-      bCtx.moveTo(cx, 44);
-      bCtx.lineTo(cx + 88, 128);
-      bCtx.lineTo(cx, 212);
-      bCtx.lineTo(cx + 46, 212);
-      bCtx.lineTo(cx + 134, 128);
-      bCtx.lineTo(cx + 46, 44);
-      bCtx.closePath();
-      bCtx.fill();
-
-      // Secondary crisp thin leading accent chevron
-      bCtx.fillStyle = 'rgba(255, 248, 224, 0.78)';
-      bCtx.beginPath();
-      bCtx.moveTo(cx + 76, 56);
-      bCtx.lineTo(cx + 148, 128);
-      bCtx.lineTo(cx + 76, 200);
-      bCtx.lineTo(cx + 94, 200);
-      bCtx.lineTo(cx + 166, 128);
-      bCtx.lineTo(cx + 94, 56);
-      bCtx.closePath();
-      bCtx.fill();
-    }
-
-    const boostTex = new THREE.CanvasTexture(boostC);
-    boostTex.colorSpace = THREE.SRGBColorSpace;
-    boostTex.wrapS = THREE.RepeatWrapping;
-    boostTex.wrapT = THREE.ClampToEdgeWrapping;
-    boostTex.anisotropy = 8;
-
-    const boostMat = new THREE.MeshPhysicalMaterial({
-      map: boostTex,
-      emissive: new THREE.Color(0xffb43a),
-      emissiveMap: boostTex,
-      emissiveIntensity: 0.45,
-      roughness: 0.24,
-      metalness: 0.08,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.14,
+    const boostRailMat = new THREE.MeshPhysicalMaterial({
+      map: pitTex.boostRailTex,
+      roughness: 0.28,
+      metalness: 0.78,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.35,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
-    // Build continuous 0.5m-stepped conformal ribbon geometry matching exact track banking & curvature!
+    const boostFiberMat = new THREE.MeshBasicMaterial({
+      map: pitTex.boostFiberTex,
+      color: new THREE.Color(0xeef8ff),
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+
+    // Continuous 0.5m-stepped conformal ribbon hugging exact banking, camber, crests & curves with ZERO clipping!
     const bPos = [];
     const bUV = [];
     const bIdx = [];
@@ -1539,13 +2009,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       for (let i = 0; i <= nSteps; i++) {
         const sCur = bz.a + i * dsPad;
         const fr = spline.sample(sCur);
-        const halfPadW = hw * (fr.widthMult || 1.0) * 0.74;
-        // Sample 3 cross-section vertices (left, center, right) lifted 0.036m along exact local surface normal fr.U
-        const lift = 0.036;
+        // Sleek narrow central embedded magnetic rail + flanking slim fiber-optic lines (54% track width!)
+        const halfPadW = hw * (fr.widthMult || 1.0) * 0.54;
+        const lift = 0.034;
         const pL = fr.pos.clone().addScaledVector(fr.R, -halfPadW).addScaledVector(fr.U, lift);
         const pC = fr.pos.clone().addScaledVector(fr.U, lift + 0.004);
         const pR = fr.pos.clone().addScaledVector(fr.R,  halfPadW).addScaledVector(fr.U, lift);
-        const uCoord = (sCur - bz.a) / 4.2; // 1 full double-chevron cycle every 4.2m
+        const uCoord = (sCur - bz.a) / 5.5;
 
         bPos.push(pL.x, pL.y, pL.z, pC.x, pC.y, pC.z, pR.x, pR.y, pR.z);
         bUV.push(uCoord, 0.0, uCoord, 0.5, uCoord, 1.0);
@@ -1553,9 +2023,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         if (i < nSteps) {
           const r0 = vBase + i * 3;
           const r1 = vBase + (i + 1) * 3;
-          // Left half quad
           bIdx.push(r0, r0 + 1, r1 + 1, r0, r1 + 1, r1);
-          // Right half quad
           bIdx.push(r0 + 1, r0 + 2, r1 + 2, r0 + 1, r1 + 2, r1 + 1);
         }
       }
@@ -1567,9 +2035,88 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     boostGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUV, 2));
     boostGeo.setIndex(bIdx);
     boostGeo.computeVertexNormals();
-    const boostMesh = new THREE.Mesh(boostGeo, boostMat);
-    boostMesh.renderOrder = 3;
-    group.add(boostMesh);
+
+    const railMesh = new THREE.Mesh(boostGeo, boostRailMat);
+    railMesh.renderOrder = 3;
+    const fiberMesh = new THREE.Mesh(boostGeo, boostFiberMat);
+    fiberMesh.renderOrder = 4;
+    group.add(railMesh, fiberMesh);
+  }
+
+  // --- Scale-Accurate Miniature Trackside Streetlights (Auto-Enabled in Night Mode!) ---
+  {
+    const lampPoleMat = new THREE.MeshStandardMaterial({
+      map: pitTex.carbonTex,
+      color: 0x626a78,
+      roughness: 0.36,
+      metalness: 0.78,
+      envMapIntensity: 1.1,
+    });
+    const lampBulbMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfff1d6), // Warm-white 3800K miniature LED bulb
+      toneMapped: false,
+    });
+    const lampPoolMat = new THREE.MeshBasicMaterial({
+      map: pitTex.lightPoolTex,
+      color: new THREE.Color(0xffecd0),
+      transparent: true,
+      opacity: 0.42, // Restrained, realistic miniature bulb brightness — NOT overblown stadium light!
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+
+    const poleGeo = new THREE.CylinderGeometry(0.045, 0.068, 4.4, 8);
+    const armGeo = new THREE.CylinderGeometry(0.036, 0.042, 1.55, 8);
+    const headGeo = new THREE.BoxGeometry(0.28, 0.10, 0.56);
+    const bulbGeo = new THREE.PlaneGeometry(0.20, 0.42);
+    const poolGeo = new THREE.PlaneGeometry(7.2, 6.2); // Realistic ~6.5m localized light pool with dark gaps between poles!
+
+    const lampStep = trackId === 'mega2k' ? 32 : 22;
+    const pz = spline.pitZone;
+    for (let ls = 14; ls < spline.length - 10; ls += lampStep) {
+      const fr = spline.sample(ls);
+      // Skip gaps, inverted 360° loops, and right inside the Pit Lane opening
+      if (fr.isGap || fr.U.y < 0.55) continue;
+      const locHW = hw * (fr.widthMult || 1.0);
+      // Place along the outer left side (-R) so streetlights NEVER interfere with the right-side Pit Lane!
+      const side = -1;
+      const qLamp = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
+
+      const lampNode = new THREE.Group();
+      lampNode.position.copy(fr.pos).addScaledVector(fr.R, side * (locHW + railThick + 0.10));
+      lampNode.quaternion.copy(qLamp);
+
+      // Slender tapered dark-anodized pole mounted cleanly to outer rail edge
+      const pole = new THREE.Mesh(poleGeo, lampPoleMat);
+      pole.position.set(0, 2.2, 0);
+      // Graceful angled cantilever arm reaching slightly over the track edge
+      const arm = new THREE.Mesh(armGeo, lampPoleMat);
+      arm.position.set(0, 4.55, -side * 0.68);
+      arm.rotation.x = side * 1.18;
+      // Sleek minimalist LED lamp housing + tiny warm-white glowing lens
+      const head = new THREE.Mesh(headGeo, lampPoleMat);
+      head.position.set(0, 4.78, -side * 1.38);
+      const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
+      bulb.position.set(0, 4.72, -side * 1.38);
+      bulb.rotation.x = Math.PI / 2;
+
+      // Soft localized warm-white light pool directly under the miniature lamp on the track deck!
+      const pool = new THREE.Mesh(poolGeo, lampPoolMat);
+      pool.position.set(0, 0.036, -side * (locHW * 0.58));
+      pool.rotation.x = -Math.PI / 2;
+
+      lampNode.add(pole, arm, head, bulb, pool);
+      streetlightsGroup.add(lampNode);
+
+      // Save world-space lamp bulb coordinate for dynamic nearby car-specular PointLights!
+      const worldBulb = fr.pos.clone()
+        .addScaledVector(fr.R, side * (locHW - 1.1))
+        .addScaledVector(fr.U, 4.65);
+      streetlightCoords.push(worldBulb);
+    }
   }
 
   // --- Finish Line Checkered Strip (+ Rubberized Arrestor Parking Zone & End Wall for Point-to-Point Tracks) ---
@@ -1652,6 +2199,71 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   scene.add(group);
 
+  let dynClock = 0;
+  function setNightMode(isNight) {
+    streetlightsGroup.visible = !!isNight;
+    for (let i = 0; i < nightPitGlows.length; i++) {
+      const g = nightPitGlows[i];
+      g.mat.emissiveIntensity = isNight ? g.nightIntensity : g.dayIntensity;
+    }
+    for (let i = 0; i < pitBayControllers.length; i++) {
+      const b = pitBayControllers[i];
+      b.underLightMat.emissiveIntensity = isNight ? 1.15 : 0.25;
+      b.pitPoolMat.opacity = isNight ? 0.42 : 0.0;
+    }
+  }
+
+  function updateDynamics(dt, carEntities, isNight) {
+    dynClock += dt;
+    // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
+    if (boostFiberTexRef) {
+      boostFiberTexRef.offset.x = (boostFiberTexRef.offset.x - dt * 0.72) % 1.0;
+    }
+    // 2) Live Pit-Stop Traffic Light Pods, Wheel-Gun Booms & Dynamic Pit-Bay Illumination!
+    for (let i = 0; i < pitBayControllers.length; i++) {
+      const b = pitBayControllers[i];
+      const ent = carEntities && carEntities[b.carIdx];
+      const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
+      const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
+
+      let redI = 0.05;
+      let ambI = 0.05;
+      let grnI = 0.05;
+      let swingTarget = 0.0;
+      let bayBoost = 0.0;
+
+      if (pState === 'stopping') {
+        redI = 2.4;
+        swingTarget = 1.0;
+        bayBoost = 1.0;
+      } else if (pState === 'pulling_out' || pState === 'exiting') {
+        grnI = 2.5;
+        swingTarget = 0.0;
+        bayBoost = 0.75;
+      } else if (pState === 'entering' || pState === 'in_pit' || pState === 'pulling_in') {
+        ambI = 0.55 + 1.55 * (0.5 + 0.5 * Math.sin(dynClock * 10.5));
+        bayBoost = 0.65;
+      } else if (pReq) {
+        ambI = 0.25 + 0.85 * (0.5 + 0.5 * Math.sin(dynClock * 5.2));
+        bayBoost = 0.25;
+      }
+
+      b.podRedMat.emissiveIntensity = redI;
+      b.podAmberMat.emissiveIntensity = ambI;
+      b.podGreenMat.emissiveIntensity = grnI;
+
+      // Smoothly swing pneumatic wheel-gun hoses inward when servicing, retract cleanly on release
+      b.hoseSwing += (swingTarget - b.hoseSwing) * Math.min(1.0, dt * 8.5);
+      b.hosePivotL.rotation.x = b.hoseSwing * 0.24;
+      b.hosePivotR.rotation.x = -b.hoseSwing * 0.24;
+
+      // Gently boost pit-bay work light & floor pool when this car is actively pitting
+      const baseWork = isNight ? 1.10 : 0.25;
+      b.underLightMat.emissiveIntensity = baseWork + bayBoost * (isNight ? 0.65 : 0.45);
+      b.pitPoolMat.opacity = isNight ? (0.38 + bayBoost * 0.28) : (bayBoost * 0.14);
+    }
+  }
+
   return {
     spline,
     hw,
@@ -1660,6 +2272,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group,
     fixedBody,
     trackCollider,
+    streetlightCoords,
+    setNightMode,
+    updateDynamics,
     dispose() {
       scene.remove(group);
       group.traverse((child) => {
@@ -1668,7 +2283,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           for (const m of mats) {
             if (!m) continue;
-            if (m.map) m.map.dispose();
+            if (m.map && !m.map._sharedCached) m.map.dispose();
+            if (m.roughnessMap && !m.roughnessMap._sharedCached) m.roughnessMap.dispose();
+            if (m.bumpMap && !m.bumpMap._sharedCached) m.bumpMap.dispose();
+            if (m.emissiveMap && !m.emissiveMap._sharedCached) m.emissiveMap.dispose();
             m.dispose();
           }
         }
