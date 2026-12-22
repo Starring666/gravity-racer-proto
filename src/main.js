@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=175';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=175';
-import { GhostSystem } from './ghost.js?v=175';
-import { drawAttitudeHUD } from './hud.js?v=175';
-import { LATEST_BUILD } from './changelog.js?v=175';
-import { createF1Strategist } from './ai_strategist.js?v=175';
-import { createCrystalShardFX } from './fx.js?v=175';
-import { createSunlitGalleryEnvironment } from './environment.js?v=175';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=176';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=176';
+import { GhostSystem } from './ghost.js?v=176';
+import { drawAttitudeHUD } from './hud.js?v=176';
+import { LATEST_BUILD } from './changelog.js?v=176';
+import { createF1Strategist } from './ai_strategist.js?v=176';
+import { createCrystalShardFX } from './fx.js?v=176';
+import { createSunlitGalleryEnvironment } from './environment.js?v=176';
 
 const f1Strategist = createF1Strategist();
 
@@ -44,9 +44,7 @@ const state = {
   focusCar: 0, // 0: 红车, 1: 抹茶绿, 2: 珍珠白, 3: 暗夜黑, 4: 银箭W17
   tuneCar: 0,
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
-  nightMode: false,   // 手动切换日间 / 夜间模式（夜间自动点亮 P 房与赛道单侧微缩路灯）
-  nightLampIntensity: 95,
-  nightLampDistance: 28,
+  nightMode: false,   // 手动切换日间 / 夜间模式（夜间启用高空隐藏固定光源与 P 房夜灯）
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -131,24 +129,33 @@ dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
+// 夜间模式高空隐藏固定光源（3 盏无模型世界空间高空柔光点光源，零卡顿、全赛道均匀常亮且车壳高光通透！）
+const nightSkyLights = [
+  new THREE.PointLight(0xfff1dc, 0, 260, 1.35),
+  new THREE.PointLight(0xe4f0ff, 0, 260, 1.35),
+  new THREE.PointLight(0xfff1dc, 0, 260, 1.35),
+];
+for (const sl of nightSkyLights) {
+  sl.position.set(0, 85, 0);
+  scene.add(sl);
+}
+
 function applyDayNightMode() {
   const isNight = !!state.nightMode;
   sunlitGallery.setNightMode(isNight);
   if (currentTrack && currentTrack.setNightMode) {
     currentTrack.setNightMode(isNight);
-    if (currentTrack.setStreetlightParams) {
-      currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, isNight);
-    }
   }
-  const nightTuningEl = document.getElementById('night-lamp-tuning');
-  if (nightTuningEl) nightTuningEl.classList.toggle('hidden', !isNight);
   if (isNight) {
     hemiLight.color.setHex(0x3a5480);
     hemiLight.groundColor.setHex(0x141720);
-    hemiLight.intensity = 0.34;
-    dirLight.color.setHex(0x7ea4d8);
-    dirLight.intensity = 0.46;
+    hemiLight.intensity = 0.36;
+    dirLight.color.setHex(0x88b0e6);
+    dirLight.intensity = 0.55;
     renderer.toneMappingExposure = 1.02;
+    for (let i = 0; i < nightSkyLights.length; i++) {
+      nightSkyLights[i].intensity = i === 1 ? 260 : 220;
+    }
   } else {
     hemiLight.color.setHex(0xe4f1ff);
     hemiLight.groundColor.setHex(0xb8966e);
@@ -156,6 +163,9 @@ function applyDayNightMode() {
     dirLight.color.setHex(0xfff1d6);
     dirLight.intensity = 2.25;
     renderer.toneMappingExposure = 0.94;
+    for (let i = 0; i < nightSkyLights.length; i++) {
+      nightSkyLights[i].intensity = 0;
+    }
   }
 }
 
@@ -260,9 +270,6 @@ function loadTrack(trackId) {
   const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor, code: CAR_META[i].code }));
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
-  if (currentTrack.setStreetlightParams) {
-    currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, state.nightMode);
-  }
   if (currentTrack.spline.isLoop) {
     currentTrack.spline.totalLaps = state.config.f1Laps || 5;
   }
@@ -271,6 +278,12 @@ function loadTrack(trackId) {
   }
   updateBoxBtnUI();
   const hallBounds = sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
+  // 将 3 盏隐藏的夜间高空固定光源均匀悬置在当前赛道正上方（不显示任何光源模型！）
+  const skyY = hallBounds.cy + Math.max(46, hallBounds.halfRadius * 0.48);
+  const spread = Math.max(36, hallBounds.halfRadius * 0.55);
+  nightSkyLights[0].position.set(hallBounds.cx - spread, skyY, hallBounds.cz - spread * 0.35);
+  nightSkyLights[1].position.set(hallBounds.cx,          skyY + 8, hallBounds.cz + spread * 0.15);
+  nightSkyLights[2].position.set(hallBounds.cx + spread, skyY, hallBounds.cz - spread * 0.25);
   // 将太阳主光阴影盒 100% 静态锁死在整条赛道包围盒上（零追车阴影移动！）
   const sRad = Math.max(75, Math.min(260, hallBounds.halfRadius));
   dirLight.target.position.set(hallBounds.cx, hallBounds.cy, hallBounds.cz);
@@ -1793,30 +1806,6 @@ if (btnNight) {
     btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
     btnNight.classList.toggle('active', state.nightMode);
     applyDayNightMode();
-  });
-}
-
-const slLampInt = document.getElementById('slider-lamp-intensity');
-const valLampInt = document.getElementById('val-lamp-intensity');
-const slLampDist = document.getElementById('slider-lamp-distance');
-const valLampDist = document.getElementById('val-lamp-distance');
-function syncNightLampSliders() {
-  if (valLampInt) valLampInt.textContent = String(state.nightLampIntensity);
-  if (valLampDist) valLampDist.textContent = `${state.nightLampDistance} m`;
-  if (currentTrack && currentTrack.setStreetlightParams) {
-    currentTrack.setStreetlightParams(state.nightLampIntensity, state.nightLampDistance, state.nightMode);
-  }
-}
-if (slLampInt) {
-  slLampInt.addEventListener('input', () => {
-    state.nightLampIntensity = Number(slLampInt.value);
-    syncNightLampSliders();
-  });
-}
-if (slLampDist) {
-  slLampDist.addEventListener('input', () => {
-    state.nightLampDistance = Number(slLampDist.value);
-    syncNightLampSliders();
   });
 }
 
