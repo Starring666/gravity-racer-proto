@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=172';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=172';
-import { GhostSystem } from './ghost.js?v=172';
-import { drawAttitudeHUD } from './hud.js?v=172';
-import { LATEST_BUILD } from './changelog.js?v=172';
-import { createF1Strategist } from './ai_strategist.js?v=172';
-import { createCrystalShardFX } from './fx.js?v=172';
-import { createSunlitGalleryEnvironment } from './environment.js?v=172';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=173';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=173';
+import { GhostSystem } from './ghost.js?v=173';
+import { drawAttitudeHUD } from './hud.js?v=173';
+import { LATEST_BUILD } from './changelog.js?v=173';
+import { createF1Strategist } from './ai_strategist.js?v=173';
+import { createCrystalShardFX } from './fx.js?v=173';
+import { createSunlitGalleryEnvironment } from './environment.js?v=173';
 
 const f1Strategist = createF1Strategist();
 
@@ -129,14 +129,17 @@ dirLight.shadow.normalBias = 0.035;
 scene.add(dirLight);
 scene.add(dirLight.target);
 
-// 夜间模式等比例微缩路灯实时高光点光源（仅 3 盏短距离柔光平滑跟随跟拍车附近最近路灯，零突变、专供车身反射！）
+// 夜间模式真实物理路灯点光源池（桌面 6 盏 / 手机 4 盏；始终常驻 scene 仅切换 intensity，彻底消除切换夜景卡顿！）
+const NIGHT_LAMP_POOL_SIZE = isMobileDevice ? 4 : 6;
 const nightLampLights = [];
-for (let i = 0; i < 3; i++) {
-  const nl = new THREE.PointLight(0xffeed4, 0, 18, 1.8);
-  nl.visible = false;
+for (let i = 0; i < NIGHT_LAMP_POOL_SIZE; i++) {
+  const nl = new THREE.PointLight(0xffebd0, 0, 22, 1.8);
+  nl.position.set(0, -500, 0);
   scene.add(nl);
   nightLampLights.push(nl);
 }
+const _nearLampIdx = new Int32Array(NIGHT_LAMP_POOL_SIZE);
+const _nearLampDistSq = new Float32Array(NIGHT_LAMP_POOL_SIZE);
 
 function applyDayNightMode() {
   const isNight = !!state.nightMode;
@@ -158,9 +161,9 @@ function applyDayNightMode() {
     dirLight.color.setHex(0xfff1d6);
     dirLight.intensity = 2.25;
     renderer.toneMappingExposure = 0.94;
-  }
-  for (let i = 0; i < nightLampLights.length; i++) {
-    nightLampLights[i].visible = isNight;
+    for (let i = 0; i < nightLampLights.length; i++) {
+      nightLampLights[i].intensity = 0;
+    }
   }
 }
 
@@ -1230,27 +1233,34 @@ function animate(now) {
       ? camera.position
       : focusEnt.rootGroup.position;
     const coords = currentTrack.streetlightCoords;
-    // Find 3 nearest streetlight bulbs to focused car/camera (zero allocations!)
-    let i0 = -1, i1 = -1, i2 = -1;
-    let d0 = Infinity, d1 = Infinity, d2 = Infinity;
+    const nLights = nightLampLights.length;
+    for (let m = 0; m < nLights; m++) {
+      _nearLampIdx[m] = -1;
+      _nearLampDistSq[m] = Infinity;
+    }
+    // Zero-allocation insertion sort for the K closest real streetlight bulbs!
     for (let k = 0; k < coords.length; k++) {
       const dSq = coords[k].distanceToSquared(refPos);
-      if (dSq < d0) { d2 = d1; i2 = i1; d1 = d0; i1 = i0; d0 = dSq; i0 = k; }
-      else if (dSq < d1) { d2 = d1; i2 = i1; d1 = dSq; i1 = k; }
-      else if (dSq < d2) { d2 = dSq; i2 = k; }
+      if (dSq >= _nearLampDistSq[nLights - 1]) continue;
+      let pos = nLights - 1;
+      while (pos > 0 && dSq < _nearLampDistSq[pos - 1]) {
+        _nearLampDistSq[pos] = _nearLampDistSq[pos - 1];
+        _nearLampIdx[pos] = _nearLampIdx[pos - 1];
+        pos--;
+      }
+      _nearLampDistSq[pos] = dSq;
+      _nearLampIdx[pos] = k;
     }
-    const picks = [i0, i1, i2];
-    for (let m = 0; m < nightLampLights.length; m++) {
-      const pi = picks[m];
+    for (let m = 0; m < nLights; m++) {
+      const pi = _nearLampIdx[m];
       if (pi >= 0) {
-        const d = Math.sqrt(coords[pi].distanceToSquared(refPos));
-        // 平滑距离渐变（绝不突然变亮！路面亮度由全赛道常亮光斑负责，点光源提供清晰温暖的车身漆面高光）
-        const fade = THREE.MathUtils.clamp(1.0 - (d - 5.0) / 14.0, 0.0, 1.0);
+        const d = Math.sqrt(_nearLampDistSq[m]);
+        // 在 0..28m 内保持 100% 真实满额物理亮度（真实照亮塑料赛道与晶体车身清漆！），仅在 28..44m 远处柔和淡出交接
+        const handover = THREE.MathUtils.clamp(1.0 - (d - 28.0) / 16.0, 0.0, 1.0);
         nightLampLights[m].position.copy(coords[pi]);
-        nightLampLights[m].intensity = 38.0 * fade * fade;
-        nightLampLights[m].visible = fade > 0.01;
+        nightLampLights[m].intensity = 72.0 * handover;
       } else {
-        nightLampLights[m].visible = false;
+        nightLampLights[m].intensity = 0;
       }
     }
   }

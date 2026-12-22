@@ -1978,16 +1978,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       });
     }
 
-    // 2 permanent soft Le Mans Night Pit-Apron PointLights (illuminate cars driving through Pit Lane at night!)
+    // 2 permanent soft Le Mans Night Pit-Apron PointLights (always visible=true, intensity toggled 0/28 -> ZERO shader recompile hitch!)
     for (const frac of [0.28, 0.72]) {
       const lS = pz.laneStart + (pz.laneEnd - pz.laneStart) * frac;
       const lFr = spline.sample(lS);
       const lHW = hw * (lFr.widthMult || 1.0);
-      const pl = new THREE.PointLight(0xf6f0e4, 22, 34, 1.8);
+      const pl = new THREE.PointLight(0xf6f0e4, 0, 34, 1.8);
       pl.position.copy(lFr.pos)
         .addScaledVector(lFr.R, lHW + pz.boxLaneOffset)
         .addScaledVector(lFr.U, 3.6);
-      pl.visible = false;
       group.add(pl);
       nightPitLights.push(pl);
     }
@@ -2114,7 +2113,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group.add(fiberMesh);
   }
 
-  // --- Scale-Accurate Miniature Trackside Streetlights (100% CONSTANTLY LIT across the entire track in Night Mode!) ---
+  // --- Scale-Accurate Miniature Trackside Streetlights (1-Piece Curved Gooseneck Pole + Real Physical PointLight Reflection, ZERO Fake Floating Stickers!) ---
   {
     const lampPoleMat = new THREE.MeshStandardMaterial({
       map: pitTex.carbonTex,
@@ -2131,67 +2130,60 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       map: pitTex.lightPoolTex,
       color: new THREE.Color(0xffebd0),
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const lampPoolMat = new THREE.MeshBasicMaterial({
-      map: pitTex.lightPoolTex,
-      color: new THREE.Color(0xfff1dc),
-      transparent: true,
-      opacity: 0.90, // 清晰温暖的全赛道常亮路面光斑（仍保留灯间暗部过渡，不刺眼！）
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    });
 
-    const poleGeo = new THREE.CylinderGeometry(0.045, 0.068, 4.4, 8);
-    const armGeo = new THREE.CylinderGeometry(0.036, 0.042, 1.55, 8);
-    const headGeo = new THREE.BoxGeometry(0.28, 0.10, 0.56);
-    const bulbGeo = new THREE.PlaneGeometry(0.24, 0.48);
-    const haloGeo = new THREE.PlaneGeometry(1.9, 1.9);
-    const poolGeo = new THREE.PlaneGeometry(9.2, 7.6);
+    // Single unbroken 1-piece curved gooseneck lamp post (impossible to detach or float!)
+    const side = -1; // Outer left side (-R), opposite the right-side Pit Lane
+    const reachZ = -side * 1.42; // +1.42m inward over the track edge
+    const gooseneckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.0, 0),
+      new THREE.Vector3(0, 2.4, 0),
+      new THREE.Vector3(0, 4.05, 0.04 * -side),
+      new THREE.Vector3(0, 4.58, reachZ * 0.48),
+      new THREE.Vector3(0, 4.72, reachZ),
+    ]);
+    const gooseneckGeo = new THREE.TubeGeometry(gooseneckCurve, 16, 0.052, 8, false);
+    const baseCollarGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.18, 10);
+    const headGeo = new THREE.BoxGeometry(0.26, 0.11, 0.56);
+    const bulbGeo = new THREE.PlaneGeometry(0.20, 0.44);
+    const haloGeo = new THREE.PlaneGeometry(1.15, 1.15);
 
     const lampStep = trackId === 'mega2k' ? 32 : 22;
     for (let ls = 14; ls < spline.length - 10; ls += lampStep) {
       const fr = spline.sample(ls);
       if (fr.isGap || fr.U.y < 0.55) continue;
       const locHW = hw * (fr.widthMult || 1.0);
-      const side = -1;
       const qLamp = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R));
 
       const lampNode = new THREE.Group();
-      lampNode.position.copy(fr.pos).addScaledVector(fr.R, side * (locHW + railThick + 0.10));
+      lampNode.position.copy(fr.pos).addScaledVector(fr.R, side * (locHW + railThick + 0.08));
       lampNode.quaternion.copy(qLamp);
 
-      const pole = new THREE.Mesh(poleGeo, lampPoleMat);
-      pole.position.set(0, 2.2, 0);
-      const arm = new THREE.Mesh(armGeo, lampPoleMat);
-      arm.position.set(0, 4.55, -side * 0.68);
-      arm.rotation.x = side * 1.18;
+      // Seamless 1-piece curved gooseneck pole + bolted base collar + directly attached lamp head!
+      const baseCollar = new THREE.Mesh(baseCollarGeo, lampPoleMat);
+      baseCollar.position.set(0, 0.09, 0);
+      const pole = new THREE.Mesh(gooseneckGeo, lampPoleMat);
       const head = new THREE.Mesh(headGeo, lampPoleMat);
-      head.position.set(0, 4.78, -side * 1.38);
+      head.position.set(0, 4.72, reachZ + -side * 0.16);
       const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
-      bulb.position.set(0, 4.72, -side * 1.38);
+      bulb.position.set(0, 4.66, reachZ + -side * 0.16);
       bulb.rotation.x = Math.PI / 2;
-      // Subtle permanent warm bulb halo visible from far away down the straight!
+      // Compact realistic warm bulb glow right at the LED lens (NO fake floating ground sticker!)
       const halo = new THREE.Mesh(haloGeo, lampHaloMat);
-      halo.position.set(0, 4.68, -side * 1.38);
+      halo.position.set(0, 4.63, reachZ + -side * 0.16);
       halo.rotation.x = Math.PI / 2;
 
-      const pool = new THREE.Mesh(poolGeo, lampPoolMat);
-      pool.position.set(0, 0.036, -side * (locHW * 0.58));
-      pool.rotation.x = -Math.PI / 2;
-
-      lampNode.add(pole, arm, head, bulb, halo, pool);
+      lampNode.add(baseCollar, pole, head, bulb, halo);
       streetlightsGroup.add(lampNode);
 
+      // Exact world-space bulb coordinate directly under the lamp head for REAL physical PointLight reflections!
       const worldBulb = fr.pos.clone()
-        .addScaledVector(fr.R, side * (locHW - 1.1))
-        .addScaledVector(fr.U, 4.65);
+        .addScaledVector(fr.R, side * (locHW + railThick + 0.08 - (reachZ + 0.16)))
+        .addScaledVector(fr.U, 4.45);
       streetlightCoords.push(worldBulb);
     }
   }
@@ -2284,7 +2276,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       g.mat.emissiveIntensity = isNight ? g.nightIntensity : g.dayIntensity;
     }
     for (let i = 0; i < nightPitLights.length; i++) {
-      nightPitLights[i].visible = !!isNight;
+      nightPitLights[i].intensity = isNight ? 28.0 : 0.0;
     }
     for (let i = 0; i < pitBayControllers.length; i++) {
       const b = pitBayControllers[i];
