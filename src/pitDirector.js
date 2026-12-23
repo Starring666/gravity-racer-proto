@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { compounds } from './pitService.js?v=180';
+import { compounds } from './pitService.js?v=181';
 
 const phases = [
   [0, '液压举升'], [0.22, '轮心对位'], [0.41, '松开锁母'], [0.615, '抽出旧轮'],

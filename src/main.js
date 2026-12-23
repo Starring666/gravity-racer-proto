@@ -1,12 +1,12 @@
-import { createPitDirector } from './pitDirector.js?v=180';
+import { createPitDirector } from './pitDirector.js?v=181';
 import { createWorkshop } from './workshop.js?v=180';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=180';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=181';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=180';
 import { GhostSystem } from './ghost.js?v=180';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=180';
+import { LATEST_BUILD } from './changelog.js?v=181';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';

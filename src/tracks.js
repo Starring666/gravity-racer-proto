@@ -1,4 +1,4 @@
-import { createServiceRig } from './pitService.js?v=180';
+import { createServiceRig } from './pitService.js?v=181';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import * as THREE from 'three';
 
@@ -321,53 +321,34 @@ function getPitComplexTextures() {
 }
 
 // Stenciled painted-asphalt Pit Box decal (blends directly into tarmac — zero floating plastic rectangle!)
-function createPitBoxDecalTex(paintColor, carCode) {
+function createPitBoxDecalTex(carCode) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 256;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 512, 256);
 
-  const hex = '#' + (paintColor >>> 0).toString(16).padStart(6, '0');
   // Subtle worn paint alpha
   ctx.globalAlpha = 0.86;
 
-  // Crisp angled team-colored L-corner brackets (authentic F1 painted tarmac look!)
-  ctx.fillStyle = hex;
-  const lw = 12;
-  const armX = 86;
-  const armY = 58;
-  // Top-left, Top-right, Bottom-left, Bottom-right L-brackets
-  ctx.fillRect(10, 10, armX, lw); ctx.fillRect(10, 10, lw, armY);
-  ctx.fillRect(502 - armX, 10, armX, lw); ctx.fillRect(502 - lw, 10, lw, armY);
-  ctx.fillRect(10, 246 - lw, armX, lw); ctx.fillRect(10, 246 - armY, lw, armY);
-  ctx.fillRect(502 - armX, 246 - lw, armX, lw); ctx.fillRect(502 - lw, 246 - armY, lw, armY);
-
-  // Subtle dashed white perimeter guide lines connecting the corners
-  ctx.strokeStyle = 'rgba(235, 240, 248, 0.42)';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([14, 12]);
-  ctx.strokeRect(16, 16, 480, 224);
-  ctx.setLineDash([]);
-
-  // 4 crisp painted tire-stop alignment boxes (front-L/R, rear-L/R)
-  ctx.strokeStyle = 'rgba(240, 244, 250, 0.72)';
-  ctx.lineWidth = 4;
-  for (const rx of [118, 342]) {
-    for (const ry of [38, 178]) {
-      ctx.strokeRect(rx, ry, 52, 40);
+  // Fine corner marks sit inside the service slots when the rig is parked.
+  ctx.strokeStyle = 'rgba(232,234,232,0.48)';
+  ctx.lineWidth = 2;
+  for (const x of [22,490]) {
+    for (const y of [51,205]) {
+      ctx.beginPath();
+      ctx.moveTo(x+(x<256?32:-32),y);
+      ctx.lineTo(x,y);
+      ctx.lineTo(x,y+(y<128?20:-20));
+      ctx.stroke();
     }
   }
 
-  // Crisp yellow center-stop alignment bar
-  ctx.fillStyle = 'rgba(245, 178, 22, 0.88)';
-  ctx.fillRect(250, 26, 12, 204);
-
   // Stenciled motorsport car code painted cleanly on the tarmac
   ctx.fillStyle = 'rgba(238, 242, 248, 0.55)';
-  ctx.font = 'bold 46px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(carCode || 'BOX', 130, 128, 209);
+  ctx.fillText(carCode || 'BOX', 100, 128, 150);
 
   // Micro tarmac speckle wear so paint looks genuinely sprayed on rough asphalt!
   ctx.globalCompositeOperation = 'destination-out';
@@ -1651,7 +1632,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const boxL = bx.boxLen;
 
       // 1) Painted-Asphalt Pit Box Stencil Decal (blends right onto tarmac — ZERO floating solid plastic slab!)
-      const boxDecalTex = createPitBoxDecalTex(bx.paintColor, bx.name);
+      const boxDecalTex = createPitBoxDecalTex(bx.name);
       const boxDecalMat = new THREE.MeshStandardMaterial({
         map: boxDecalTex,
         transparent: true,
@@ -1855,12 +1836,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
           signMat.map.dispose();
           signMat.map = signMat.emissiveMap = baySign(bx);
           boxDecalMat.map.dispose();
-          boxDecalMat.map = createPitBoxDecalTex(bx.paintColor, bx.name);
+          boxDecalMat.map = createPitBoxDecalTex(bx.name);
         },
         podRedMat,
         podAmberMat,
         podGreenMat,
-        rig: createServiceRig(bayGroup, teamCrystalMat),
+        rig: createServiceRig(bayGroup),
         underLightMat,
         pitPoolMat,
       });
