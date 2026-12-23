@@ -1,4 +1,4 @@
-import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=178';
+import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=179';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -233,53 +233,7 @@ function getPitComplexTextures() {
   tireTex.wrapT = THREE.RepeatWrapping;
   tireTex._sharedCached = true;
 
-  // 4) Realistic P-Room Garage Interior Wall & Equipment Backdrop (512x256)
-  const garC = document.createElement('canvas');
-  garC.width = 512; garC.height = 256;
-  const gCtx = garC.getContext('2d');
-  // Architectural grey-white modular garage wall panels
-  const gBg = gCtx.createLinearGradient(0, 0, 0, 256);
-  gBg.addColorStop(0.0, '#d8dde6');
-  gBg.addColorStop(0.65, '#c4cbd6');
-  gBg.addColorStop(1.0, '#78808e');
-  gCtx.fillStyle = gBg;
-  gCtx.fillRect(0, 0, 512, 256);
-  // Modular wall seam grid
-  gCtx.strokeStyle = 'rgba(30, 36, 48, 0.24)';
-  gCtx.lineWidth = 2;
-  for (let x = 64; x < 512; x += 64) {
-    gCtx.beginPath(); gCtx.moveTo(x, 0); gCtx.lineTo(x, 256); gCtx.stroke();
-  }
-  // Recessed dark equipment tool cabinets along lower wall
-  for (let x = 18; x < 490; x += 96) {
-    gCtx.fillStyle = '#252a34';
-    gCtx.fillRect(x, 148, 78, 96);
-    gCtx.fillStyle = '#3b4252';
-    for (let dy = 156; dy < 236; dy += 16) {
-      gCtx.fillRect(x + 6, dy, 66, 11);
-      gCtx.fillStyle = '#9aa3b2';
-      gCtx.fillRect(x + 28, dy + 4, 22, 3);
-      gCtx.fillStyle = '#3b4252';
-    }
-  }
-  // Telemetry wall monitors in upper-center of garage
-  for (let mx = 148; mx <= 316; mx += 84) {
-    gCtx.fillStyle = '#111622';
-    gCtx.fillRect(mx, 44, 68, 42);
-    gCtx.fillStyle = '#1e3a5f';
-    gCtx.fillRect(mx + 4, 48, 60, 34);
-    gCtx.strokeStyle = '#38bdf8';
-    gCtx.lineWidth = 2;
-    gCtx.beginPath();
-    gCtx.moveTo(mx + 8, 72); gCtx.lineTo(mx + 22, 62); gCtx.lineTo(mx + 38, 66); gCtx.lineTo(mx + 58, 54);
-    gCtx.stroke();
-  }
-  const garageBackTex = new THREE.CanvasTexture(garC);
-  garageBackTex.colorSpace = THREE.SRGBColorSpace;
-  garageBackTex.anisotropy = 4;
-  garageBackTex._sharedCached = true;
-
-  // 5) Soft localized warm-white miniature light pool decal (for Night Mode streetlights & pit work bays!)
+  // 4) Soft localized warm-white miniature light pool decal (for Night Mode streetlights & pit work bays!)
   const poolC = document.createElement('canvas');
   poolC.width = 256; poolC.height = 256;
   const pCtx = poolC.getContext('2d');
@@ -295,7 +249,7 @@ function getPitComplexTextures() {
   lightPoolTex.colorSpace = THREE.SRGBColorSpace;
   lightPoolTex._sharedCached = true;
 
-  // 6) Scheme B: Embedded Brushed Titanium Magnetic Rail + Ultra-Slim Fiber-Optic Strips (512x256)
+  // 5) Scheme B: Embedded Brushed Titanium Magnetic Rail + Ultra-Slim Fiber-Optic Strips (512x256)
   const bC = document.createElement('canvas');
   bC.width = 512; bC.height = 256;
   const bCtx = bC.getContext('2d');
@@ -361,7 +315,7 @@ function getPitComplexTextures() {
   boostFiberTex.anisotropy = 8;
   boostFiberTex._sharedCached = true;
 
-  _cachedPitTex = { aluTex, carbonTex, tireTex, garageBackTex, lightPoolTex, boostRailTex, boostFiberTex };
+  _cachedPitTex = { aluTex, carbonTex, tireTex, lightPoolTex, boostRailTex, boostFiberTex };
   return _cachedPitTex;
 }
 
@@ -1476,16 +1430,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       metalness: 0.08,
       envMapIntensity: 1.05,
     });
-    const pRoomGarageBackMat = new THREE.MeshStandardMaterial({
-      map: pitTex.garageBackTex,
-      roughness: 0.62,
-      metalness: 0.14,
-      emissive: new THREE.Color(0xdbe8ff),
-      emissiveMap: pitTex.garageBackTex,
-      emissiveIntensity: 0.08,
-    });
-    nightPitGlows.push({ mat: pRoomGarageBackMat, dayIntensity: 0.08, nightIntensity: 0.58 });
-
     const suiteKit = createPitSuiteKit(spline, nightPitGlows);
 
     // Garage overhead cool-white LED ceiling panel
@@ -1833,10 +1777,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       gFloor.position.set(0, -0.075, pCenterZ - 0.18);
       gFloor.receiveShadow = true;
 
-      const gBackWall = new THREE.Mesh(new THREE.PlaneGeometry(doorW + 0.6, gFloorH - 0.2), pRoomGarageBackMat);
-      gBackWall.position.set(0, gFloorH * 0.5, pFrontZ + pRoomDepth - 0.28);
-      gBackWall.rotation.y = Math.PI;
-
       const roofY = gFloorH + 0.52 + vipFloorH;
       const gSolidBack = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.12, roofY, 0.26), pRoomWallMat);
       gSolidBack.position.set(0, roofY * 0.5, pFrontZ + pRoomDepth - 0.12);
@@ -1906,7 +1846,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       bayGroup.add(signFrame);
       const updateScreen = buildPitSuite(bayGroup, suiteKit, {
         bay: bx,
-        width: bayW, depth: pRoomDepth, front: pFrontZ, floor: gFloorH + .52, height: vipFloorH,
+        width: bayW, depth: pRoomDepth, front: pFrontZ, floor: gFloorH + .52, height: vipFloorH, garageHeight: gFloorH,
         first: bx.slot === 0, last: bx.slot === pz.boxes.length - 1,
       }, {
         metal: brushedAluMat, carbon: carbonFrameMat, team: teamCrystalMat,
@@ -1921,7 +1861,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
       bayGroup.add(
         boomCore, boomTopTrim, boomTeamBar, underLight, lightPod,
-        gFloor, gBackWall, gSolidBack, gDivL, gDivR, pierL, pierR, gCeilLight,
+        gFloor, gSolidBack, gDivL, gDivR, pierL, pierR, gCeilLight,
         midSlab, fasciaTeam, fasciaTrim, signBoard, roofSlab, roofTrim
       );
       group.add(bayGroup);

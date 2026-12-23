@@ -1,14 +1,14 @@
-import { createWorkshop } from './workshop.js?v=178';
+import { createWorkshop } from './workshop.js?v=179';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=178';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=178';
-import { GhostSystem } from './ghost.js?v=178';
-import { drawAttitudeHUD } from './hud.js?v=178';
-import { LATEST_BUILD } from './changelog.js?v=178';
-import { createF1Strategist } from './ai_strategist.js?v=178';
-import { createCrystalShardFX } from './fx.js?v=178';
-import { createSunlitGalleryEnvironment } from './environment.js?v=178';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=179';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=179';
+import { GhostSystem } from './ghost.js?v=179';
+import { drawAttitudeHUD } from './hud.js?v=179';
+import { LATEST_BUILD } from './changelog.js?v=179';
+import { createF1Strategist } from './ai_strategist.js?v=179';
+import { createCrystalShardFX } from './fx.js?v=179';
+import { createSunlitGalleryEnvironment } from './environment.js?v=179';
 
 const f1Strategist = createF1Strategist();
 

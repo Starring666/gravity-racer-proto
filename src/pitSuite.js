@@ -249,6 +249,33 @@ export function createPitSuiteKit(spline, glows) {
     if (night) glows.push({ mat, dayIntensity: mat.emissiveIntensity, nightIntensity: night });
     return mat;
   }
+  // Satin graphite with punched vents and a soft wash from the upper rail.
+  const panelMap = canvasMap(384, 512, ctx => {
+    const wash = ctx.createLinearGradient(0, 0, 0, 512);
+    wash.addColorStop(0, '#36404c');
+    wash.addColorStop(.05, '#8896a3');
+    wash.addColorStop(.34, '#475261');
+    wash.addColorStop(.83, '#343d49');
+    wash.addColorStop(1, '#161e28');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, 384, 512);
+    for (let y = 0; y < 512; y += 2) {
+      ctx.fillStyle = y % 6 ? '#e3f1ff0a' : '#08142017';
+      ctx.fillRect(0, y, 384, 1);
+    }
+    for (let y = 74; y < 437; y += 13) {
+      for (let x = 16; x < 374; x += 13) {
+        ctx.fillStyle = '#a9bac9';
+        ctx.fillRect(x, y + 1, 5, 5);
+        ctx.fillStyle = '#17202b';
+        ctx.fillRect(x, y, 5, 5);
+      }
+    }
+  });
+  const graphite = material({
+    map: panelMap, bumpMap: panelMap, bumpScale: .008, roughness: .52, metalness: .45,
+    emissiveMap: panelMap, emissive: 0xd7e6fb, emissiveIntensity: .13,
+  }, .54);
   const woodMap = timber();
   const wood = material({ map: woodMap, roughness: .48, bumpMap: woodMap, bumpScale: .004,
     emissiveMap: woodMap, emissive: 0xffdcbd, emissiveIntensity: .07 }, .56);
@@ -278,7 +305,7 @@ export function createPitSuiteKit(spline, glows) {
   const enamel = material({ color: 0xffffff, roughness: .32, metalness: .17 });
   const diffused = material({ color: 0xfbf3e5, roughness: .69,
     emissive: 0xffba7c, emissiveIntensity: .04 }, .42);
-  return { wood, textile, glass, lcd, warm, enamel, diffused, ao, foliage };
+  return { wood, textile, glass, lcd, warm, enamel, diffused, ao, foliage, graphite };
 }
 
 // Coordinates are relative to the front of the ground-floor garage, +Z inward.
@@ -504,7 +531,43 @@ export function buildPitSuite(bay, kit, layout, finishes) {
   box(carbon,0,.026,2.87,3.62,.014,5.41);
   for (const x of [-1.69,1.69]) box(team,x,.036,2.87,.063,.008,5.21);
   for (const z of [.6,5.14]) for (const x of [-1.45,1.45]) box(enamel,x,.037,z,.36,.007,.082);
-  screen(0,2.12,5.91,3.71);
+  // Rear workbench faces -Z. Keep the cabinet run inside the side partitions
+  // and use the same team material as the ribbons wrapping around the corners.
+  const rear = depth - .25;
+  const span = width - .56;
+  const upper = layout.garageHeight;
+  const pitch = span / 6;
+  box(carbon, 0, 1.84, rear - .023, span, 3.38, .058);
+  box(carbon, 0, .58, rear - .35, span, 1.11, .68);
+  box(metal, 0, 1.15, rear - .415, span, .082, .83);
+  box(cool, 0, 1.09, rear - .786, span - .12, .025, .021);
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * pitch;
+    box(kit.graphite, x, 2.30, rear - .075, pitch - .024, 2.21, .06);
+    box(enamel, x, .585, rear - .705, pitch - .036, .94, .061, black);
+    for (let j = 0; j < 4; j++) {
+      const y = .244 + j * .227;
+      box(enamel, x, y, rear - .752, pitch - .085, .211, .052, 0x394553);
+      box(metal, x, y + .058, rear - .794, pitch - .34, .037, .045);
+    }
+  }
+  box(carbon, 0, upper - .142, rear - .215, span, .268, .43);
+  box(cool, 0, upper - .287, rear - .318, span - .16, .03, .117);
+  box(carbon, 0, 2.12, rear - .151, 4.05, 1.73, .095);
+  screen(0, 2.12, rear - .24, 3.71);
+  for (const side of [-1, 1]) {
+    const wing = span / 2 - 2.03;
+    const mid = side * (2.03 + wing / 2);
+    box(team, mid, 1.55, rear - .126, wing, .105, .052);
+    box(metal, side * 2.035, 2.12, rear - .168, .035, 1.74, .068);
+    // Recessed, louvred service columns at the two ends of the worktop.
+    const column = side * (span / 2 - .49);
+    box(carbon, column, 2.46, rear - .16, .79, 1.47, .15);
+    for (let n = 0; n < 13; n++) {
+      box(metal, column, 1.86 + n * .098, rear - .247, .66, .036, .082, 0x93a0ae, 0, -.32);
+    }
+    box(team, side * 1.981, 2.12, rear - .209, .039, 1.59, .03);
+  }
   finish();
   return live.update;
 }
