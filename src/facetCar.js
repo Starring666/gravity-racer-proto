@@ -1,6 +1,67 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../studio/vendor/loader.js';
 
+const slot = (x, z) => (x < 0 ? 2 : 0) + (z > 0 ? 1 : 0);
+
+// Studio atlases may merge independent wheels into a single triangle soup.
+// Weld positions for connectivity only. Keep the original UVs and hard edges.
+function splitAtlas(geometry) {
+  const pos = geometry.attributes.position;
+  if (geometry.index || pos.count % 3) return null;
+  const parent = Int32Array.from({length: pos.count / 3}, (_, i) => i);
+  function root(i) {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  }
+  const vertex = new THREE.Vector3();
+  const seen = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    vertex.fromBufferAttribute(pos, i).multiplyScalar(1e4).round();
+    const key = vertex.x + ',' + vertex.y + ',' + vertex.z;
+    const face = Math.floor(i / 3);
+    if (seen.has(key)) parent[root(face)] = root(seen.get(key));
+    else seen.set(key, face);
+  }
+  const pieces = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const id = root(Math.floor(i / 3));
+    if (!pieces.has(id)) pieces.set(id, { box: new THREE.Box3(), ids: [] });
+    const piece = pieces.get(id);
+    piece.ids.push(i);
+    piece.box.expandByPoint(vertex.fromBufferAttribute(pos, i));
+  }
+  const tires = Array(4).fill(null);
+  for (const piece of pieces.values()) {
+    const {x, y, z} = piece.box.getSize(new THREE.Vector3());
+    const mid = piece.mid = piece.box.getCenter(new THREE.Vector3());
+    piece.key = slot(mid.x, mid.z);
+    if (piece.box.min.y < 0.045 && Math.abs(mid.x) > 0.45 && Math.abs(mid.z) > 0.32 &&
+        y > 0.3 && y < 0.9 && Math.abs(x / y - 1) < 0.13 && z < 0.48 && z > 0.05) {
+      if (tires[piece.key]) return null;
+      tires[piece.key] = piece;
+    }
+  }
+  if (tires.includes(null)) return null;
+  const groups = [[], [], [], [], []];
+  for (const piece of pieces.values()) {
+    const tire = tires[piece.key];
+    const onWheel = tire.box.clone().expandByScalar(0.025).containsBox(piece.box);
+    const target = groups[onWheel ? piece.key : 4];
+    for (const id of piece.ids) target.push(id);
+  }
+  if (!groups[4].length) return null;
+  return groups.map((ids, i) => {
+    const partGeo = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geometry.attributes)) {
+      const dest = new THREE.BufferAttribute(new attr.array.constructor(ids.length * attr.itemSize),
+        attr.itemSize, attr.normalized);
+      ids.forEach((src, j) => dest.copyAt(j, attr, src));
+      partGeo.setAttribute(name, dest);
+    }
+    return { geometry: partGeo, part: i === 4 ? 'atlas' : 'tire' };
+  });
+}
+
 // Turn the studio export into a reusable, metre-scale template. Bake the
 // authoring transform below the rigid body, whose pose changes every frame.
 export async function prepareFacetCar(buffer) {
@@ -25,17 +86,12 @@ export async function prepareFacetCar(buffer) {
   const wheels = Array.from({ length: 4 }, () => new THREE.Group());
   const axles = Array(4).fill(null);
   const contact = [[], [], [], []];
-  const slot = (x, z) => (x < 0 ? 2 : 0) + (z > 0 ? 1 : 0);
-  scene.updateMatrixWorld(true);
-  scene.traverse(node => {
-    if (!node.isMesh) return;
-    const geometry = node.geometry.clone().applyMatrix4(
-      new THREE.Matrix4().multiplyMatrices(fit, node.matrixWorld));
+  function addPart(node, geometry, part) {
     geometry.computeBoundingBox();
     const mesh = new THREE.Mesh(geometry, node.material);
     mesh.name = node.name;
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData = { part: node.userData.part, facetShared: true };
+    mesh.userData = { part, facetShared: true };
     body.add(mesh);
     const bounds = geometry.boundingBox;
     const mid = bounds.getCenter(new THREE.Vector3());
@@ -44,7 +100,7 @@ export async function prepareFacetCar(buffer) {
     if (mesh.userData.part === 'tire' && Math.abs(mid.x) > 0.45 && Math.abs(mid.z) > 0.25 &&
         bounds.min.y < 0.06 && dim.y > 0.24 && dim.y < 1 && dim.x < 1 &&
         (!axles[key] || axles[key].radius < dim.y / 2)) {
-      axles[key] = { mid, radius: dim.y / 2 };
+      axles[key] = { mid, radius: dim.y / 2, width: dim.z };
     }
     const pos = geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -53,9 +109,18 @@ export async function prepareFacetCar(buffer) {
         contact[slot(x, z)].push([x, z]);
       }
     }
+  }
+  scene.updateMatrixWorld(true);
+  scene.traverse(node => {
+    if (!node.isMesh) return;
+    const geometry = node.geometry.clone().applyMatrix4(
+      new THREE.Matrix4().multiplyMatrices(fit, node.matrixWorld));
+    const parts = node.userData.part === 'atlas' && splitAtlas(geometry);
+    if (parts) parts.forEach(p => addPart(node, p.geometry, p.part));
+    else addPart(node, geometry, node.userData.part);
   });
 
-  // One-piece UV atlases keep their baked wheels. Only detach a complete
+  // Keep connected bodywork intact. Only detach a complete
   // set of four tyres, then collect each nearby rim on its own local pivot.
   const rolling = axles.every(Boolean);
   if (rolling) {
@@ -87,6 +152,7 @@ export async function prepareFacetCar(buffer) {
     hull, mounts,
     instantiate() {
       return { body: body.clone(), wheels: wheels.map(w => w.clone()),
+        widths: axles.map(a => rolling ? a.width : 0.24),
         radii: axles.map(a => rolling ? a.radius : 0) };
     },
     dispose() {

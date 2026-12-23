@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=179';
-import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=179';
+import { WHEELS, MODS } from './parts.js?v=180';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1459,8 +1459,7 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
  */
 export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
   let wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
-  const baseWheelRadius = wheelSpec.radius;
-  const baseWheelWidth = wheelSpec.width;
+  const initialWheel = wheelSpec.id;
   // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组；支持进站热切换！）
   let activeMods = Array.isArray(config.mods)
     ? config.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3)
@@ -1764,6 +1763,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   scene.add(rootGroup);
 
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
+  // Keep the tool sockets and the tyre geometry on the same dimensions.
+  function wheelSize(i, id) {
+    const spec = WHEELS[id] || wheelSpec;
+    if (facet) return { radius: facet.radii[i] || 0.29, half: facet.widths[i] / 2 };
+    return isF40
+      ? { radius: Math.min(0.27, spec.radius * 1.10 + 0.079), half: Math.min(0.13, spec.width * 0.9) }
+      : { radius: spec.radius, half: spec.width / 2 };
+  }
+
   const wheelMeshes = [];
 
   let wheelVisualLift = 0;
@@ -1794,11 +1802,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     });
 
     // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
-    // F40: bold oversized diameter (standard r=0.255m, monster r=0.299m — bigger than old monster even on standard!)
+    // F40: keep the wider H tyre inside the 0.285 m front arch.
     // + 2-stage deep-dish concave monoblock wheel profile: outer tire sidewall -> stepped inward lip -> diagonal concave dish cone!
-    const r = isF40 ? (wheelSpec.radius * 1.10 + 0.079) : wheelSpec.radius;
+    const { radius: r, half: hw } = wheelSize(0, initialWheel);
     wheelVisualLift = r - wheelSpec.radius;
-    const hw = (isF40 ? f40WheelW : wheelSpec.width) * 0.5;
+
     const cBev = Math.min(0.055, hw * 0.35);
     const stepIn = Math.min(0.042, hw * 0.42);
     const dishDepth = Math.min(0.095, hw * 0.86);
@@ -1986,10 +1994,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelSpec = WHEELS[setup.wheel];
       curWheelId = wheelSpec.id;
       compoundWearRate = curWheelId === 'ceramic' ? 1.35 : curWheelId === 'monster' ? 0.65 : 1.0;
-      const rScale = wheelSpec.radius / Math.max(0.05, baseWheelRadius);
-      const wScale = wheelSpec.width / Math.max(0.05, baseWheelWidth);
-      for (let i = 0; !facet && i < wheelMeshes.length; i++) {
-        wheelMeshes[i].scale.set(rScale, rScale, wScale);
+      if (!facet) {
+        const base = wheelSize(0, initialWheel);
+        const { radius, half } = wheelSize(0, curWheelId);
+        wheelVisualLift = radius - wheelSpec.radius;
+        wheelMeshes.forEach(mesh => mesh.scale.set(radius / base.radius, radius / base.radius, half / base.half));
       }
     }
     if (Array.isArray(setup.mods)) {
@@ -2023,6 +2032,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let tireWear = 1.0;        // 1.0 = 100% fresh tires, 0.0 = completely worn
   let pitRequested = false;  // toggled by BOX button for this car
   let pitState = 'none';     // 'none' | 'entering' | 'in_pit' | 'pulling_in' | 'stopping' | 'pulling_out' | 'exiting'
+  let pitStopDuration = 0;
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
   let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.40s so it never stalls!)
@@ -2908,7 +2918,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           pitState = 'stopping';
           // 仅更换轮胎种类不额外加时；改动配重/质心/改装件才额外 +1.0s！
           const extraSwapTime = needsExtraSwapTime(nextPitSetup) ? 1.0 : 0.0;
-          pitStopTimer = pz.stopDur + extraSwapTime;
+          pitStopDuration = pz.stopDur + extraSwapTime;
+          pitStopTimer = pitStopDuration;
           pitPhaseTimer = 0;
           pitHoldTimer = 0;
         } else if (pitState === 'pulling_out' && sCur >= pz.laneEnd) {
@@ -2957,7 +2968,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             desiredSlopeR = THREE.MathUtils.clamp(dLatDs, -0.62, 0.62);
             targetSpd = THREE.MathUtils.clamp(distToBox * 3.2, 4.5, 22.0);
           } else if (pitState === 'stopping') {
-            // 1.1s 闪电换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat, 航向 0° 回正)！
+            // 定时换胎 + 厘米级精确锁停在专属 Pit Box 正中心 (myBoxS, boxLaneLat, 航向 0° 回正)！
             const sErr = myBoxS - sCur;
             const latErrBox = boxLaneLat - curLat;
             // 仅当车身已停稳在专属车位范围内（或超过 0.55s 防卡死兜底）才开始换胎倒计时，绝不在车位外换胎！
@@ -3183,6 +3194,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body,
     rootGroup,
     wheelMeshes,
+    wheelAnchors, wheelSize, contactShadowMesh,
+    detachable: !facet || facet.radii.every(r => r > 0),
+    get pitDuration() { return pitStopDuration; },
+    get pitRemaining() { return pitStopTimer; },
+    serviceHeight(id) {
+      const spec = facet ? wheelSpec : WHEELS[id] || wheelSpec;
+      return spec.radius + spec.restLen * 0.65;
+    },
     halfW: profile.width * 0.5,
     halfL: profile.length * 0.5,
     capturePrevPose,

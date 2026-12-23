@@ -1,14 +1,15 @@
-import { createWorkshop } from './workshop.js?v=179';
+import { createPitDirector } from './pitDirector.js?v=180';
+import { createWorkshop } from './workshop.js?v=180';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=179';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=179';
-import { GhostSystem } from './ghost.js?v=179';
-import { drawAttitudeHUD } from './hud.js?v=179';
-import { LATEST_BUILD } from './changelog.js?v=179';
-import { createF1Strategist } from './ai_strategist.js?v=179';
-import { createCrystalShardFX } from './fx.js?v=179';
-import { createSunlitGalleryEnvironment } from './environment.js?v=179';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=180';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=180';
+import { GhostSystem } from './ghost.js?v=180';
+import { drawAttitudeHUD } from './hud.js?v=180';
+import { LATEST_BUILD } from './changelog.js?v=180';
+import { createF1Strategist } from './ai_strategist.js?v=180';
+import { createCrystalShardFX } from './fx.js?v=180';
+import { createSunlitGalleryEnvironment } from './environment.js?v=180';
 
 const f1Strategist = createF1Strategist();
 
@@ -257,6 +258,7 @@ const valComY = document.getElementById('val-com-y');
 const slComZ = document.getElementById('slider-com-z');
 const valComZ = document.getElementById('val-com-z');
 
+const pitDirector = createPitDirector();
 const f1LapsRow = document.getElementById('f1-laps-row');
 const slF1Laps = document.getElementById('slider-f1-laps');
 const valF1Laps = document.getElementById('val-f1-laps');
@@ -630,6 +632,7 @@ if (f1RowsEl) {
 }
 
 function resetToGarage() {
+  pitDirector.stop();
   if (worldPoisoned) {
     loadTrack(state.trackId);
     return;
@@ -690,6 +693,7 @@ function launchRace() {
   }
   resetToGarage();
   state.mode = 'racing';
+  if (currentTrack.spline.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
     carRaceStates[idx].status = 'racing';
   }
@@ -1246,12 +1250,14 @@ function animate(now) {
     }
   }
 
-  if (currentTrack && currentTrack.updateDynamics) {
-    currentTrack.updateDynamics(dt, carEntities, state.nightMode);
-  }
-
   crystalFX.update(dt);
-  renderer.render(scene, camera);
+  pitDirector.begin(dt, state, carEntities);
+  try {
+    currentTrack.updateDynamics(dt, carEntities, state.nightMode, pitDirector);
+    renderer.render(scene, pitDirector.camera(camera));
+  } finally {
+    currentTrack.restoreServicePoses();
+  }
 }
 
 // --- UI Bindings ---
@@ -1601,6 +1607,7 @@ function updateMobileFreecamPadVisibility() {
 
 let freeHintTimer = null;
 function selectCamera(mode) {
+  pitDirector.stop();
   state.camMode = mode;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
   clearTimeout(freeHintTimer);
@@ -1643,6 +1650,9 @@ function viewPit(upper) {
   selectCamera(4);
   setPanelCollapsed(true);
 }
+document.getElementById('btn-pit-preview').onclick = () => {
+  if (state.mode === 'garage' && carEntities[state.focusCar]) pitDirector.preview(state.focusCar);
+};
 document.getElementById('btn-pit-view').onclick = () => viewPit(false);
 document.getElementById('btn-suite-view').onclick = () => viewPit(true);
 
@@ -1884,6 +1894,11 @@ renderer.domElement.addEventListener('wheel', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (workshop.opened) return;
+  if (pitDirector.previewCar !== null && ['Escape','Space'].includes(e.code)) {
+    e.preventDefault();
+    pitDirector.stop();
+    return;
+  }
   state.keys[e.code] = true;
   if (noticeModal && !noticeModal.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
@@ -1952,6 +1967,7 @@ if (btnClosePanel && sidePanel) {
 
 // Double-tap (mobile) & Double-click (desktop) on 3D canvas to Launch / Reset!
 function handleDoubleTapLaunch() {
+  if (pitDirector.previewCar !== null) return;
   if (noticeModal && !noticeModal.classList.contains('hidden')) return;
   if (sidePanel && window.innerWidth <= 900 && !sidePanel.classList.contains('collapsed')) {
     setPanelCollapsed(true);

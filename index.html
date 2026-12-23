@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=179" />
+  <link rel="stylesheet" href="./style.css?v=180" />
   <script type="importmap">
     {
       "imports": {
@@ -18,6 +18,15 @@
 <body>
   <div id="canvas-container"></div>
   <canvas id="hud-canvas"></canvas>
+
+  <div id="pit-service" hidden>
+    <span id="pit-label"></span>
+    <span class="pit-pair"><b id="pit-from"></b> → <b id="pit-to"></b></span>
+    <strong id="pit-stage"></strong>
+    <span id="pit-clock"></span>
+    <button id="pit-close" type="button" aria-label="退出换胎预演">×</button>
+    <i id="pit-meter"></i>
+  </div>
 
   <!-- Loading Overlay for Rapier3D WASM -->
   <div id="loading-overlay" class="loading-overlay">
@@ -132,6 +141,11 @@
         <div class="segmented" style="margin-bottom: 10px;">
           <button type="button" id="btn-pit-view" title="自由视角跳转到当前跟拍车辆的 P 房">查看 P 房</button>
           <button type="button" id="btn-suite-view" title="自由视角跳转到二楼落地窗前">二楼策略室</button>
+        </div>
+        <button id="btn-pit-preview" type="button">▷　预演换胎 · 慢动作</button>
+        <div class="segmented pit-options">
+          <button id="pit-cam" type="button">换胎镜头</button>
+          <button id="pit-sound" type="button">机械音效</button>
         </div>
         <div class="slider-header">
           <span>F1 正赛圈数 (自定义)</span>
@@ -307,7 +321,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.79</span>
+        <span class="notice-ver" id="notice-ver">v1.80</span>
         <span class="notice-time" id="notice-time">2026-12-23</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -316,6 +330,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=179"></script>
+  <script type="module" src="./src/main.js?v=180"></script>
 </body>
 </html>

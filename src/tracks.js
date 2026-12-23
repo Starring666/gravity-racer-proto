@@ -1,4 +1,5 @@
-import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=179';
+import { createServiceRig } from './pitService.js?v=180';
+import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -1347,7 +1348,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
 
-  // Dynamic controllers populated below for live Pit Traffic Lights, Wheel-Gun Booms & Fiber-Optic Boost Pulse!
+  // Dynamic controllers populated below for live Pit Traffic Lights, Automated Service & Fiber-Optic Boost Pulse!
   const pitBayControllers = [];
   const nightPitGlows = []; // { mat, dayIntensity, nightIntensity }
   const nightPitLights = []; // Real permanent soft Le Mans pit-apron PointLights (ON in Night Mode)
@@ -1617,10 +1618,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
     // Shared small geometries for exquisite pit-box & P-room details
     const spareTireGeo = new THREE.TorusGeometry(0.22, 0.095, 10, 20);
-    const hoseGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.32, 8);
-    const gunGeo = new THREE.CylinderGeometry(0.055, 0.042, 0.18, 8);
     const ledLensGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.032, 12);
-
     // Build ONE exquisite Pit Box + Full-Width 2-Story P-Room Garage per active car!
     const pRoomPitch = 10.2;
     const pRoomDepth = 6.4;
@@ -1717,24 +1715,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         puck.position.set(0, 3.13, lz);
         bayGroup.add(puck);
       }
-
-      // Dynamic Dual Pneumatic Wheel-Gun Booms (pivot subtly inward during stopping!)
-      const hosePivotL = new THREE.Group();
-      hosePivotL.position.set(0, 3.14, -0.58);
-      const hoseL = new THREE.Mesh(hoseGeo, carbonFrameMat);
-      hoseL.position.set(0, -0.66, 0);
-      const gunL = new THREE.Mesh(gunGeo, brushedAluMat);
-      gunL.position.set(0, -1.36, 0);
-      hosePivotL.add(hoseL, gunL);
-
-      const hosePivotR = new THREE.Group();
-      hosePivotR.position.set(0, 3.14, 0.58);
-      const hoseR = new THREE.Mesh(hoseGeo, carbonFrameMat);
-      hoseR.position.set(0, -0.66, 0);
-      const gunR = new THREE.Mesh(gunGeo, brushedAluMat);
-      gunR.position.set(0, -1.36, 0);
-      hosePivotR.add(hoseR, gunR);
-      bayGroup.add(hosePivotL, hosePivotR);
 
       // LIVE Pit-Stop Traffic Light Pod (Red = servicing, Amber pulse = boxing, Green = release!)
       const podZ = -boxW * 0.5 + 0.06;
@@ -1880,11 +1860,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         podRedMat,
         podAmberMat,
         podGreenMat,
-        hosePivotL,
-        hosePivotR,
+        rig: createServiceRig(bayGroup, teamCrystalMat),
         underLightMat,
         pitPoolMat,
-        hoseSwing: 0,
       });
     }
 
@@ -2121,35 +2099,38 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     }
   }
 
-  function updateDynamics(dt, carEntities, isNight) {
+  function updateDynamics(dt, carEntities, isNight, director) {
     dynClock += dt;
     // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
     if (boostFiberTexRef) {
       boostFiberTexRef.offset.x = (boostFiberTexRef.offset.x - dt * 0.72) % 1.0;
     }
-    // 2) Live Pit-Stop Traffic Light Pods, Wheel-Gun Booms & Dynamic Pit-Bay Illumination!
+    // 2) Live Pit-Stop Traffic Light Pods, Automated Service & Dynamic Pit-Bay Illumination!
     for (let i = 0; i < pitBayControllers.length; i++) {
       const b = pitBayControllers[i];
       const ent = carEntities && carEntities[b.carIdx];
-      const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
+      const preview = director?.previewCar === b.carIdx;
+      const pState = preview ? 'stopping' : ent?.getPitState?.() || 'none';
+      const servicing = director && ent?.rootGroup?.visible && pState === 'stopping' && (preview || ent.pitRemaining > 0);
+      if (servicing) {
+        const shot = director.service(b.carIdx, b.rig.bay, ent, preview);
+        b.rig.draw(ent, shot);
+      } else b.rig.park();
       const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
 
       let redI = 0.05;
       let ambI = 0.05;
       let grnI = 0.05;
-      let swingTarget = 0.0;
       let bayBoost = 0.0;
       let screenState = 'READY';
 
       if (pState === 'stopping') {
         screenState = 'SERVICE';
         redI = 2.4;
-        swingTarget = 1.0;
         bayBoost = 1.0;
       } else if (pState === 'pulling_out' || pState === 'exiting') {
         screenState = 'RELEASE';
         grnI = 2.5;
-        swingTarget = 0.0;
         bayBoost = 0.75;
       } else if (pState === 'entering' || pState === 'in_pit' || pState === 'pulling_in') {
         screenState = 'INBOUND';
@@ -2165,11 +2146,6 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       b.podRedMat.emissiveIntensity = redI;
       b.podAmberMat.emissiveIntensity = ambI;
       b.podGreenMat.emissiveIntensity = grnI;
-
-      // Smoothly swing pneumatic wheel-gun hoses inward when servicing, retract cleanly on release
-      b.hoseSwing += (swingTarget - b.hoseSwing) * Math.min(1.0, dt * 8.5);
-      b.hosePivotL.rotation.x = b.hoseSwing * 0.24;
-      b.hosePivotR.rotation.x = -b.hoseSwing * 0.24;
 
       // Gently boost pit-bay work light & floor pool when this car is actively pitting
       const baseWork = isNight ? 1.10 : 0.25;
@@ -2191,6 +2167,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       pitBayControllers.find(bay => bay.carIdx === car.idx)?.setIdentity(car);
     },
     updateDynamics,
+    restoreServicePoses() {
+      for (const b of pitBayControllers) b.rig.restore();
+    },
     dispose() {
       scene.remove(group);
       group.traverse((child) => {

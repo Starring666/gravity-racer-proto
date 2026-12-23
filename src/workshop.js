@@ -19,7 +19,7 @@ function storage(slot, record) {
 }
 
 async function decode(record) {
-  const { prepareFacetCar } = await import('./facetCar.js?v=177');
+  const { prepareFacetCar } = await import('./facetCar.js?v=180');
   return prepareFacetCar(record.buffer);
 }
 
