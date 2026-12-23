@@ -709,10 +709,38 @@ body.panel-collapsed .hud-top {
   opacity: 0.78;
 }
 
-.f1-gap.in-pit {
-  color: #f59e0b;
+.f1-pit { display: none; }
+.f1-board.with-pits { width: 272px; }
+.with-pits .f1-row {
+  display: grid;
+  grid-template-columns: 20px 4px minmax(0,1fr) 23px 49px 68px 22px;
+  column-gap: 6px;
+}
+.with-pits .f1-code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.with-pits .f1-ai-badge { grid-column: 4; margin: 0; }
+.with-pits .f1-pit {
+  grid-column: 5;
+  display: block;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 18px;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.025em;
+  color: #ffcd72;
+}
+.with-pits .f1-pit:not(:empty) { background: #ffb7311a; border-radius: 3px; }
+.with-pits .f1-pit.released { color: #7dedbc; background: #1dd8911f; }
+.with-pits .f1-gap { grid-column: 6; }
+.with-pits .f1-tire-wrap { grid-column: 7; margin: 0; }
+@media (max-width: 680px) and (orientation: portrait) {
+  .f1-board.with-pits { width: 222px; }
+  .with-pits .f1-row {
+    grid-template-columns: 16px 3px minmax(0,1fr) 18px 42px 58px 17px;
+    column-gap: 4px;
+  }
+  .with-pits .f1-pit { font-size: 8.5px; line-height: 16px; }
+  .with-pits .f1-gap.leader { font-size: 9px; }
 }
 
 .f1-tire-wrap {
@@ -1584,7 +1612,7 @@ input[type="range"] {
 .pit-options { margin: 8px 0 12px; }
 .pit-options button[aria-pressed="true"] { color: #096454; background: #daf4ec; }
 .pit-filming :is(#hud-canvas,.double-tap-hint,.free-cam-hint,.progress-wrap,.mobile-freecam-pad),
-.pit-filming :is(.panel,.hud-top,#f1-board,.race-banner),
+.pit-filming :is(.panel,.hud-top,.race-banner),
 .pit-preview :is(.panel,.hud-top,#f1-board,.race-banner) { display: none; }
 #pit-service:not([hidden]) {
   display: flex; align-items: center; justify-content: center;
@@ -1603,3 +1631,5 @@ input[type="range"] {
 }
 #pit-meter { position: absolute; bottom: 0; left: 0; width: 100%; height: 3px; background: #67e5c9; transform-origin: left; }
 #pit-close { cursor: pointer; background: #ffffff18; color: white; border: none; border-radius: 6px; font-size: 18px; width: 30px; height: 30px; }
+
+body.pit-filming .f1-board { top: max(12px, env(safe-area-inset-top)); }

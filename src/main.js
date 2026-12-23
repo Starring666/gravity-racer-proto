@@ -1,12 +1,12 @@
-import { createPitDirector } from './pitDirector.js?v=181';
-import { createWorkshop } from './workshop.js?v=180';
+import { createPitDirector } from './pitDirector.js?v=182';
+import { createWorkshop } from './workshop.js?v=182';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=181';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=180';
-import { GhostSystem } from './ghost.js?v=180';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=182';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=182';
+import { GhostSystem } from './ghost.js?v=182';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=181';
+import { LATEST_BUILD } from './changelog.js?v=182';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -433,6 +433,7 @@ function ensureF1RowNode(idx) {
     <span class="f1-bar" style="background:${meta.colorCss}"></span>
     <span class="f1-code">${meta.code}</span>
     <span class="f1-ai-badge">AI</span>
+    <span class="f1-pit"></span>
     <span class="f1-gap">P1</span>
     <span class="f1-tire-wrap" title="轮胎剩余寿命">
       <svg class="f1-tire-svg" viewBox="0 0 28 28" aria-hidden="true">
@@ -465,12 +466,19 @@ function ensureF1RowNode(idx) {
   f1RowsEl.appendChild(row);
   row._posEl = row.querySelector('.f1-pos');
   row._gapEl = row.querySelector('.f1-gap');
+  row._pitEl = row.querySelector('.f1-pit');
   row._tireWrapEl = row.querySelector('.f1-tire-wrap');
   row._tireRingEl = row.querySelector('.f1-tire-ring-fg');
   row._tireMaskRingEl = row.querySelector('.f1-tire-mask-ring');
   row._tireLetterEl = row.querySelector('.f1-tire-letter');
   f1RowNodes.set(idx, row);
   return row;
+}
+
+function pitStatus(phase, requested) {
+  if (phase === 'pulling_out' || phase === 'exiting') return 'PIT OUT';
+  if (phase !== 'none') return 'IN PIT';
+  return requested ? 'BOX' : '';
 }
 
 function updateF1Leaderboard() {
@@ -520,6 +528,7 @@ function updateF1Leaderboard() {
 
   // Hide inactive car rows; keep active rows persistent so CSS transform slides smoothly on overtakes!
   const f1BoardNode = document.getElementById('f1-board');
+  f1BoardNode?.classList.toggle('with-pits', isLoop);
   const rowH = f1BoardNode ? (parseFloat(getComputedStyle(f1BoardNode).getPropertyValue('--f1-row-h')) || 32) : 32;
   f1RowsEl.style.height = `${active.length * rowH}px`;
   for (const [idx, node] of f1RowNodes.entries()) {
@@ -531,7 +540,7 @@ function updateF1Leaderboard() {
 
   entries.forEach((e, rank) => {
     const row = ensureF1RowNode(e.idx);
-    row.style.display = 'flex';
+    row.style.display = '';
     row.style.setProperty('--rank', String(rank));
     row.classList.toggle('focused', e.idx === viewIdx);
     row.classList.toggle('dnf', e.status === 'dnf');
@@ -581,6 +590,13 @@ function updateF1Leaderboard() {
       }
     }
 
+    // A pit call must never displace the live interval or leader gap.
+    const pitLabel = isLoop && e.status === 'racing' ? pitStatus(pState, pReq) : '';
+    if (row._pitEl.textContent !== pitLabel) {
+      row._pitEl.textContent = pitLabel;
+      row._pitEl.classList.toggle('released', pitLabel === 'PIT OUT');
+    }
+
     const gapEl = row._gapEl;
     gapEl.className = 'f1-gap';
     if (e.status === 'dnf') {
@@ -597,12 +613,6 @@ function updateF1Leaderboard() {
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
-    } else if (pState !== 'none') {
-      gapEl.classList.add('in-pit');
-      gapEl.textContent = 'IN PIT';
-    } else if (pReq) {
-      gapEl.classList.add('in-pit');
-      gapEl.textContent = 'BOX';
     } else if (rank === 0) {
       gapEl.classList.add('leader');
       gapEl.textContent = showLeaderGap ? 'LEADER' : 'INTERVAL';
@@ -1764,7 +1774,7 @@ function updateBoxBtnUI() {
   const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
   const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
   if (pState !== 'none') {
-    btnBox.textContent = `IN PIT (${cName})`;
+    btnBox.textContent = `${pitStatus(pState, pReq)} (${cName})`;
     btnBox.classList.add('active');
   } else if (pReq) {
     btnBox.textContent = `${isAi ? '🤖 AI ' : ''}BOX 已预约 (${cName})`;

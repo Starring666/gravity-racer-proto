@@ -1,13 +1,7 @@
 import * as THREE from 'three';
 
 const PI = Math.PI, smooth = THREE.MathUtils.smoothstep;
-const graphite = 0x393f48, basalt = 0x171b20, titanium = 0x717f90, pewter = 0x68727e;
-export const compounds = {
-  ceramic: { letter: 'S', color: 0xff3648 },
-  standard: { letter: 'M', color: 0xffcf26 },
-  monster: { letter: 'H', color: 0xf7faff },
-};
-
+const graphite = 0x22252a, basalt = 0x101216, onyx = 0x21252c, steel = 0x464b53;
 // A small bevel catches the environment on the edges of each broad face.
 // Profiles are in the XY plane, with their depth centred on the spindle.
 function shell(outline, depth, bevel) {
@@ -18,23 +12,109 @@ function shell(outline, depth, bevel) {
   return geo.translate(0,0,bevel-depth/2);
 }
 
+// Loft closed cross-sections with narrow polished arrises. Each adjacent
+// pair uses exactly the same edge vertices, including on mirrored arms.
+function cutMetal(sections, bevel) {
+  const points = [];
+  let centre = new THREE.Vector3();
+  const rings = sections.map(section => {
+    const corners = section.map(v => new THREE.Vector3(...v));
+    const ring = [];
+    corners.forEach((v,i) => {
+      centre.add(v);
+      for (const j of [-1,1]) {
+        const adjacent = corners[(i+j+corners.length)%corners.length];
+        ring.push(v.clone().lerp(adjacent,Math.min(0.23,bevel/v.distanceTo(adjacent))));
+      }
+    });
+    return ring;
+  });
+  centre.divideScalar(sections.length*sections[0].length);
+  const mid = centre.clone();
+  const face = (a,b,c) => {
+    const normal = THREE.Triangle.getNormal(a,b,c,new THREE.Vector3());
+    if (normal.dot(a.clone().sub(centre))<0) [b,c] = [c,b];
+    points.push(...a,...b,...c);
+  };
+  for (let k=1;k<rings.length;k++) {
+    const lower = rings[k-1], upper = rings[k];
+    centre = new THREE.Vector3();
+    for (const ring of [lower,upper]) for (const point of ring) centre.add(point);
+    centre.divideScalar(2*lower.length);
+    for (let i=0;i<lower.length;i++) {
+      const next = (i+1)%lower.length;
+      face(lower[i],lower[next],upper[next]);
+      face(upper[next],upper[i],lower[i]);
+    }
+  }
+  centre = mid;
+  for (const ring of [rings[0],rings[rings.length-1]]) {
+    for (let i=2;i<ring.length;i++) face(ring[0],ring[i-1],ring[i]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeTools(bay) {
   const pose = new THREE.Object3D(), tint = new THREE.Color();
-  const satin = new THREE.MeshStandardMaterial({ metalness: 0.46, roughness: 0.35 });
-  const metal = new THREE.MeshStandardMaterial({ metalness: 0.72, roughness: 0.28 });
-  // The arm slides out of the floor as one piece. Its point is the rotary axis.
-  const blade = shell([
-    [-0.047,-0.026],[-0.018,-0.058],[0.148,-0.096],[1.04,-1.12],
-    [1.245,-1.12],[0.26,-0.001],[0.16,0.047],[-0.018,0.047],
-  ],0.09,0.009);
-  const plinth = shell([
-    [-0.50,-0.35],[-0.43,-0.47],[0.43,-0.47],[0.50,-0.35],
-    [0.50,0.35],[0.43,0.47],[-0.43,0.47],[-0.50,0.35],
+  const satin = new THREE.MeshStandardMaterial({ metalness: 0.48, roughness: 0.32 });
+  const metal = new THREE.MeshPhysicalMaterial({
+    metalness: 0.94, roughness: 0.105, clearcoat: 1, clearcoatRoughness: 0.045,
+    envMapIntensity: 1.9,
+  });
+  // The gallery HDR doesn't include the strip lights under the pit canopy.
+  // Reflect those in bay coordinates so highlights travel with the viewpoint.
+  const inverse = new THREE.Matrix3().setFromMatrix4(
+    new THREE.Matrix4().makeRotationFromQuaternion(bay.quaternion)).transpose();
+  metal.onBeforeCompile = shader => {
+    shader.uniforms.pitInverse = { value: inverse };
+    shader.uniforms.pitOrigin = { value: bay.position };
+    shader.fragmentShader = 'uniform mat3 pitInverse; uniform vec3 pitOrigin;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `
+      vec3 V = normalize(vViewPosition);
+      vec3 ray = pitInverse * inverseTransformDirection(reflect(-V, normal), viewMatrix);
+      float grazing = pow(clamp(1.0 - abs(dot(V,normal)),0.0,1.0), 3.0);
+      vec3 point = pitInverse * (cameraPosition - pitOrigin - (vec4(vViewPosition,0.0) * viewMatrix).xyz);
+      // Narrow skylights and a broad falloff around the overhead work lights.
+      float light = abs(fract((abs(point.x) + 0.48*ray.x*sign(point.x) + 0.25*ray.y + 0.37*point.y - 0.32) / 0.92) - 0.5);
+      float reflection = (0.58*(1.0-smoothstep(0.012,0.028,light)) + 0.42*exp(-light*12.0))
+                       * smoothstep(-0.15, 0.38, ray.y);
+      float roof = smoothstep(0.05, 0.85, ray.y);
+      float window = abs(fract(atan(ray.x,ray.z)*1.45 + 0.18)-0.5);
+      float strip = (1.0-smoothstep(0.026,0.055,window)) * smoothstep(-0.55,0.25,ray.y);
+      float rim = 1.0-smoothstep(0.018,0.065,abs(ray.y-0.38));
+      float soft = pow(max(0.0,1.0-abs(ray.y-0.46)),5.0);
+      float fill = 0.009 + 0.035*roof + 0.049*soft + 0.39*strip + 0.32*rim + reflection;
+      vec3 neutral = vec3(0.82,0.90,1.0);
+      outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight,vec3(0.21,0.72,0.07))), 0.8)
+        + neutral * (fill*(0.65+grazing)+0.24*grazing);
+      #include <opaque_fragment>`);
+  };
+  // A triangular footprint, a single raised ridge and a truncated point
+  // over the rotary axis. The spindle sits behind the point of the arm.
+  const spike = side => cutMetal([
+    [[0.60,-1,-0.055*side],[1.17,-1,-0.055*side],[0.90,-1,0.10*side]],
+    [[-0.064,0.018,-0.045*side],[0.085,0.018,-0.045*side],[0.002,0.018,0.048*side]],
+    [[-0.048,0.055,-0.036*side],[0.03,0.055,-0.036*side],[-0.03,0.055,0.014*side]],
+  ],0.015);
+  const section = (x,h,z,cut) => [
+    [-x+cut,h,-z],[x-cut,h,-z],[x,h,-z+cut],[x,h,z-cut],
+    [x-cut,h,z],[-x+cut,h,z],[-x,h,z-cut],[-x,h,-z+cut],
+  ];
+  const plinth = cutMetal([
+    section(0.52,0,0.39,0.15),section(0.35,0.78,0.31,0.10),
+    section(0.48,1,0.38,0.14),
+  ],0.009);
+  const plate = shell([
+    [-0.50,-0.29],[-0.40,-0.46],[0.40,-0.46],[0.50,-0.29],
+    [0.50,0.29],[0.40,0.46],[-0.40,0.46],[-0.50,0.29],
   ],1,0.025).rotateX(-PI/2);
   const carrier = shell([
-    [-1,-0.032],[-0.9,-0.057],[0.9,-0.057],[1,-0.032],
-    [1,0.032],[0.9,0.057],[-0.9,0.057],[-1,0.032],
-  ],0.056,0.007);
+    [-1,-0.042],[0,-0.086],[1,-0.042],
+    [1,0.042],[0,0.086],[-1,0.042],
+  ],0.056,0.009);
   const batches = [];
   function batch(geo, mat, capacity) {
     const mesh = new THREE.InstancedMesh(geo, mat, capacity);
@@ -55,9 +135,10 @@ function makeTools(bay) {
   }
   return {
     box: batch(new THREE.BoxGeometry(), satin, 20),
-    blade: batch(blade, satin, 4),
-    plinth: batch(plinth, satin, 4),
-    carrier: batch(carrier, satin, 4),
+    spikes: [batch(spike(1), metal, 2),batch(spike(-1), metal, 2)],
+    plate: batch(plate, satin, 3),
+    plinth: batch(plinth, metal, 1),
+    carrier: batch(carrier, metal, 4),
     disc: batch(new THREE.CylinderGeometry(1,1,1,40).rotateX(PI/2), metal, 64),
     lock: batch(new THREE.CylinderGeometry(1,1,1,6).rotateX(PI/2), metal, 12),
     begin() { for (const m of batches) m.count = 0; },
@@ -92,7 +173,7 @@ function underbody(root) {
 
 export function createServiceRig(bay) {
   const tools = makeTools(bay);
-  const { box, blade, plinth, carrier, disc, lock } = tools;
+  const { box, spikes, plate, plinth, carrier, disc, lock } = tools;
   const dock = new THREE.Vector3();
   const spareRack = new THREE.Group();
   let owner = null, parked = false, saved = null, floorY = 0;
@@ -134,12 +215,12 @@ export function createServiceRig(bay) {
 
   function deck(open, height) {
     // One recessed lift, with the hydraulics fully enclosed below the saddle.
-    plinth(0,0.027,0, 1.39,0.012,0.83, basalt);
+    plate(0,0.027,0, 1.39,0.012,0.83, basalt);
     if (height > 0) {
-      plinth(0,0.028+height/2,0, 0.91,height,0.58, graphite);
+      plinth(0,0.028,0, 1.13,height,0.85, onyx);
     }
-    plinth(0,0.018+height,0, 1.33,0.057,0.8, pewter);
-    plinth(0,0.055+height,0, 1.26,0.018,0.76, basalt);
+    plate(0,0.018+height,0, 1.33,0.057,0.8, graphite);
+    plate(0,0.055+height,0, 1.26,0.018,0.76, basalt);
 
     for (const end of [-1,1]) {
       for (const side of [-1,1]) {
@@ -166,23 +247,22 @@ export function createServiceRig(bay) {
   park();
 
   function arm(x,y,z,end,side) {
-    // Rotate the rear pair about Y instead of mirroring the instance scale.
-    // Keeping positive scales also preserves bevel normals on both sides.
-    const run = Math.max(0.42,2.24-Math.abs(x));
-    // Keep the blade foot inside its slot even for wide imported wheels.
-    const offset = THREE.MathUtils.clamp(1.25-Math.abs(z),0.079,0.099);
-    disc(x,y,z+side*0.045,0.047,0.047,0.05,basalt);
-    blade(x,y,z+side*offset,run,1,1,titanium,0,end<0);
+    if (y <= 0) return;
+    const run = Math.max(0.40,2.22-Math.abs(x));
+    const offset = 0.096;
+    disc(x,y,z+side*0.046,0.055,0.055,0.064,basalt);
+    const spike = spikes[end===side ? 0 : 1];
+    spike(x,y,z+side*offset,run,y,1,onyx,0,end<0);
   }
 
   function head(x,y,face,side,r,spin,closed,axisZ) {
     // Coaxial coupler and captive centre lock. Nothing crosses the tyre face.
     const reach = Math.abs(axisZ-face);
-    disc(x,y,face+side*reach/2,0.047,0.047,reach,pewter);
+    disc(x,y,face+side*reach/2,0.047,0.047,reach,steel);
     const radius = closed ? r : r*0.39;
     disc(x,y,face-side*0.023,radius,radius,closed ? 0.11 : 0.085,graphite);
     disc(x,y,axisZ,0.076,0.076,0.073,basalt);
-    lock(x,y,axisZ+side*0.039,0.039,0.039,0.013,pewter,spin);
+    lock(x,y,axisZ+side*0.039,0.039,0.039,0.013,steel,spin);
   }
 
   function draw(car, shot) {
@@ -242,6 +322,8 @@ export function createServiceRig(bay) {
         const nx = cx+dx, ny = t>1.4 ? y : cy-dy, nz = t>1.4 ? z : rail+newStroke;
         place(wheel,ox,oy,oz,weight);
         if (captured) wheel.rotateZ(-end*turn);
+        // The waiting wheel can be a different compound from the one on the car.
+        spare.getObjectByName('CompoundBand').material = car.bandMaterial(to);
         spare.position.set(nx,ny,nz);
         spare.rotation.set(0,0,end*(PI-turn));
         const scale = wheel.scale;
@@ -250,9 +332,9 @@ export function createServiceRig(bay) {
         if (oy < -r) wheel.visible = false;
         if (out>0) {
           disc(x,y,z-side*0.12,r*0.28,r*0.28,0.24,graphite);
-          disc(x,y,z,0.59*r,0.59*r,0.043,pewter);
+          disc(x,y,z,0.59*r,0.59*r,0.043,steel);
           disc(x,y,z+side*0.022,0.32*r,0.32*r,0.054,basalt);
-          lock(x,y,z+side*0.056,0.13*r,0.13*r,0.025,titanium);
+          lock(x,y,z+side*0.056,0.13*r,0.13*r,0.025,steel);
         }
       }
       if (deploy <= 0) continue;

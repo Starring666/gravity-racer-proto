@@ -1,3 +1,4 @@
+import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
@@ -1867,6 +1868,32 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
+  // A sidewall marking travels with each wheel, including the spare on the
+  // pit spindle. Per-car materials keep simultaneous swaps independent.
+  const inks = new Map();
+  function bandMaterial(id) {
+    if (!inks.has(id)) inks.set(id, new THREE.MeshBasicMaterial({
+      color: compounds[id].color, toneMapped: false, side: THREE.DoubleSide,
+    }));
+    return inks.get(id);
+  }
+  const bands = wheelMeshes.map((wheel,i) => {
+    const { radius, half } = wheelSize(i, initialWheel);
+    const side = Math.sign(wheelAnchors[i].z);
+    const baked = facet && !facet.radii[i];
+    const outer = facet ? 0.90 : 0.79;
+    const band = new THREE.Mesh(new THREE.RingGeometry(outer-0.062, outer, 64),bandMaterial(initialWheel));
+    band.name = 'CompoundBand';
+    band.scale.setScalar(radius);
+    band.position.z = side * ((facet ? facet.bandOffsets[i] : half)+0.003);
+    if (baked) {
+      band.position.add(wheelAnchors[i]);
+      band.position.y = radius;
+      facet.body.add(band);
+    } else wheel.add(band);
+    return band;
+  });
+
   const wheelState = [
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
@@ -1993,6 +2020,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (setup.wheel && WHEELS[setup.wheel]) {
       wheelSpec = WHEELS[setup.wheel];
       curWheelId = wheelSpec.id;
+      for (const band of bands) band.material = bandMaterial(curWheelId);
       compoundWearRate = curWheelId === 'ceramic' ? 1.35 : curWheelId === 'monster' ? 0.65 : 1.0;
       if (!facet) {
         const base = wheelSize(0, initialWheel);
@@ -3194,7 +3222,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body,
     rootGroup,
     wheelMeshes,
-    wheelAnchors, wheelSize, contactShadowMesh,
+    wheelAnchors, wheelSize, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),
     get pitDuration() { return pitStopDuration; },
     get pitRemaining() { return pitStopTimer; },
@@ -3262,6 +3290,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
         });
       };
+      for (const band of bands) {
+        band.removeFromParent();
+        band.geometry.dispose();
+      }
+      for (const ink of inks.values()) ink.dispose();
       scene.remove(rootGroup);
       disposeObj(rootGroup);
       scene.remove(contactShadowMesh);

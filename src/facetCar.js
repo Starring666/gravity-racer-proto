@@ -140,6 +140,25 @@ export async function prepareFacetCar(buffer) {
     return points.length ? new THREE.Vector3(median(0), 0, median(1))
       : new THREE.Vector3(i < 2 ? 0.96 : -0.96, 0, i % 2 ? 0.58 : -0.58);
   });
+  // Imported wheels may include a protruding rim, or share one mesh with
+  // the body. Measure the outer surface in the sidewall annulus, excluding
+  // the arch and hub. This affects only the ink, not the suspension mounts.
+  const bandOffsets = mounts.map((mount,i) => {
+    const radius = rolling ? axles[i].radius : 0.29;
+    const side = Math.sign(mount.z);
+    let face = 0;
+    for (const mesh of (rolling ? wheels[i] : body).children) {
+      const pos = mesh.geometry.attributes.position;
+      for (let j=0;j<pos.count;j++) {
+        const dx = pos.getX(j)-mount.x;
+        const dy = pos.getY(j)-(rolling ? axles[i].mid.y : radius);
+        const d2 = (dx*dx+dy*dy)/(radius*radius);
+        if (d2<0.56 || d2>0.97) continue;
+        face = Math.max(face,side*(pos.getZ(j)-mount.z));
+      }
+    }
+    return face>0.015 ? face : (rolling ? axles[i].width/2 : 0.12);
+  });
   // The profile must include the wheels even when they animate separately.
   const hull = body.clone();
   if (rolling) wheels.forEach((wheel, i) => {
@@ -151,7 +170,7 @@ export async function prepareFacetCar(buffer) {
   return {
     hull, mounts,
     instantiate() {
-      return { body: body.clone(), wheels: wheels.map(w => w.clone()),
+      return { body: body.clone(), bandOffsets, wheels: wheels.map(w => w.clone()),
         widths: axles.map(a => rolling ? a.width : 0.24),
         radii: axles.map(a => rolling ? a.radius : 0) };
     },

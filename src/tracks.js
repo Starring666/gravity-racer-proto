@@ -1,4 +1,4 @@
-import { createServiceRig } from './pitService.js?v=181';
+import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import * as THREE from 'three';
 
