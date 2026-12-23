@@ -1,14 +1,14 @@
-import { createWorkshop } from './workshop.js?v=177';
+import { createWorkshop } from './workshop.js?v=178';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=177';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=177';
-import { GhostSystem } from './ghost.js?v=177';
-import { drawAttitudeHUD } from './hud.js?v=177';
-import { LATEST_BUILD } from './changelog.js?v=177';
-import { createF1Strategist } from './ai_strategist.js?v=177';
-import { createCrystalShardFX } from './fx.js?v=177';
-import { createSunlitGalleryEnvironment } from './environment.js?v=177';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=178';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=178';
+import { GhostSystem } from './ghost.js?v=178';
+import { drawAttitudeHUD } from './hud.js?v=178';
+import { LATEST_BUILD } from './changelog.js?v=178';
+import { createF1Strategist } from './ai_strategist.js?v=178';
+import { createCrystalShardFX } from './fx.js?v=178';
+import { createSunlitGalleryEnvironment } from './environment.js?v=178';
 
 const f1Strategist = createF1Strategist();
 
@@ -262,13 +262,18 @@ const slF1Laps = document.getElementById('slider-f1-laps');
 const valF1Laps = document.getElementById('val-f1-laps');
 
 // --- Track & Car Lifecycle ---
+function pitCar(i) {
+  const { paintColor, name, code, pitName } = CAR_META[i];
+  return { idx: i, paintColor, name: pitName || name, code };
+}
+
 function loadTrack(trackId) {
   state.trackId = trackId;
   if (worldPoisoned) {
     recreatePhysicsWorld();
   }
   if (currentTrack) currentTrack.dispose();
-  const pitCars = getActiveCarIndices().map((i) => ({ idx: i, paintColor: CAR_META[i].paintColor, code: CAR_META[i].code }));
+  const pitCars = getActiveCarIndices().map(pitCar);
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
   if (currentTrack.spline.isLoop) {
@@ -800,6 +805,7 @@ function initFreeCamFromCurrent() {
   fc.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -0.98, 0.98));
   fc.initialized = true;
   fc.trackId = state.trackId;
+  fc.pitView = null;
 }
 
 function updateFreeCam(dt) {
@@ -821,6 +827,13 @@ function updateFreeCam(dt) {
 
   camera.position.set(fc.x, fc.y, fc.z);
   camera.up.set(0, 1, 0);
+  // The bays follow the banking of the track. Frame the façade vertically,
+  // then ease back to the world horizon when flying away from it.
+  if (fc.pitView && fc.trackId === state.trackId) {
+    const distance = camera.position.distanceTo(fc.pitView.eye);
+    if (distance >= 18) fc.pitView = null;
+    else camera.up.lerp(fc.pitView.up, 1 - THREE.MathUtils.smoothstep(distance, 4, 18)).normalize();
+  }
   camera.lookAt(fc.x + fwd.x * 10, fc.y + fwd.y * 10, fc.z + fwd.z * 10);
 }
 
@@ -1587,8 +1600,8 @@ function updateMobileFreecamPadVisibility() {
 }
 
 let freeHintTimer = null;
-btnCam.addEventListener('click', () => {
-  state.camMode = (state.camMode + 1) % camNames.length;
+function selectCamera(mode) {
+  state.camMode = mode;
   btnCam.textContent = `视角: ${camNames[state.camMode]}`;
   clearTimeout(freeHintTimer);
   if (state.camMode === 4) {
@@ -1607,7 +1620,31 @@ btnCam.addEventListener('click', () => {
     renderer.domElement.style.cursor = 'default';
   }
   updateMobileFreecamPadVisibility();
-});
+}
+btnCam.addEventListener('click', () => selectCamera((state.camMode + 1) % camNames.length));
+
+// Jump the existing free camera to the focused car's bay without changing race state.
+function viewPit(upper) {
+  const bay = currentTrack?.group.getObjectByName('PitBay-' + state.focusCar);
+  if (!bay) return;
+  const portrait = camera.aspect < 1;
+  const eye = upper ? new THREE.Vector3(1.48, 5.41, -3.18) : new THREE.Vector3(5.7, 5.45, -11.65);
+  const aim = upper ? new THREE.Vector3(.05, 5.38, 4.52) : new THREE.Vector3(0, 3.39, 2.65);
+  if (portrait) eye.z -= (upper ? 2.5 : 5.4) / camera.aspect;
+  camera.position.copy(bay.localToWorld(eye));
+  camera.up.set(0, 1, 0);
+  camera.fov = portrait ? 68 : upper ? 48 : 41;
+  camera.updateProjectionMatrix();
+  camera.lookAt(bay.localToWorld(aim));
+  initFreeCamFromCurrent();
+  state.freeCam.pitView = {
+    eye: camera.position.clone(), up: new THREE.Vector3(0, 1, 0).applyQuaternion(bay.quaternion),
+  };
+  selectCamera(4);
+  setPanelCollapsed(true);
+}
+document.getElementById('btn-pit-view').onclick = () => viewPit(false);
+document.getElementById('btn-suite-view').onclick = () => viewPit(true);
 
 // Minecraft-PE style multi-touch virtual D-pad & vertical buttons
 if (mobileFreecamPad) {
@@ -2069,11 +2106,13 @@ const workshop = createWorkshop({
         meta.paintColor = Number.parseInt(color.slice(1), 16);
       }
     }
+    meta.pitName = record?.name || meta.name;
     carLabels[i] = name || stockLabels[i];
     document.querySelector('#car-tune-selector [data-car="' + i + '"]').textContent = carLabels[i];
     f1RowNodes.get(i)?.remove();
     f1RowNodes.delete(i);
     if (restoringCars) return;
+    currentTrack?.updatePitCar(pitCar(i));
     state.focusCar = state.tuneCar = i;
     updateFocusCarBtn();
     resetToGarage();

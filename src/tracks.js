@@ -1,3 +1,4 @@
+import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=178';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -411,7 +412,7 @@ function createPitBoxDecalTex(paintColor, carCode) {
   ctx.font = 'bold 46px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(carCode || 'BOX', 182, 128);
+  ctx.fillText(carCode || 'BOX', 130, 128, 209);
 
   // Micro tarmac speckle wear so paint looks genuinely sprayed on rough asphalt!
   ctx.globalCompositeOperation = 'destination-out';
@@ -427,33 +428,6 @@ function createPitBoxDecalTex(paintColor, carCode) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  return tex;
-}
-
-// Crisp P-Room Overhead Team Signboard Texture (car code + illuminated border)
-function createTeamSignTex(paintColor, carCode) {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 96;
-  const ctx = c.getContext('2d');
-  const hex = '#' + (paintColor >>> 0).toString(16).padStart(6, '0');
-
-  ctx.fillStyle = '#12151d';
-  ctx.fillRect(0, 0, 256, 96);
-  // Team color vertical accent bar on left
-  ctx.fillStyle = hex;
-  ctx.fillRect(0, 0, 26, 96);
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  ctx.fillRect(26, 0, 2, 96);
-  // Crisp white motorsport typography
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '800 50px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(carCode || 'GP', 142, 50);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
   return tex;
 }
 
@@ -1091,6 +1065,7 @@ export function buildTrackSpline(id, pitCars = null) {
     const boxes = activePitCars.map((c, slot) => ({
       carIdx: c.idx,
       paintColor: c.paintColor ?? 0xf59e0b,
+      name: c.name || c.code || 'F40',
       code: c.code || `C${c.idx + 1}`,
       slot,
       centerS: firstBoxS + slot * boxPitch,
@@ -1511,18 +1486,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     });
     nightPitGlows.push({ mat: pRoomGarageBackMat, dayIntensity: 0.08, nightIntensity: 0.58 });
 
-    // 2nd Floor VIP Paddock Club dark-tinted architectural glass (warm golden glow at night!)
-    const vipGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x161c26,
-      roughness: 0.10,
-      metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.65,
-      emissive: new THREE.Color(0xffcf88),
-      emissiveIntensity: 0.04,
-    });
-    nightPitGlows.push({ mat: vipGlassMat, dayIntensity: 0.04, nightIntensity: 0.38 });
+    const suiteKit = createPitSuiteKit(spline, nightPitGlows);
 
     // Garage overhead cool-white LED ceiling panel
     const garageCeilingLightMat = new THREE.MeshStandardMaterial({
@@ -1737,6 +1701,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       });
 
       const bayGroup = new THREE.Group();
+      bayGroup.name = 'PitBay-' + bx.carIdx;
       bayGroup.position.copy(boxFr.pos).addScaledVector(boxFr.R, boxCenterR);
       bayGroup.quaternion.copy(boxQ);
 
@@ -1744,7 +1709,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const boxL = bx.boxLen;
 
       // 1) Painted-Asphalt Pit Box Stencil Decal (blends right onto tarmac — ZERO floating solid plastic slab!)
-      const boxDecalTex = createPitBoxDecalTex(bx.paintColor, bx.code);
+      const boxDecalTex = createPitBoxDecalTex(bx.paintColor, bx.name);
       const boxDecalMat = new THREE.MeshStandardMaterial({
         map: boxDecalTex,
         transparent: true,
@@ -1757,7 +1722,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       });
       const boxDecal = new THREE.Mesh(new THREE.PlaneGeometry(boxL, boxW), boxDecalMat);
       boxDecal.position.set(0, 0.024, 0);
-      boxDecal.rotation.x = -Math.PI / 2;
+      boxDecal.rotation.set(-Math.PI / 2, 0, Math.PI);
       bayGroup.add(boxDecal);
 
       // Night Mode subtle localized pit-bay floor light pool (illuminated by overhead gantry work light + garage door!)
@@ -1872,8 +1837,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       gBackWall.position.set(0, gFloorH * 0.5, pFrontZ + pRoomDepth - 0.28);
       gBackWall.rotation.y = Math.PI;
 
-      const gSolidBack = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.12, gFloorH + vipFloorH, 0.26), pRoomWallMat);
-      gSolidBack.position.set(0, (gFloorH + vipFloorH) * 0.5, pFrontZ + pRoomDepth - 0.12);
+      const roofY = gFloorH + 0.52 + vipFloorH;
+      const gSolidBack = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.12, roofY, 0.26), pRoomWallMat);
+      gSolidBack.position.set(0, roofY * 0.5, pFrontZ + pRoomDepth - 0.12);
       gSolidBack.castShadow = true;
 
       const gDivL = new THREE.Mesh(new THREE.BoxGeometry(0.28, gFloorH, pRoomDepth), pRoomWallMat);
@@ -1921,33 +1887,32 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const fasciaTrim = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.14, 0.07, 0.16), brushedAluMat);
       fasciaTrim.position.set(0, gFloorH + 0.52, pFrontZ - 1.06);
 
-      // Illuminated Team Code Signboard centered above each garage bay
-      const signTex = createTeamSignTex(bx.paintColor, bx.code);
+      // Replace only the identity maps when the driver fits a new car.
+      const signTex = baySign(bx);
       const signMat = new THREE.MeshStandardMaterial({
         map: signTex,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: signTex,
         emissiveIntensity: 0.28,
-        roughness: 0.25,
+        roughness: 0.84,
       });
       nightPitGlows.push({ mat: signMat, dayIntensity: 0.28, nightIntensity: 0.96 });
-      const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 0.88), signMat);
+      const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.68, 0.78), signMat);
       signBoard.position.set(0, gFloorH + 0.26, pFrontZ - 1.15);
       signBoard.rotation.y = Math.PI;
 
-      // 2nd Floor VIP Paddock Club Hospitality Suite (dark-tinted glass curtain wall + slim brushed mullions + roof overhang!)
-      const vipY = gFloorH + 0.52 + vipFloorH * 0.5;
-      const vipGlass = new THREE.Mesh(new THREE.BoxGeometry(bayW - 0.24, vipFloorH - 0.12, 0.14), vipGlassMat);
-      vipGlass.position.set(0, vipY, pFrontZ - 0.18);
+      const signFrame = new THREE.Mesh(new THREE.BoxGeometry(4.76, .86, .09), carbonFrameMat);
+      signFrame.position.set(0, gFloorH + .26, pFrontZ - 1.10);
+      bayGroup.add(signFrame);
+      const updateScreen = buildPitSuite(bayGroup, suiteKit, {
+        bay: bx,
+        width: bayW, depth: pRoomDepth, front: pFrontZ, floor: gFloorH + .52, height: vipFloorH,
+        first: bx.slot === 0, last: bx.slot === pz.boxes.length - 1,
+      }, {
+        metal: brushedAluMat, carbon: carbonFrameMat, team: teamCrystalMat,
+        cool: garageCeilingLightMat, wall: pRoomWallMat,
+      });
 
-      for (const mx of [-bayW * 0.48, -bayW * 0.16, bayW * 0.16, bayW * 0.48]) {
-        const mull = new THREE.Mesh(new THREE.BoxGeometry(0.11, vipFloorH, 0.20), brushedAluMat);
-        mull.position.set(mx, vipY, pFrontZ - 0.20);
-        bayGroup.add(mull);
-      }
-
-      // Cantilevered architectural roof canopy crowning the 2nd floor
-      const roofY = gFloorH + 0.52 + vipFloorH;
       const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.14, 0.36, pRoomDepth + 1.6), carbonFrameMat);
       roofSlab.position.set(0, roofY + 0.18, pCenterZ - 0.72);
       roofSlab.castShadow = true;
@@ -1957,12 +1922,21 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       bayGroup.add(
         boomCore, boomTopTrim, boomTeamBar, underLight, lightPod,
         gFloor, gBackWall, gSolidBack, gDivL, gDivR, pierL, pierR, gCeilLight,
-        midSlab, fasciaTeam, fasciaTrim, signBoard, vipGlass, roofSlab, roofTrim
+        midSlab, fasciaTeam, fasciaTrim, signBoard, roofSlab, roofTrim
       );
       group.add(bayGroup);
 
       pitBayControllers.push({
         carIdx: bx.carIdx,
+        updateScreen,
+        setIdentity(car) {
+          Object.assign(bx, car);
+          teamCrystalMat.color.setHex(bx.paintColor);
+          signMat.map.dispose();
+          signMat.map = signMat.emissiveMap = baySign(bx);
+          boxDecalMat.map.dispose();
+          boxDecalMat.map = createPitBoxDecalTex(bx.paintColor, bx.name);
+        },
         podRedMat,
         podAmberMat,
         podGreenMat,
@@ -2225,23 +2199,29 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       let grnI = 0.05;
       let swingTarget = 0.0;
       let bayBoost = 0.0;
+      let screenState = 'READY';
 
       if (pState === 'stopping') {
+        screenState = 'SERVICE';
         redI = 2.4;
         swingTarget = 1.0;
         bayBoost = 1.0;
       } else if (pState === 'pulling_out' || pState === 'exiting') {
+        screenState = 'RELEASE';
         grnI = 2.5;
         swingTarget = 0.0;
         bayBoost = 0.75;
       } else if (pState === 'entering' || pState === 'in_pit' || pState === 'pulling_in') {
+        screenState = 'INBOUND';
         ambI = 0.55 + 1.55 * (0.5 + 0.5 * Math.sin(dynClock * 10.5));
         bayBoost = 0.65;
       } else if (pReq) {
+        screenState = 'INBOUND';
         ambI = 0.25 + 0.85 * (0.5 + 0.5 * Math.sin(dynClock * 5.2));
         bayBoost = 0.25;
       }
 
+      b.updateScreen(ent, screenState);
       b.podRedMat.emissiveIntensity = redI;
       b.podAmberMat.emissiveIntensity = ambI;
       b.podGreenMat.emissiveIntensity = grnI;
@@ -2267,11 +2247,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     fixedBody,
     trackCollider,
     setNightMode,
+    updatePitCar(car) {
+      pitBayControllers.find(bay => bay.carIdx === car.idx)?.setIdentity(car);
+    },
     updateDynamics,
     dispose() {
       scene.remove(group);
       group.traverse((child) => {
         if (child.isMesh) {
+          if (child.isInstancedMesh) child.dispose();
           if (child.geometry) child.geometry.dispose();
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           for (const m of mats) {

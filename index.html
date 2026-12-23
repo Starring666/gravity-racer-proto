@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=177" />
+  <link rel="stylesheet" href="./style.css?v=178" />
   <script type="importmap">
     {
       "imports": {
@@ -129,6 +129,10 @@
       <p class="hint" id="track-desc">经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！</p>
 
       <div id="f1-laps-row" class="slider-row hidden" style="margin-top: 8px;">
+        <div class="segmented" style="margin-bottom: 10px;">
+          <button type="button" id="btn-pit-view" title="自由视角跳转到当前跟拍车辆的 P 房">查看 P 房</button>
+          <button type="button" id="btn-suite-view" title="自由视角跳转到二楼落地窗前">二楼策略室</button>
+        </div>
         <div class="slider-header">
           <span>F1 正赛圈数 (自定义)</span>
           <strong id="val-f1-laps">5 圈</strong>
@@ -303,7 +307,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.77</span>
+        <span class="notice-ver" id="notice-ver">v1.78</span>
         <span class="notice-time" id="notice-time">2026-12-23</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -312,6 +316,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=177"></script>
+  <script type="module" src="./src/main.js?v=178"></script>
 </body>
 </html>
