@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WHEELS, MODS } from './parts.js?v=176';
-import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=176';
+import { WHEELS, MODS } from './parts.js?v=177';
+import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=177';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1480,8 +1480,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   // --- THREE.JS VISUALS (built FIRST so physics colliders & contact hulls auto-adapt to ANY 3D model!) ---
   let rootGroup, paintMat, carbonMat;
-  if (options.customModelGroup) {
-    rootGroup = normalizeCarMesh(options.customModelGroup);
+  const facet = options.facetCar?.instantiate();
+  if (facet || options.customModelGroup) {
+    rootGroup = facet ? new THREE.Group().add(facet.body) : normalizeCarMesh(options.customModelGroup);
     paintMat = new THREE.MeshPhysicalMaterial({ color: paintColor, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 });
     carbonMat = new THREE.MeshPhysicalMaterial({ color: 0x161920, roughness: 0.16, metalness: 0.45, clearcoat: 0.9 });
   } else if (options.model === 'f40') {
@@ -1495,13 +1496,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     paintMat = built.paintMat;
     carbonMat = built.carbonMat;
   }
-  const isF40 = options.model === 'f40';
+  const isF40 = !facet && options.model === 'f40';
   const f40WheelW = Math.min(0.26, wheelSpec.width * 1.80);
-  const profile = extractCarPhysicsProfile(rootGroup, wheelSpec, {
+  const profileRoot = facet ? new THREE.Group().add(options.facetCar.hull.clone()) : rootGroup;
+  const profile = extractCarPhysicsProfile(profileRoot, wheelSpec, {
     wheelInset: isF40 ? 0.048 : 0.14,
     wheelWidthOverride: isF40 ? f40WheelW : undefined,
   });
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
+  if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
   let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
@@ -1763,89 +1766,97 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   // --- 4 Perfectly Round 48-Segment Slammed Wheels (auto-positioned inside real body width by extractCarPhysicsProfile!) ---
   const wheelMeshes = [];
 
-  // 磨砂哑光轮胎（F40 采用纯正深黑雕塑感材质 + 两段式内凹深碟轮毂，零灰色发白、零杂乱辐条）
-  const tireMat = new THREE.MeshStandardMaterial({
-    color: isF40 ? 0x050608 : 0x202328,
-    roughness: isF40 ? 0.58 : 0.94,
-    metalness: isF40 ? 0.14 : 0.0,
-    envMapIntensity: isF40 ? 0.28 : 0.12,
-  });
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: wheelSpec.rimColor,
-    roughness: 0.72,
-    metalness: 0.25,
-    envMapIntensity: 0.28,
-  });
-  const hubMat = new THREE.MeshStandardMaterial({
-    color: 0x1d2026,
-    roughness: 0.82,
-    metalness: 0.18,
-    envMapIntensity: 0.2,
-  });
-
-  // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
-  // F40: bold oversized diameter (standard r=0.255m, monster r=0.299m — bigger than old monster even on standard!)
-  // + 2-stage deep-dish concave monoblock wheel profile: outer tire sidewall -> stepped inward lip -> diagonal concave dish cone!
-  const r = isF40 ? (wheelSpec.radius * 1.10 + 0.079) : wheelSpec.radius;
-  const wheelVisualLift = r - wheelSpec.radius;
-  const hw = (isF40 ? f40WheelW : wheelSpec.width) * 0.5;
-  const cBev = Math.min(0.055, hw * 0.35);
-  const stepIn = Math.min(0.042, hw * 0.42);
-  const dishDepth = Math.min(0.095, hw * 0.86);
-  const tireProfile = isF40
-    ? [
-        // Left face (-hw): deep center hub -> diagonal concave dish -> stepped inner lip -> outer tire sidewall
-        new THREE.Vector2(0.001,     -hw + dishDepth),
-        new THREE.Vector2(r * 0.16,  -hw + dishDepth),
-        new THREE.Vector2(r * 0.64,  -hw + stepIn),
-        new THREE.Vector2(r * 0.69,  -hw + stepIn),
-        new THREE.Vector2(r * 0.70,  -hw),
-        new THREE.Vector2(r - cBev,  -hw),
-        new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
-        new THREE.Vector2(r, -hw + cBev),
-        // Tire tread across width
-        new THREE.Vector2(r,  hw - cBev),
-        new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
-        new THREE.Vector2(r - cBev,  hw),
-        // Right face (+hw): outer tire sidewall -> stepped inner lip -> diagonal concave dish -> deep center hub
-        new THREE.Vector2(r * 0.70,   hw),
-        new THREE.Vector2(r * 0.69,   hw - stepIn),
-        new THREE.Vector2(r * 0.64,   hw - stepIn),
-        new THREE.Vector2(r * 0.16,   hw - dishDepth),
-        new THREE.Vector2(0.001,      hw - dishDepth),
-      ]
-    : [
-        new THREE.Vector2(r * 0.56, -hw),
-        new THREE.Vector2(r - cBev, -hw),
-        new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
-        new THREE.Vector2(r, -hw + cBev),
-        new THREE.Vector2(r,  hw - cBev),
-        new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
-        new THREE.Vector2(r - cBev,  hw),
-        new THREE.Vector2(r * 0.56,  hw),
-      ];
-  const roundedTireGeo = new THREE.LatheGeometry(tireProfile, 48);
-  roundedTireGeo.rotateX(Math.PI / 2);
-
-  for (let i = 0; i < 4; i++) {
-    const wGroup = new THREE.Group();
-    const tire = new THREE.Mesh(roundedTireGeo, tireMat);
-    tire.castShadow = true;
-    tire.receiveShadow = true;
-    wGroup.add(tire);
-
-    if (!isF40) {
-      const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.012, 48);
-      rimGeo.rotateX(Math.PI / 2);
-      wGroup.add(new THREE.Mesh(rimGeo, rimMat));
-
-      const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.022, 24);
-      hubGeo.rotateX(Math.PI / 2);
-      wGroup.add(new THREE.Mesh(hubGeo, hubMat));
+  let wheelVisualLift = 0;
+  if (facet) {
+    for (const wheel of facet.wheels) {
+      scene.add(wheel);
+      wheelMeshes.push(wheel);
     }
+  } else {
+    // 磨砂哑光轮胎（F40 采用纯正深黑雕塑感材质 + 两段式内凹深碟轮毂，零灰色发白、零杂乱辐条）
+    const tireMat = new THREE.MeshStandardMaterial({
+      color: isF40 ? 0x050608 : 0x202328,
+      roughness: isF40 ? 0.58 : 0.94,
+      metalness: isF40 ? 0.14 : 0.0,
+      envMapIntensity: isF40 ? 0.28 : 0.12,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: wheelSpec.rimColor,
+      roughness: 0.72,
+      metalness: 0.25,
+      envMapIntensity: 0.28,
+    });
+    const hubMat = new THREE.MeshStandardMaterial({
+      color: 0x1d2026,
+      roughness: 0.82,
+      metalness: 0.18,
+      envMapIntensity: 0.2,
+    });
 
-    scene.add(wGroup);
-    wheelMeshes.push(wGroup);
+    // 48-segment perfectly round tire with curved C-bevel shoulders (LatheGeometry!)
+    // F40: bold oversized diameter (standard r=0.255m, monster r=0.299m — bigger than old monster even on standard!)
+    // + 2-stage deep-dish concave monoblock wheel profile: outer tire sidewall -> stepped inward lip -> diagonal concave dish cone!
+    const r = isF40 ? (wheelSpec.radius * 1.10 + 0.079) : wheelSpec.radius;
+    wheelVisualLift = r - wheelSpec.radius;
+    const hw = (isF40 ? f40WheelW : wheelSpec.width) * 0.5;
+    const cBev = Math.min(0.055, hw * 0.35);
+    const stepIn = Math.min(0.042, hw * 0.42);
+    const dishDepth = Math.min(0.095, hw * 0.86);
+    const tireProfile = isF40
+      ? [
+          // Left face (-hw): deep center hub -> diagonal concave dish -> stepped inner lip -> outer tire sidewall
+          new THREE.Vector2(0.001,     -hw + dishDepth),
+          new THREE.Vector2(r * 0.16,  -hw + dishDepth),
+          new THREE.Vector2(r * 0.64,  -hw + stepIn),
+          new THREE.Vector2(r * 0.69,  -hw + stepIn),
+          new THREE.Vector2(r * 0.70,  -hw),
+          new THREE.Vector2(r - cBev,  -hw),
+          new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
+          new THREE.Vector2(r, -hw + cBev),
+          // Tire tread across width
+          new THREE.Vector2(r,  hw - cBev),
+          new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
+          new THREE.Vector2(r - cBev,  hw),
+          // Right face (+hw): outer tire sidewall -> stepped inner lip -> diagonal concave dish -> deep center hub
+          new THREE.Vector2(r * 0.70,   hw),
+          new THREE.Vector2(r * 0.69,   hw - stepIn),
+          new THREE.Vector2(r * 0.64,   hw - stepIn),
+          new THREE.Vector2(r * 0.16,   hw - dishDepth),
+          new THREE.Vector2(0.001,      hw - dishDepth),
+        ]
+      : [
+          new THREE.Vector2(r * 0.56, -hw),
+          new THREE.Vector2(r - cBev, -hw),
+          new THREE.Vector2(r - cBev * 0.3, -hw + cBev * 0.25),
+          new THREE.Vector2(r, -hw + cBev),
+          new THREE.Vector2(r,  hw - cBev),
+          new THREE.Vector2(r - cBev * 0.3,  hw - cBev * 0.25),
+          new THREE.Vector2(r - cBev,  hw),
+          new THREE.Vector2(r * 0.56,  hw),
+        ];
+    const roundedTireGeo = new THREE.LatheGeometry(tireProfile, 48);
+    roundedTireGeo.rotateX(Math.PI / 2);
+
+    for (let i = 0; i < 4; i++) {
+      const wGroup = new THREE.Group();
+      const tire = new THREE.Mesh(roundedTireGeo, tireMat);
+      tire.castShadow = true;
+      tire.receiveShadow = true;
+      wGroup.add(tire);
+
+      if (!isF40) {
+        const rimGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.62, wheelSpec.radius * 0.62, wheelSpec.width + 0.012, 48);
+        rimGeo.rotateX(Math.PI / 2);
+        wGroup.add(new THREE.Mesh(rimGeo, rimMat));
+
+        const hubGeo = new THREE.CylinderGeometry(wheelSpec.radius * 0.22, wheelSpec.radius * 0.22, wheelSpec.width + 0.022, 24);
+        hubGeo.rotateX(Math.PI / 2);
+        wGroup.add(new THREE.Mesh(hubGeo, hubMat));
+      }
+
+      scene.add(wGroup);
+      wheelMeshes.push(wGroup);
+    }
   }
 
   const wheelState = [
@@ -1977,7 +1988,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       compoundWearRate = curWheelId === 'ceramic' ? 1.35 : curWheelId === 'monster' ? 0.65 : 1.0;
       const rScale = wheelSpec.radius / Math.max(0.05, baseWheelRadius);
       const wScale = wheelSpec.width / Math.max(0.05, baseWheelWidth);
-      for (let i = 0; i < wheelMeshes.length; i++) {
+      for (let i = 0; !facet && i < wheelMeshes.length; i++) {
         wheelMeshes[i].scale.set(rScale, rScale, wScale);
       }
     }
@@ -2056,9 +2067,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     for (let i = 0; i < 4; i++) {
       wheelState[i].smoothDist += (wheelState[i].dist - wheelState[i].smoothDist) * 0.45;
       anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
-      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + wheelVisualLift);
+      const lift = facet ? facet.radii[i] - wheelSpec.radius : wheelVisualLift;
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
       wheelMeshes[i].quaternion.copy(visualQuat);
-      wheelMeshes[i].rotateZ(-wheelSpin);
+      wheelMeshes[i].rotateZ(facet?.radii[i] ? -wheelSpin * wheelSpec.radius / facet.radii[i] : -wheelSpin);
     }
 
     // Update soft underbody contact AO shadow right beneath the tires (fades smoothly when airborne!)
@@ -2067,6 +2079,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     smoothShadowOpacity += (targetShOp - smoothShadowOpacity) * Math.min(1, dt * 14.0);
     contactShadowMat.opacity = smoothShadowOpacity;
     const avgDrop = (wheelState[0].smoothDist + wheelState[1].smoothDist + wheelState[2].smoothDist + wheelState[3].smoothDist) * 0.25;
+    if (facet) facet.body.position.y = -wheelSpec.radius - (facet.radii[0] ? wheelSpec.restLen * 0.65 : avgDrop);
     const shadowOffset = Math.max(0.12, avgDrop + wheelSpec.radius - 0.19);
     contactShadowMesh.position.copy(visualPos).addScaledVector(upW, -shadowOffset);
     contactShadowMesh.quaternion.copy(visualQuat);
@@ -3220,7 +3233,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     dispose() {
       const disposeObj = (obj) => {
         obj.traverse((child) => {
-          if (child.isMesh) {
+          if (child.isMesh && !child.userData.facetShared) {
             if (child.geometry) child.geometry.dispose();
             if (Array.isArray(child.material)) {
               child.material.forEach((m) => m && m.dispose());

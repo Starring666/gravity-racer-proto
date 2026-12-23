@@ -1,13 +1,14 @@
+import { createWorkshop } from './workshop.js?v=177';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=176';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=176';
-import { GhostSystem } from './ghost.js?v=176';
-import { drawAttitudeHUD } from './hud.js?v=176';
-import { LATEST_BUILD } from './changelog.js?v=176';
-import { createF1Strategist } from './ai_strategist.js?v=176';
-import { createCrystalShardFX } from './fx.js?v=176';
-import { createSunlitGalleryEnvironment } from './environment.js?v=176';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=177';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=177';
+import { GhostSystem } from './ghost.js?v=177';
+import { drawAttitudeHUD } from './hud.js?v=177';
+import { LATEST_BUILD } from './changelog.js?v=177';
+import { createF1Strategist } from './ai_strategist.js?v=177';
+import { createCrystalShardFX } from './fx.js?v=177';
+import { createSunlitGalleryEnvironment } from './environment.js?v=177';
 
 const f1Strategist = createF1Strategist();
 
@@ -370,7 +371,7 @@ function rebuildCar() {
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { carIdx: idx, paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
+      { carIdx: idx, facetCar: workshop.model(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
     if (state.carConfigs[idx]?.pitSetup?.enabled) {
       pushPitSetupToLiveCar(idx);
@@ -934,7 +935,7 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (!currentTrack) return;
+  if (workshop.opened || !currentTrack) return;
 
   const activeIndicesNow = getActiveCarIndices();
   if (state.mode === 'racing' && !worldPoisoned) {
@@ -1845,6 +1846,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
+  if (workshop.opened) return;
   state.keys[e.code] = true;
   if (noticeModal && !noticeModal.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
@@ -2039,6 +2041,45 @@ if (noticeModal) {
   });
 }
 
+// The toolbar wraps as opponents are added or the tuning panel opens.
+const toolbar = document.querySelector('.hud-top');
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--toolbar-bottom', Math.ceil(toolbar.getBoundingClientRect().bottom + 8) + 'px');
+}).observe(toolbar);
+
+const stockMeta = CAR_META.map(meta => ({ ...meta }));
+const stockLabels = [...carLabels];
+let restoringCars = true;
+const workshop = createWorkshop({
+  active: getActiveCarIndices,
+  focus: () => state.focusCar,
+  racing: () => state.mode === 'racing',
+  notify: showPitBanner,
+  labels: carLabels,
+  change(i, record) {
+    const name = record?.name?.slice(0, 14);
+    const color = record?.settings?.color;
+    const meta = CAR_META[i];
+    Object.assign(meta, stockMeta[i]);
+    if (name) {
+      meta.name = name;
+      meta.code = 'V4' + (i + 1);
+      if (/^#[0-9a-f]{6}$/i.test(color)) {
+        meta.colorCss = color;
+        meta.paintColor = Number.parseInt(color.slice(1), 16);
+      }
+    }
+    carLabels[i] = name || stockLabels[i];
+    document.querySelector('#car-tune-selector [data-car="' + i + '"]').textContent = carLabels[i];
+    f1RowNodes.get(i)?.remove();
+    f1RowNodes.delete(i);
+    if (restoringCars) return;
+    state.focusCar = state.tuneCar = i;
+    updateFocusCarBtn();
+    resetToGarage();
+  },
+});
+
 // --- Boot Rapier3D WASM ---
 async function boot() {
   await RAPIER.init();
@@ -2048,6 +2089,8 @@ async function boot() {
     world.integrationParameters.numSolverIterations = 12;
     world.integrationParameters.numAdditionalFrictionIterations = 4;
   }
+  await workshop.restore();
+  restoringCars = false;
   loadingOverlay.classList.add('hidden');
   loadTrack('hotwheels');
   requestAnimationFrame(animate);

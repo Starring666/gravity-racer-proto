@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=150" />
+  <link rel="stylesheet" href="./style.css?v=177" />
   <script type="importmap">
     {
       "imports": {
@@ -56,6 +56,7 @@
         <button id="btn-night" class="chip-btn" title="手动切换日间 / 夜间模式">☀️ 日间</button>
       </div>
       <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫当前跟拍车辆本圈进站换胎 (B)">BOX 进站</button>
+      <button id="btn-studio" class="chip-btn" title="选车、导入模型与调节切面">晶面工坊</button>
       <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
       <button id="btn-toggle-panel" class="chip-btn" title="展开/折叠右侧调校面板">收起调校 ▸</button>
     </div>
@@ -288,12 +289,22 @@
     </div>
   </aside>
 
+  <dialog id="workshop" aria-label="晶面工坊">
+    <div class="studio-bar">
+      <button type="button" id="studio-close">‹ 返回赛道</button>
+      <label>装配到 <select id="studio-slot"></select></label>
+      <span id="studio-status" role="status"></span>
+      <button type="button" id="studio-restore">恢复原车</button>
+      <button type="button" id="studio-apply" disabled>装车并返回</button>
+    </div>
+  </dialog>
+
   <!-- Update Announcement Modal (pops up on every refresh to confirm live GitHub Pages version) -->
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v0.8</span>
-        <span class="notice-time" id="notice-time">2026-12-14</span>
+        <span class="notice-ver" id="notice-ver">v1.77</span>
+        <span class="notice-time" id="notice-time">2026-12-23</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
       <ul id="notice-list" class="notice-list"></ul>
@@ -301,6 +312,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=176"></script>
+  <script type="module" src="./src/main.js?v=177"></script>
 </body>
 </html>

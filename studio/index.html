@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravity Lab · 晶面工坊 V4</title>
+<style>
+*{box-sizing:border-box}body{--paper:#f6f6f2;--edge:#dfdfda;--orange:#e04b26;--ink:#1d201e;--soft:#666b66;margin:0;background:var(--paper);font:14px Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+button,select,input{font:inherit;color:inherit;accent-color:var(--orange)}button,select{border:none;background:none;font-size:13px;cursor:pointer;padding:9px 12px;border-radius:9px;transition:background .16s}
+button:not(.active):hover,select:hover{background:#e7e7e2}button:active{transform:scale(.98)}button:disabled{cursor:wait;opacity:.52}
+header,.line,.row,nav{display:flex;align-items:center;gap:10px}.line,header{justify-content:space-between}header{height:72px;background:white;border-bottom:1px solid var(--edge);padding:0 3.4%}
+.brand{font:italic 900 22px/1 Arial;letter-spacing:-.9px}.mark{width:32px;height:20px;margin:0 3px;transform:skew(-22deg);background:linear-gradient(90deg,var(--orange) 26%,transparent 26% 37%,var(--orange) 37% 63%,transparent 63% 74%,var(--orange) 74%)}
+.sub{border-left:1px solid var(--edge);margin-left:9px;padding-left:16px}.sub b{font-weight:500}.dot{width:7px;height:7px;background:#31856c;display:inline-block;border-radius:100%;margin-right:6px}small,.small{font:12px/1.6 Arial,"Noto Sans CJK SC",sans-serif;color:var(--soft)}
+.outline{border:1px solid var(--edge)}
+main{width:94%;max-width:1680px;margin:23px auto;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px}
+.left{display:flex;flex-direction:column;gap:17px;min-width:0}.card{border:1px solid var(--edge);border-radius:17px;background:white;overflow:hidden}
+#stage{position:relative;background:radial-gradient(ellipse at 50% 47%,white 15%,#f4f4f0 62%,#e6e6df 100%);height:clamp(490px,61vh,800px);flex:1 0 auto;isolation:isolate}
+#stage canvas{cursor:grab;position:absolute;inset:0}#stage canvas:active{cursor:grabbing}
+.caption{position:absolute;left:26px;top:26px;pointer-events:none}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,2vw,34px);letter-spacing:-1.2px;margin:6px 0 3px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h2{font-size:17px}h3{font-size:14px}.mono,output{font:12px "DejaVu Sans Mono",monospace;letter-spacing:.1px}.orange{color:var(--orange)}.caption .mono{letter-spacing:1px;font-weight:bold}
+nav{background:#fffffff2;backdrop-filter:blur(10px);padding:4px;gap:1px;border-radius:12px;box-shadow:0 3px 15px #2528210a;position:absolute;z-index:2;white-space:nowrap}
+nav button{padding:8px 14px}nav .active,.dark,.dark:hover{background:var(--ink);color:white}
+#mode{right:20px;top:22px}#views{bottom:20px;left:50%;transform:translateX(-50%)}#views button{padding:8px 12px}
+#spin{position:absolute;bottom:24px;right:19px;background:#ffffffb8}
+#spin.on{color:var(--orange)}#helper{position:absolute;bottom:31px;left:23px;pointer-events:none}
+#divider{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:50%;box-shadow:0 0 4px #0003;touch-action:none;cursor:ew-resize}
+#divider:after{content:"‹　›";white-space:nowrap;font:bold 16px/34px Arial;position:absolute;width:34px;height:34px;border-radius:50%;color:var(--ink);background:white;top:54%;left:-16px;box-shadow:0 3px 9px #191c1c24;text-align:center}
+#divider:before{content:"";position:absolute;left:-13px;right:-13px;top:0;bottom:0}
+.library{padding:15px 18px 17px}.library .line{margin-bottom:11px}
+#library{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+.thumb{font-size:12px;overflow:hidden;position:relative;background:#f5f5f2;padding:0 0 10px;white-space:nowrap;border:1.5px solid transparent;border-radius:11px}.thumb img{display:block;width:100%;aspect-ratio:1.94;object-fit:cover;mix-blend-mode:multiply}
+.thumb.active{border-color:var(--orange);color:#c6401d;background:#fff8f3}.thumb b{font-weight:500}
+aside{padding:20px 21px;display:flex;flex-direction:column;gap:15px}aside>.line:first-child button{padding:4px 6px}section.rule{padding-top:16px;border-top:1px solid #ecece6}
+#metrics{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:13px 15px;background:#f5f5f1;border-radius:11px}
+#metrics b{display:block;font:bold 21px Arial;letter-spacing:-.6px;margin:3px 0}
+#metrics small{display:block;font-size:12px}#metrics .bottom{grid-column:span 2;border-top:1px solid var(--edge);padding-top:9px}
+select{padding:6px 5px;font-size:12px;max-width:145px;background:var(--paper)}#swatches{margin-top:12px;justify-content:space-between;gap:4px}
+.swatch{padding:0;border:1px solid #79797145;background:var(--c);width:24px;height:24px;border-radius:50%}
+.swatch.active{outline:1.5px solid #555;outline-offset:3px}.swatch:not(.active):hover{background:var(--c);outline:1px solid #999;outline-offset:2px}
+#color{width:29px;height:27px;cursor:pointer;border:none;background:none;padding:0}
+.range{display:block;margin-bottom:18px}.range:last-child{margin-bottom:6px}.range input{width:100%;display:block;height:5px;cursor:pointer;margin:13px 0 0}.range span{font-size:13px}.range output{color:#434842}
+#actions{display:flex;flex-direction:column;gap:10px;margin-top:auto}
+#actions button{width:100%;padding:12px}.primary{background:var(--orange);color:white;font-weight:bold;font-size:15px}.primary:hover{background:#c94221}
+#source{line-height:1.65;min-height:40px}.overlay{position:absolute;inset:0;background:#fff9;backdrop-filter:blur(5px);z-index:4;text-align:center;align-content:center}.overlay strong:before{content:"";display:block;height:25px;width:25px;border-radius:50%;border:3px solid #bbb9;border-top-color:var(--orange);margin:0 auto 12px;animation:rot 1s linear infinite}@keyframes rot{to{transform:rotate(360deg)}}
+dialog{border:0;border-radius:16px;padding:24px;max-width:min(620px,94%);line-height:1.7;color:var(--ink)}
+dialog p,dialog h3{margin:13px 0}dialog::backdrop{background:#0005}a{color:var(--orange)}
+#message{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:14px 22px;border-radius:12px;z-index:7}button:focus-visible{outline:2px solid var(--orange)}
+@media(max-width:1240px){#helper{display:none}main{width:96%;grid-template-columns:minmax(0,1fr) 285px}.thumb{font-size:11px}#library{gap:5px}#spin{right:12px}aside{padding:18px}.library{padding:14px 13px}#views button{padding:8px 9px}}
+@media(max-width:980px){main{display:flex;flex-direction:column;margin:12px auto;gap:12px}.left{gap:12px}#stage{height:clamp(370px,68vw,560px)}#library{grid-template-columns:repeat(6,1fr)}#sliders{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}.range{margin:12px 0}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}aside>.line,#sliders,#actions{grid-column:span 2}.sub,header small{display:none}#source{min-height:0}#assignment{grid-column:span 2}#metrics b{font-size:18px}#actions{flex-direction:row}}
+@media(max-width:640px){header{height:58px}.mark{height:15px;width:25px}.brand{font-size:17px}header .row{gap:5px}header button{font-size:12px;padding:8px}#library{grid-template-columns:repeat(3,1fr)}.thumb{font-size:11px;padding-bottom:6px}.library{padding:12px}.thumb img{height:56px;object-fit:contain}.caption{top:12px;left:15px}.caption .mono{font-size:10px}h1{font-size:19px;max-width:90vw}.caption small{display:none}#mode{top:70px;right:auto;left:14px}nav button{font-size:12px;padding:6px 10px}#stage{height:386px}#stage canvas{transform:translateY(17px)}#views{bottom:14px}#spin{right:11px;top:21px;bottom:auto;font-size:12px}#views button{padding:8px 10px}aside{display:flex;gap:14px}#metrics{grid-template-columns:1fr 1fr}#metrics .bottom{grid-column:span 2}#actions{margin-top:3px}#stage .overlay{font-size:12px}h2{font-size:15px}}
+#labels{position:absolute;inset:0;pointer-events:none}#labels span{padding:6px 11px;background:#ffffffdd;border:1px solid #e5e5df;border-radius:7px;position:absolute;left:16px;top:47%;font:12px monospace}#labels span+span{left:auto;right:16px;color:var(--orange)}
+#mode button{padding:9px 10px}.range{margin-bottom:14px}.range input{margin-top:11px}
+#partSetting{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--soft);gap:5px}#scope{color:#a63c22;padding:4px 5px;max-width:145px}
+#assignment{margin-bottom:-8px}#source{min-height:0}
+@media(max-width:640px){#mode button{font-size:11px;padding:6px 8px}#labels span{top:80%}}
+@media(max-width:440px){header .brand{font-size:14px}header .mark{display:none}#views button{padding:8px 6px}#mode button{padding:6px}h1{max-width:62vw}#spin{top:14px}.caption{max-width:64%}}
+h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(47vw,410px)}
+#message{max-width:95vw;width:max-content}
+@media(min-width:981px) and (min-height:610px) {
+ header{height:58px}
+ main{margin:14px auto;height:calc(100dvh - 86px);grid-template-rows:minmax(0,1fr)}
+ .left{gap:12px}#stage{height:auto;flex:1;min-height:0}
+ aside{overflow-y:auto;scrollbar-width:thin;}
+ .library{padding:12px 16px}.library .line{margin-bottom:8px}
+ .thumb img{height:clamp(49px,8vh,94px);object-fit:contain}
+ .thumb{padding-bottom:6px}
+}
+@media(min-width:981px) and (max-height:750px){
+ .caption{top:14px;left:18px}.caption small{display:none}#views{bottom:10px}#spin{bottom:13px}#helper{bottom:21px}
+}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js"}}</script>
+<header><div class="row"><i class="mark"></i><b class="brand">GRAVITY LAB</b><span class="sub">晶面工坊 V4</span></div>
+<div class="row"><small><i class="dot"></i>本机处理 · 模型不上传</small><button id="help">使用说明</button><button class="dark" id="open">＋ 导入模型</button></div></header>
+<main><div class="left"><section id="stage" class="card">
+<div id="labels" hidden><span>V3</span><span>V4</span></div><div id="divider" hidden role="slider" aria-label="对比分界" tabindex="0" aria-valuemin="0" aria-valuemax="100"></div>
+<div class="caption"><b class="mono orange">FACET STUDIO　/　04</b><h1 id="name">晶面工坊 V4</h1><small id="tag"></small></div>
+<nav id="mode"><button>原模型</button><button>原车对比</button><button class="active">V4 晶面</button><button>V3 对比</button></nav>
+<nav id="views"><button class="active">透视</button><button>正面</button><button>侧面</button><button>车尾</button><button>俯视</button><button>线框</button></nav>
+<button id="spin">↻　旋转</button><small id="helper">单击选件 · 拖动旋转</small>
+<div class="overlay" id="loading"><strong id="task">正在加载模型…</strong></div>
+</section>
+<section class="library card"><div class="line"><h2>样车库</h2><small>选择样车或拖入 GLB / OBJ</small></div><div id="library"></div></section></div>
+<aside class="card"><div class="line"><h2>风格调校</h2><button id="reset">↺ 重置</button></div>
+<div id="metrics"><div><small>原始三角面</small><b id="before">—</b></div><div><small>生成三角面</small><b class="orange" id="after">—</b></div><div class="line bottom"><small>实际减面比例</small><output id="ratio">—</output></div></div>
+<section class="rule" id="sliders"></section>
+<section class="rule"><div class="line"><h3>车漆与材质</h3><select id="style" aria-label="材质风格"><option value="crystal">晶面清漆</option><option value="stock">沿用原色</option><option value="clay">素模检查</option></select></div>
+<div id="swatches" class="row"><input type="color" id="color" aria-label="自定义车漆"></div>
+</section>
+<div class="line" id="assignment"><select aria-label="选中零件" id="part" style="width:58%"></select><select aria-label="零件材质" id="role" style="width:40%"></select></div>
+<div id="partSetting"><span>当前零件的切面</span><select id="scope"><option value="">跟随全车</option><option value="30">精细 · 30%</option><option value="65">均衡 · 65%</option><option value="88">宽阔 · 88%</option><option value="0">保留 V3</option></select></div><small id="source"></small>
+<div id="actions"><button id="save" class="outline">保存视图 PNG</button><button id="export" class="primary">导出晶面模型　↓</button></div>
+</aside></main>
+<input type="file" id="file" hidden accept=".glb,.obj">
+<div id="message" hidden></div>
+<dialog id="info"><div class="line"><h2>晶面工坊 V4</h2><button onclick="this.closest('dialog').close()" class="outline">关闭</button></div>
+<p>导入含内嵌贴图的静态 GLB 或纯几何 OBJ。模型长轴自动对齐，若前后相反可点击下方按钮。建议使用分件、材质有名称的模型。没有分件的贴图车会按主色估算漆面，可能误染相同颜色的零件。OBJ 不读取外置 MTL。</p>
+<button class="dark" id="reverse">调换车头和车尾</button>
+<p>“切面尺度”控制相邻面合并的范围，设为 0 使用旧版算法。选中零件后可覆盖单件尺度。合并针对车漆、玻璃、饰板和整车贴图，灯组与车轮保持独立。线框显示底层三角形，多块三角形可以共享一个切面的反光方向。</p><p>点击模型任一零件，右侧会显示该零件和材质。可手动将误识别的网格改为车漆、玻璃、灯组或其他材质。一体式车模只能整件调整。</p><p>“基础留面率”是大面积车身的目标，灯组、轮胎、轮毂与贴图边界会额外保留三角形。特征线保护调高时细节更多，超过 92% 会锁定检测到的锐角顶点。晶面强度控制相邻切面的反光差异，玩具比例联动轮拱、轮距、车宽和车顶。单块车身的轮轴位置是估计值。</p>
+<p>“原车对比”和“V3 对比”分别在左侧显示原车和旧版算法，右侧均为 V4。拖动中间的分界线可检查差异。导出为静态 GLB，统一参考车长为 4 个单位。保留原色时使用原模型基础材质，弱化法线纹理。隐藏骨骼、动画、灯光、相机不导出。装车后，原文件和晶面模型仅保存在本浏览器。恢复原车会移除该车位的本地记录。切换前请导出要单独保留的模型。</p>
+<h3>样车与许可</h3><div id="credits" class="small"></div>
+<p class="small">引擎使用 Three.js、meshoptimizer 与 Draco。许可见 <a href="vendor/three.txt" target="_blank">Three.js</a>、<a href="vendor/meshoptimizer.txt" target="_blank">meshoptimizer</a>、<a href="vendor/draco.txt" target="_blank">Draco</a>。样车用于减面、比例和材质修改演示，品牌归各权利人所有。</p></dialog>
+<script type="module" src="./studio.js?v=177"></script></html>
