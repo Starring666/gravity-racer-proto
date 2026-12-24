@@ -3,11 +3,11 @@ import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=183';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=182';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=183';
 import { GhostSystem } from './ghost.js?v=183';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=183';
+import { LATEST_BUILD } from './changelog.js?v=184';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -99,7 +99,11 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   }
 });
 
+// The attitude overlay depends only on vehicle orientation and canvas size.
+const hudOrientation = new THREE.Quaternion();
+let hudVisible = false;
 function resizeHud() {
+  hudVisible = false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   hudCanvas.width = Math.floor(window.innerWidth * dpr);
   hudCanvas.height = Math.floor(window.innerHeight * dpr);
@@ -144,6 +148,7 @@ for (const sl of nightSkyLights) {
 }
 
 function applyDayNightMode() {
+  invalidateShadows();
   const isNight = !!state.nightMode;
   sunlitGallery.setNightMode(isNight);
   if (currentTrack && currentTrack.setNightMode) {
@@ -656,6 +661,7 @@ function resetToGarage() {
   state.wasFlipped = false;
   state.stallTimer = 0;
   raceComplete = false;
+  stoppedTime = 0;
   fastestLap = { carIdx: -1, time: Infinity };
   const startS0 = currentTrack ? currentTrack.spline.startS : 5;
   for (let i = 0; i < carRaceStates.length; i++) {
@@ -693,6 +699,7 @@ function resetToGarage() {
   crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
   rebuildCar();
+  invalidateShadows();
   updateF1Leaderboard();
   updateAiStrategyUI();
 }
@@ -703,6 +710,7 @@ function launchRace() {
     return;
   }
   resetToGarage();
+  lastTime = performance.now(); // Do not count time spent parked as racing time.
   state.mode = 'racing';
   if (currentTrack.spline.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
@@ -861,7 +869,7 @@ const _camTargetUp = new THREE.Vector3();
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   if (state.camMode === 4) {
     updateFreeCam(dt);
-    return;
+    return flightKeys.some(key => state.keys[key]);
   }
 
   const fr = currentTrack.spline.sampleInto
@@ -933,6 +941,16 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
   camera.up.copy(camUpSmooth);
   camera.updateProjectionMatrix();
   camera.lookAt(camLookSmooth);
+  // Keep easing after switching views. Sleep only once the residual motion
+  // is subpixel, independent of display refresh rate and shader warm-up.
+  return Math.abs(camSmoothLat - rawLat) > 0.0001 ||
+    Math.abs(camSmoothUp - rawUp) > 0.0001 ||
+    Math.abs(camOffTrackBlend - targetOffTrack) > 0.00001 ||
+    Math.abs(camSmoothFov - targetFov) > 0.001 ||
+    camUpSmooth.distanceToSquared(_camTargetUp) > 1e-10 ||
+    camDirT.distanceToSquared(fr.T) > 1e-10 ||
+    camDirU.distanceToSquared(fr.U) > 1e-10 ||
+    camDirR.distanceToSquared(fr.R) > 1e-10;
 }
 
 // --- Main Loop ---
@@ -940,7 +958,8 @@ let lastTime = performance.now();
 const FIXED_DT = 1 / 120;
 let accumulator = 0;
 let f1BoardAccum = 0;
-let hudFrameCount = 0;
+let stoppedTime = 0;
+const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
 const carPosScratch = CAR_META.map(() => new THREE.Vector3());
 const carPosActive = [false, false, false, false, false];
@@ -958,12 +977,54 @@ const _hudUp = new THREE.Vector3();
 const _hudRight = new THREE.Vector3();
 const _zeroVec = new THREE.Vector3();
 
-function animate(now) {
-  requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
+function updateAttitude(rotation) {
+  const visible = state.camMode !== 4;
+  if (visible === hudVisible && (!visible || rotation.equals(hudOrientation))) return;
+  hudVisible = visible;
+  hudOrientation.copy(rotation);
+  _hudFwd.set(1, 0, 0).applyQuaternion(rotation);
+  _hudUp.set(0, 1, 0).applyQuaternion(rotation);
+  _hudRight.set(0, 0, 1).applyQuaternion(rotation);
+  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible);
+}
 
-  if (tunnel.open || !currentTrack) return;
+// Coalesce inputs and late texture loads. A parked, settled scene needs no
+// frame loop. On GP tracks only the animated boost rail needs a slow tick.
+let pendingFrame = null;
+let pulseTimer = null;
+let wasMoving = false;
+renderer.shadowMap.autoUpdate = false;
+
+function requestFrame() {
+  if (!currentTrack || tunnel.open || document.hidden || pendingFrame !== null) return;
+  clearTimeout(pulseTimer);
+  pulseTimer = null;
+  pendingFrame = requestAnimationFrame(animate);
+}
+
+function invalidateShadows() {
+  renderer.shadowMap.needsUpdate = true;
+  requestFrame();
+}
+
+function suspendFrames() {
+  if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
+  clearTimeout(pulseTimer);
+  pendingFrame = pulseTimer = null;
+}
+
+function resumeFrames() {
+  lastTime = performance.now();
+  requestFrame();
+}
+
+function animate(now) {
+  pendingFrame = null;
+  if (tunnel.open || document.hidden || !currentTrack) return;
+  const elapsed = Math.max(0, (now - lastTime) / 1000);
+  const dt = Math.min(0.05, elapsed);
+  lastTime = now;
+  let cameraMoving = false;
 
   const activeIndicesNow = getActiveCarIndices();
   if (state.mode === 'racing' && !worldPoisoned) {
@@ -1114,7 +1175,7 @@ function animate(now) {
     const totalLaps = currentTrack.spline.totalLaps || 1;
     const lapLen = currentTrack.spline.length;
     const finS = currentTrack.spline.finishS;
-    const activeIndices = getActiveCarIndices();
+    const activeIndices = activeIndicesNow;
     for (const idx of activeIndices) {
       const rs = carRaceStates[idx];
       const tel = rs.telemetry;
@@ -1198,7 +1259,6 @@ function animate(now) {
       const viewHintS = getCarSByIdx(viewIdx);
       const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
       const viewSpeed = getCarSpeedByIdx(viewIdx);
-      const viewTel = carRaceStates[viewIdx].telemetry;
 
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = String(Math.round(viewSpeed));
@@ -1212,10 +1272,13 @@ function animate(now) {
       if (hudProgressCar) {
         const cName = CAR_META[viewIdx].name;
         const curLap = Math.min(totalLaps, carRaceStates[viewIdx].lap);
-        hudProgressCar.textContent = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
+        const label = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
+        if (hudProgressCar.textContent !== label) hudProgressCar.textContent = label;
       }
-      if (hudProgressPct) hudProgressPct.textContent = `${Math.round(pct)}%`;
-      hudDist.textContent = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
+      const percent = `${Math.round(pct)}%`;
+      if (hudProgressPct && hudProgressPct.textContent !== percent) hudProgressPct.textContent = percent;
+      const distance = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
+      if (hudDist.textContent !== distance) hudDist.textContent = distance;
 
       if (ghostS !== null) {
         const gPct = Math.min(100, Math.max(0, ((ghostS - startOffset) / totalD) * 100));
@@ -1226,15 +1289,21 @@ function animate(now) {
       }
 
       updateCamera(dt, viewPos, viewSpeed, viewS);
-      _hudFwd.set(1, 0, 0).applyQuaternion(viewQuat);
-      _hudUp.set(0, 1, 0).applyQuaternion(viewQuat);
-      _hudRight.set(0, 0, 1).applyQuaternion(viewQuat);
-      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
+      updateAttitude(viewQuat);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = '0';
       if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
+    }
+
+    // Let the existing finish brakes run until the whole grid has stopped.
+    // Never throttle a live lap or stop a car as it crosses the line.
+    if (raceComplete) {
+      const stopped = activeIndices.every(i => carRaceStates[i].status === 'dnf' ||
+        (carSpeeds[i] < 0.6 && carRaceStates[i].telemetry?.groundedCount >= 2));
+      stoppedTime = stopped ? stoppedTime + dt : 0;
+      if (stoppedTime >= 1) state.mode = 'finished';
     }
 
     f1BoardAccum += dt;
@@ -1247,27 +1316,34 @@ function animate(now) {
     const viewIdx = carEntities[state.focusCar]
       ? state.focusCar
       : activeIndicesNow.find((i) => carEntities[i]);
-    const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
+    const viewCar = carRaceStates[viewIdx]?.status !== 'dnf' ? carEntities[viewIdx] : null;
     if (viewCar) {
       const pos = viewCar.rootGroup.position;
-      const q = viewCar.rootGroup.quaternion;
-      _hudFwd.set(1, 0, 0).applyQuaternion(q);
-      _hudUp.set(0, 1, 0).applyQuaternion(q);
-      _hudRight.set(0, 0, 1).applyQuaternion(q);
-      const viewHintS = getCarSByIdx(viewIdx);
-      const viewS = currentTrack.spline.findNearestS(pos, viewHintS);
-      updateCamera(dt, pos, 0, viewS);
-      drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, state.camMode !== 4);
+      const viewS = currentTrack.spline.findNearestS(pos, getCarSByIdx(viewIdx));
+      cameraMoving = updateCamera(dt, pos, 0, viewS);
+      updateAttitude(viewCar.rootGroup.quaternion);
+    } else if (state.camMode === 4) {
+      cameraMoving = updateCamera(dt, _zeroVec, 0, 0);
     }
   }
 
   crystalFX.update(dt);
   pitDirector.begin(dt, state, carEntities);
+  const moving = state.mode === 'racing' || pitDirector.previewCar !== null;
+  // The light is fixed in world space. Camera motion and UV animation
+  // do not invalidate its depth map. Restore parked shadows after service.
+  if (moving || wasMoving) renderer.shadowMap.needsUpdate = true;
+  wasMoving = moving;
   try {
-    currentTrack.updateDynamics(dt, carEntities, state.nightMode, pitDirector);
+    const visualDt = moving ? dt : Math.min(0.25, elapsed);
+    currentTrack.updateDynamics(visualDt, carEntities, state.nightMode, pitDirector);
     renderer.render(scene, pitDirector.camera(camera));
   } finally {
     currentTrack.restoreServicePoses();
+  }
+  if (moving || cameraMoving) requestFrame();
+  else if (currentTrack.hasIdleAnimation(camera, carEntities)) {
+    pulseTimer = setTimeout(requestFrame, 1000 / 12);
   }
 }
 
@@ -2130,8 +2206,26 @@ document.getElementById('btn-tunnel').onclick = () => {
   if (!currentTrack || tunnel.open) return;
   pitDirector.stop();
   state.keys = {};
+  suspendFrames();
   lab.open(state.focusCar, state.mode !== 'garage', carEntities);
 };
+
+// Capture also covers the mobile pad, whose handlers stop propagation.
+for (const event of ['click', 'input', 'keydown', 'pointerdown', 'wheel', 'resize']) {
+  window.addEventListener(event, requestFrame, {capture:true, passive:true});
+}
+window.addEventListener('mousemove', () => {
+  if (state.freeCam.dragging) requestFrame();
+});
+renderer.domElement.addEventListener('touchmove', () => {
+  if (state.camMode === 4) requestFrame();
+}, {passive:true});
+window.addEventListener('blur', () => { state.keys = {}; state.freeCam.dragging = false; });
+document.addEventListener('visibilitychange', () => document.hidden ? suspendFrames() : resumeFrames());
+window.addEventListener('pageshow', resumeFrames);
+tunnel.addEventListener('close', resumeFrames);
+renderer.domElement.addEventListener('webglcontextrestored', invalidateShadows);
+THREE.DefaultLoadingManager.onLoad = requestFrame;
 
 // --- Boot Rapier3D WASM ---
 async function boot() {
@@ -2145,7 +2239,6 @@ async function boot() {
   garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
   loadTrack('hotwheels');
-  requestAnimationFrame(animate);
 }
 
 boot().catch((err) => {

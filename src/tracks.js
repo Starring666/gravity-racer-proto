@@ -1038,6 +1038,45 @@ export function buildTrackSpline(id, pitCars = null) {
   return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pitZone, getPitExtraWidth, pts, ds, sample, sampleInto, findNearestS, minY };
 }
 
+// The road is welded and shaded as one surface. Give consecutive index
+// ranges their own culling bounds while sharing the original GPU buffers.
+// The Rapier collision mesh stays continuous and independent.
+function addRoadSections(group, source, material) {
+  const indices = source.index.array;
+  const position = source.getAttribute('position');
+  const point = new THREE.Vector3();
+  const section = 2048 * 3;
+  for (let first = 0; first < indices.length; first += section) {
+    const count = Math.min(section, indices.length - first);
+    const geo = new THREE.BufferGeometry();
+    for (const [key, attribute] of Object.entries(source.attributes)) geo.setAttribute(key, attribute);
+    geo.setIndex(source.index);
+    geo.setDrawRange(first, count);
+    const bounds = new THREE.Box3();
+    for (let i = first; i < first + count; i++) {
+      bounds.expandByPoint(point.fromBufferAttribute(position, indices[i]));
+    }
+    geo.boundingBox = bounds;
+    geo.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+}
+
+// Repeated fixed details share a primitive and material. Small local batches
+// still let Three.js skip whole stretches of structures behind the camera.
+function addInstances(group, geometry, material, transforms, cast, receive, batch = 16) {
+  for (let first = 0; first < transforms.length; first += batch) {
+    const count = Math.min(batch, transforms.length - first);
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    for (let i = 0; i < count; i++) mesh.setMatrixAt(i, transforms[first + i]);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+    group.add(mesh);
+  }
+}
+
 /**
  * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
  * AND returns the exact matching Rapier3D Trimesh collider!
@@ -1251,10 +1290,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     side: THREE.DoubleSide,
   });
 
-  const trackMesh = new THREE.Mesh(trackGeo, trackMat);
-  trackMesh.castShadow = true;
-  trackMesh.receiveShadow = true;
-  group.add(trackMesh);
+  addRoadSections(group, trackGeo, trackMat);
 
   // Rapier3D Fixed Trimesh Collider:
   // 启用 ORIENTED（单面外法线，彻底杜绝跳桥落地车头穿入 30cm 空心桥面内部后被顶面反方向死锁夹住！）
@@ -1277,49 +1313,36 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     roughness: 0.65,
     metalness: 0.35,
   });
+  const pillars = [];
   const pillarStep = trackId === 'mega2k' ? 50 : 20;
   for (let s = 12; s < spline.length - 8; s += pillarStep) {
     const fr = spline.sample(s);
     if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
     const h = fr.pos.y - deckThick - floorY;
     if (h < 1.0) continue;
-    const pGeo = new THREE.CylinderGeometry(0.24, 0.28, h, 12);
-    const pMesh = new THREE.Mesh(pGeo, pillarMat);
-    pMesh.position.set(fr.pos.x, floorY + h * 0.5, fr.pos.z);
-    pMesh.castShadow = true;
-    pMesh.receiveShadow = true;
-    group.add(pMesh);
+    pillars.push(new THREE.Matrix4().makeScale(1, h, 1)
+      .setPosition(fr.pos.x, floorY + h * 0.5, fr.pos.z));
   }
+  addInstances(group, new THREE.CylinderGeometry(0.24, 0.28, 1, 12), pillarMat, pillars, true, true, 8);
 
   // Distance Arches every 50m + Finish Gate Arch
   const archDarkMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.45, metalness: 0.5 });
   const archRedMat = new THREE.MeshStandardMaterial({ color: 0xe63b22, roughness: 0.35, metalness: 0.3 });
 
+  const posts = [], beams = [];
   function addGateArch(s, isFinish) {
     const fr = spline.sample(s);
     const locOutHW = hw * (fr.widthMult || 1.0) + railThick;
     const gateH = isFinish ? 4.4 : 3.6;
     const postR = isFinish ? 0.24 : 0.16;
-    const gateGroup = new THREE.Group();
-    gateGroup.position.copy(fr.pos);
-
-    const basis = new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R);
-    gateGroup.quaternion.setFromRotationMatrix(basis);
-
+    const basis = new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R).setPosition(fr.pos);
     for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(postR * 2, gateH, postR * 2), archDarkMat);
-      post.position.set(0, gateH * 0.5, side * (locOutHW + postR));
-      post.castShadow = true;
-      gateGroup.add(post);
+      posts.push(basis.clone()
+        .multiply(new THREE.Matrix4().makeTranslation(0, gateH * 0.5, side * (locOutHW + postR)))
+        .scale(new THREE.Vector3(postR * 2, gateH, postR * 2)));
     }
-    const beam = new THREE.Mesh(
-      new THREE.BoxGeometry(isFinish ? 0.55 : 0.32, isFinish ? 0.72 : 0.32, (locOutHW + postR * 2) * 2),
-      archRedMat
-    );
-    beam.position.set(0, gateH, 0);
-    beam.castShadow = true;
-    gateGroup.add(beam);
-    group.add(gateGroup);
+    beams.push(basis.multiply(new THREE.Matrix4().makeTranslation(0, gateH, 0))
+      .scale(new THREE.Vector3(isFinish ? 0.55 : 0.32, isFinish ? 0.72 : 0.32, (locOutHW + postR * 2) * 2)));
   }
 
   const archStep = trackId === 'mega2k' ? 100 : 50;
@@ -1328,14 +1351,20 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
+  const gateBox = new THREE.BoxGeometry();
+  addInstances(group, gateBox, archDarkMat, posts, true, false, 8);
+  addInstances(group, gateBox, archRedMat, beams, true, false, 4);
 
   // Dynamic controllers populated below for live Pit Traffic Lights, Automated Service & Fiber-Optic Boost Pulse!
   const pitBayControllers = [];
   const nightPitGlows = []; // { mat, dayIntensity, nightIntensity }
   const nightPitLights = []; // Real permanent soft Le Mans pit-apron PointLights (ON in Night Mode)
   let boostFiberTexRef = null;
+  const pulseBounds = [];
+  const frustum = new THREE.Frustum();
+  const projectionView = new THREE.Matrix4();
 
-  const pitTex = getPitComplexTextures();
+  const pitTex = spline.pitZone || spline.boostZones.length ? getPitComplexTextures() : null;
 
   // --- Right-Side 2-Lane Parallel F1 Pit Lane + Textured 2-Story P-Room Pit Building + Live Dynamics! ---
   if (spline.pitZone) {
@@ -1452,6 +1481,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const ptAt = (fr, rOff, uOff) =>
       fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
 
+    const apron = [], dashes = [];
+    const flatRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     const pitSegStep = 0.5;
     let dashToggle = 0;
     for (let ps = pz.entryStart; ps < pz.exitEnd - 0.05; ps += pitSegStep) {
@@ -1497,24 +1528,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       if (sMid >= pz.laneStart && sMid <= pz.laneEnd) {
         // Extend Working Lane apron flush right up to the P-Room garage threshold (ZERO gap!)
         const workW = (pz.totalWidth - pz.dividerOffset) + 0.45;
-        const workOverlay = new THREE.Mesh(new THREE.PlaneGeometry(segLen + 0.04, workW), pitWorkMat);
-        workOverlay.position.copy(fr.pos)
-          .addScaledVector(fr.R, mainHW + pz.dividerOffset + workW * 0.5)
-          .addScaledVector(fr.U, 0.015);
-        workOverlay.quaternion.copy(qSeg);
-        workOverlay.rotateX(-Math.PI / 2);
-        workOverlay.receiveShadow = true;
-        group.add(workOverlay);
-
-        if ((dashToggle++ % 3) < 2) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.85, 0.13), whiteDashMat);
-          dash.position.copy(fr.pos)
-            .addScaledVector(fr.R, mainHW + pz.dividerOffset)
-            .addScaledVector(fr.U, 0.022);
-          dash.quaternion.copy(qSeg);
-          dash.rotateX(-Math.PI / 2);
-          group.add(dash);
-        }
+        qSeg.multiply(flatRotation);
+        const place = (offset, lift, length, width) => new THREE.Matrix4().compose(
+          fr.pos.clone().addScaledVector(fr.R, mainHW + pz.dividerOffset + offset).addScaledVector(fr.U, lift),
+          qSeg, new THREE.Vector3(length, width, 1));
+        apron.push(place(workW * 0.5, 0.015, segLen + 0.04, workW));
+        if ((dashToggle++ % 3) < 2) dashes.push(place(0, 0.022, segLen * 0.85, 0.13));
       } else if (sMid < pz.laneStart && (wA + wB) > 0.25) {
         const latA = hwA + Math.min(wA * 0.54, pz.fastLaneOffset);
         const latB = hwB + Math.min(wB * 0.54, pz.fastLaneOffset);
@@ -1528,6 +1547,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       }
     }
 
+    const lanePlane = new THREE.PlaneGeometry();
+    addInstances(group, lanePlane, pitWorkMat, apron, false, true, 32);
+    addInstances(group, lanePlane, whiteDashMat, dashes, false, false, 32);
     if (pitEntryLinePos.length > 0) {
       const entryLineGeo = new THREE.BufferGeometry();
       entryLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(pitEntryLinePos, 3));
@@ -1908,6 +1930,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const step = 0.5;
       const nSteps = Math.max(4, Math.ceil((bz.b - bz.a) / step));
       const dsPad = (bz.b - bz.a) / nSteps;
+      let bounds = new THREE.Box3();
       for (let i = 0; i <= nSteps; i++) {
         const sCur = bz.a + i * dsPad;
         const fr = spline.sample(sCur);
@@ -1947,6 +1970,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         const fL = fr.pos.clone().addScaledVector(fr.R, -fiberHW).addScaledVector(fr.U, liftF);
         const fC = fr.pos.clone().addScaledVector(fr.U, liftF + 0.012);
         const fR = fr.pos.clone().addScaledVector(fr.R,  fiberHW).addScaledVector(fr.U, liftF);
+        // Only keep an idle timer if a moving strip can be in view. Include
+        // both ends of every section so a bend cannot lose its animation.
+        bounds.expandByPoint(fL).expandByPoint(fC).expandByPoint(fR);
+        if (i === nSteps || (i > 0 && i % 16 === 0)) {
+          pulseBounds.push(bounds.expandByScalar(0.01));
+          bounds = new THREE.Box3().expandByPoint(fL).expandByPoint(fC).expandByPoint(fR);
+        }
         const uF = (sCur - bz.a) / 5.5;
         fPos.push(fL.x, fL.y, fL.z, fC.x, fC.y, fC.z, fR.x, fR.y, fR.z);
         fUV.push(uF, 0.0, uF, 0.5, uF, 1.0);
@@ -2148,26 +2178,31 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       pitBayControllers.find(bay => bay.carIdx === car.idx)?.setIdentity(car);
     },
     updateDynamics,
+    hasIdleAnimation(camera, cars) {
+      if (pitBayControllers.some(b => cars[b.carIdx]?.isPitRequested())) return true;
+      if (!pulseBounds.length) return false;
+      frustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      return pulseBounds.some(box => frustum.intersectsBox(box));
+    },
     restoreServicePoses() {
       for (const b of pitBayControllers) b.rig.restore();
     },
     dispose() {
       scene.remove(group);
-      group.traverse((child) => {
-        if (child.isMesh) {
-          if (child.isInstancedMesh) child.dispose();
-          if (child.geometry) child.geometry.dispose();
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          for (const m of mats) {
-            if (!m) continue;
-            if (m.map && !m.map._sharedCached) m.map.dispose();
-            if (m.roughnessMap && !m.roughnessMap._sharedCached) m.roughnessMap.dispose();
-            if (m.bumpMap && !m.bumpMap._sharedCached) m.bumpMap.dispose();
-            if (m.emissiveMap && !m.emissiveMap._sharedCached) m.emissiveMap.dispose();
-            m.dispose();
+      const resources = new Set();
+      group.traverse(child => {
+        if (!child.isMesh) return;
+        if (child.isInstancedMesh) child.dispose();
+        resources.add(child.geometry);
+        for (const mat of Array.isArray(child.material) ? child.material : [child.material]) {
+          if (!mat || resources.has(mat)) continue;
+          resources.add(mat);
+          for (const map of [mat.map, mat.roughnessMap, mat.bumpMap, mat.emissiveMap]) {
+            if (map && !map._sharedCached) resources.add(map);
           }
         }
       });
+      for (const resource of resources) resource.dispose();
       try {
         world.removeRigidBody(fixedBody);
       } catch {
