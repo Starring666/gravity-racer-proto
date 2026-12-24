@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Six tapered streamlines in one static mesh. Only the phase and the actual
+// Four tapered streamlines in one static mesh. Only the phase and the actual
 // tow strength change per frame. All dimensions are local to the car.
 export function createDraftFlow(root, profile, carIndex) {
   const { length, width, height, centerX, centerZ, minY } = profile;
@@ -25,10 +25,9 @@ export function createDraftFlow(root, profile, carIndex) {
     }
   }
   for (const side of [-1,1]) {
-    // Split the oncoming flow around the fenders, then lift it over the rear wing.
-    ribbon(side, 0, [[.92,.44,.65],[.48,.52,1.00],[.12,.64,1.14],[-.36,.65,1.15],[-.69,.71,1.07],[-1.02,.91,1.20]], .078, 1);
+    // Keep the roof pair prominent with one faint wisp along each fender.
+    ribbon(side, 0, [[.92,.44,.65],[.48,.52,1.00],[.12,.64,1.14],[-.36,.65,1.15],[-.69,.71,1.07],[-1.02,.91,1.20]], .060, .18);
     ribbon(side, 1, [[.76,.50,.39],[.38,.76,.54],[.05,1.07,.60],[-.30,1.12,.64],[-.54,1.14,.72],[-.90,1.02,.88]], .060, .95);
-    ribbon(side, 2, [[.69,.31,.99],[.37,.33,1.15],[-.10,.37,1.21],[-.48,.42,1.28],[-.84,.61,1.19]], .045, .75);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));

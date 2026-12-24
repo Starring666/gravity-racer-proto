@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createFerrariF40Visual } from './car.js?v=187';
+import { createFerrariF40Visual } from './car.js?v=188';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 const MAX_GHOST_FRAMES = 2400; // 上限 2400 帧（~120s），防止长距离多圈比赛在移动端内存无限增长

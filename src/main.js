@@ -1,14 +1,14 @@
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=187';
+import { createTunnel } from './tunnel.js?v=188';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=187';
-import { GhostSystem } from './ghost.js?v=187';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=188';
+import { GhostSystem } from './ghost.js?v=188';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=187';
+import { LATEST_BUILD } from './changelog.js?v=188';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';

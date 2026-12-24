@@ -1,6 +1,6 @@
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
-import { createDraftFlow } from './draftFlow.js?v=187';
+import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 
