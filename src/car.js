@@ -1,5 +1,6 @@
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
+import { createDraftFlow } from './draftFlow.js?v=187';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 
@@ -1727,27 +1728,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
-  // Minimalist translucent slipstream airflow ribbons (visible ONLY when drafting inside another car's wake!)
-  const draftGroup = new THREE.Group();
-  const draftMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
-    transparent: true,
-    opacity: 0.0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const ribbonGeo = new THREE.PlaneGeometry(3.2, 0.075);
-  for (const side of [-1, 1]) {
-    const r1 = new THREE.Mesh(ribbonGeo, draftMat);
-    r1.position.set(-0.2, 0.28, side * 0.68);
-    r1.rotation.x = Math.PI / 2;
-    const r2 = new THREE.Mesh(ribbonGeo, draftMat);
-    r2.position.set(-0.35, 0.56, side * 0.36);
-    r2.rotation.x = Math.PI / 2;
-    draftGroup.add(r1, r2);
-  }
-  draftGroup.visible = false;
-  rootGroup.add(draftGroup);
+  const updateDraft = options.enableDraft ? createDraftFlow(rootGroup, profile, options.carIdx) : null;
+  let draftStrength = 0;
 
   // Soft Underbody Contact AO Shadow (1 lightweight quad per car -> instant planted weight on desktop & mobile!)
   const contactShadowGeo = new THREE.PlaneGeometry(profile.length * 1.12, profile.width * 1.24);
@@ -2107,6 +2089,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     rootGroup.position.copy(visualPos);
     rootGroup.quaternion.copy(visualQuat);
+    updateDraft?.(dt, draftStrength, _telOut.speedKmh);
 
     upW.set(0, 1, 0).applyQuaternion(visualQuat);
 
@@ -2137,16 +2120,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
-  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH = 0.58, trackSpline = null, otherCarPositions = null, isFinished = false) {
-    const otherList = !otherCarPositions ? [] : (Array.isArray(otherCarPositions) ? otherCarPositions : [otherCarPositions]);
+  function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH, trackSpline, motion, otherList, isFinished) {
     const effTrackHW = trackHalfWidth ? trackHalfWidth * (trackFrame?.widthMult || 1.0) : 0;
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
     body.resetTorques(true);
 
-    const t = body.translation();
+    const t = motion.position;
     const r = body.rotation();
-    const lv = body.linvel();
+    const lv = motion.velocity;
     const av = body.angvel();
     if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.z) || !Number.isFinite(lv.x)) {
       return _telOut;
@@ -2575,32 +2557,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     let draftFactor = 0;
     let effDraftFactor = 0;
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
-    // 尾流区间扩展为 1.7 倍长度（3.8m ~ 52.0m，核心满增益区延展至 23.0m）
-    if (otherList.length > 0 && speed > 5.0 && groundedCount >= 3) {
+    // Both cars must be moving along the chase direction. Use the slower
+    // speed once, so two cars at 75 km/h get a 50% ramp, not 25%.
+    const forwardSpeed = motion.velocity.dot(fwdW);
+    if (otherList.length && forwardSpeed > 50 / 3.6 && groundedCount >= 3) {
       for (let oi = 0; oi < otherList.length; oi++) {
-        toLead.subVectors(otherList[oi], pThree);
+        toLead.subVectors(otherList[oi].position, pThree);
         const distAhead = toLead.dot(fwdW);
         const latGap = Math.abs(toLead.dot(rightW));
         const vertGap = Math.abs(toLead.dot(upW));
         if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
+          const leadSpeed = otherList[oi].velocity.dot(fwdW);
+          const speedGain = THREE.MathUtils.smoothstep(Math.min(forwardSpeed, leadSpeed), 50 / 3.6, 100 / 3.6);
+          if (!speedGain) continue;
           // 尾流效应随距离变远平滑减弱，最远端 (52m) 比峰值弱 20% (1.00 -> 0.80)
           const longF = distAhead < 6.5
             ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.35, 1.0)
             : (1.0 - 0.20 * THREE.MathUtils.clamp((distAhead - 6.5) / 45.5, 0, 1));
           const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
-          const df = longF * Math.pow(latF, 0.75);
+          const df = speedGain * longF * Math.pow(latF, 0.75);
           if (df > draftFactor) draftFactor = df;
         }
       }
-    }
-
-    // 极简透明气流尾流线反馈（仅在尾流加速生效时渐显）
-    if (draftFactor > 0.04) {
-      draftGroup.visible = true;
-      draftMat.opacity = Math.min(0.68, draftFactor * 0.68);
-    } else {
-      draftGroup.visible = false;
-      draftMat.opacity = 0;
     }
 
     if (speed > 0.05) {
@@ -2754,7 +2732,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       // 严格收紧触发区：仅当本车在主赛道上（非维修区）且最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
       if (pitState === 'none' && doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
         for (let oi = 0; oi < otherList.length; oi++) {
-          const otherPos = otherList[oi];
+          const otherPos = otherList[oi].position;
           toLead.subVectors(otherPos, pThree);
           const distAhead = toLead.dot(fwdW);
           const latDiff = Math.abs(toLead.dot(rightW));
@@ -2890,7 +2868,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           if (otherList.length > 0) {
             let maxPinch = 0.0;
             for (let oi = 0; oi < otherList.length; oi++) {
-              toLead.subVectors(otherList[oi], pThree);
+              toLead.subVectors(otherList[oi].position, pThree);
               const longD = Math.abs(toLead.dot(trackFrame.T));
               if (longD < 3.5) {
                 // rubbingWall = +1 (压右墙) 时，旁车在左侧 (toLead·R < 0)；rubbingWall = -1 (压左墙) 时，旁车在右侧 (toLead·R > 0)
@@ -3055,7 +3033,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               let fastLaneBusy = false;
               if (otherList.length > 0 && pitHoldTimer < 0.40) {
                 for (let oi = 0; oi < otherList.length; oi++) {
-                  const oPos = otherList[oi];
+                  const oPos = otherList[oi].position;
                   toLead.subVectors(oPos, pThree);
                   const longOff = toLead.dot(trackFrame.T);
                   if (longOff > -7.5 && longOff < 3.8) {
@@ -3109,7 +3087,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             let minAheadDist = Infinity;
             let aheadTurningRightIntoBox = false;
             for (let oi = 0; oi < otherList.length; oi++) {
-              const oPos = otherList[oi];
+              const oPos = otherList[oi].position;
               toLead.subVectors(oPos, pThree);
               const longAhead = toLead.dot(trackFrame.T);
               if (longAhead > 0.10 && longAhead < scanDist) {
@@ -3205,6 +3183,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     _telOut.wallPressNorm = rubbingWall !== 0
       ? Math.min(2.2, 0.7 + (wallImpulseSum / Math.max(1e-4, mass * dt)) / 42.0 + wallPenDepth * 16.0)
       : 0;
+    draftStrength = effDraftFactor;
     _telOut.draftFactor = draftFactor;
     _telOut.cleanAirTime = cleanAirTime;
     _telOut.iceRemain = iceRemain;

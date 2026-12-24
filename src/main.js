@@ -1,14 +1,14 @@
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=183';
+import { createTunnel } from './tunnel.js?v=187';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=183';
-import { GhostSystem } from './ghost.js?v=183';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=187';
+import { GhostSystem } from './ghost.js?v=187';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=186';
+import { LATEST_BUILD } from './changelog.js?v=187';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -389,7 +389,7 @@ function rebuildCar() {
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { carIdx: idx, facetCar: garage.get(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
+      { carIdx: idx, enableDraft: active.length > 1, facetCar: garage.get(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
     if (state.carConfigs[idx]?.pitSetup?.enabled) {
       pushPitSetupToLiveCar(idx);
@@ -969,7 +969,8 @@ let f1BoardAccum = 0;
 let stoppedTime = 0;
 const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
-const carPosScratch = CAR_META.map(() => new THREE.Vector3());
+// Snapshot every car before applying forces so the tow never depends on update order.
+const carMotion = CAR_META.map(() => ({ position: new THREE.Vector3(), velocity: new THREE.Vector3() }));
 const carPosActive = [false, false, false, false, false];
 const carOthersScratch = [];
 const _stepFrame = {
@@ -1055,8 +1056,8 @@ function animate(now) {
           const idx = activeIndicesNow[i];
           const ent = carEntities[idx];
           if (!ent || carRaceStates[idx].status === 'dnf') continue;
-          const tp = ent.body.translation();
-          carPosScratch[idx].set(tp.x, tp.y, tp.z);
+          carMotion[idx].position.copy(ent.body.translation());
+          carMotion[idx].velocity.copy(ent.body.linvel());
           carPosActive[idx] = true;
         }
 
@@ -1067,9 +1068,9 @@ function animate(now) {
           carOthersScratch.length = 0;
           for (let j = 0; j < activeIndicesNow.length; j++) {
             const oIdx = activeIndicesNow[j];
-            if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carPosScratch[oIdx]);
+            if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carMotion[oIdx]);
           }
-          carS[idx] = currentTrack.spline.findNearestS(carPosScratch[idx], carS[idx]);
+          carS[idx] = currentTrack.spline.findNearestS(carMotion[idx].position, carS[idx]);
           const fr = currentTrack.spline.sampleInto
             ? currentTrack.spline.sampleInto(carS[idx], _stepFrame)
             : currentTrack.spline.sample(carS[idx]);
@@ -1081,7 +1082,7 @@ function animate(now) {
             currentTrack.hw,
             currentTrack.railH,
             currentTrack.spline,
-            carOthersScratch,
+            carMotion[idx], carOthersScratch,
             carRaceStates[idx].status === 'finished'
           );
           if (tel) {
