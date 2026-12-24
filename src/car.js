@@ -1718,6 +1718,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (modVisuals.doorsGroup) modVisuals.doorsGroup.visible = hasMod('doors');
   }
   syncModVisualsVisibility();
+  // Measure the closed body. The movable ballast and pop-out door props
+  // can protrude through imported shells whose local origin is at the floor.
+  if (options.windTunnel) {
+    ingot.visible = doorsGroup.visible = false;
+    if (facet) {
+      soapPlate.visible = magnetBar.visible = false;
+    }
+  }
 
   // Minimalist translucent slipstream airflow ribbons (visible ONLY when drafting inside another car's wake!)
   const draftGroup = new THREE.Group();
@@ -3245,6 +3253,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     getTireWear: () => tireWear,
     getWheelType: () => curWheelId,
     getActiveMods: () => activeMods.slice(),
+    getCurrentSetup: () => ({
+      weightMass: curWeightMass, comX: curComX, comY: curComY, comZ: curComZ,
+      wheel: curWheelId, mods: activeMods.slice(),
+    }),
     setNextPitSetup(setup) {
       if (!setup) {
         nextPitSetup = null;

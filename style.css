@@ -1517,49 +1517,6 @@ input[type="range"] {
   }
 }
 
-/* Full-screen studio isolates its controls and WebGL preview from the race. */
-#btn-studio, #studio-apply {
-  background: #db4629;
-  color: white;
-  border-color: transparent;
-}
-#btn-studio:hover, #studio-apply:enabled:hover { background: #be391f; }
-#workshop {
-  border: none;
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  background: #f6f6f2;
-  color: var(--text);
-}
-#workshop[open] { display: flex; flex-direction: column; }
-#workshop iframe { border: none; width: 100%; min-height: 0; flex: 1; }
-.studio-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 3.4%;
-  background: #212421;
-  color: #faf9f6;
-  font-size: 13px;
-}
-.studio-bar button, .studio-bar select {
-  padding: 9px 13px;
-  font-size: 13px;
-  font-weight: 600;
-  color: inherit;
-  background: #373b37;
-  border: 1px solid #ffffff20;
-  border-radius: 9px;
-  cursor: pointer;
-}
-.studio-bar select { max-width: 170px; }
-.studio-bar button:disabled { opacity: .52; cursor: default; }
-#studio-status { flex: 1; color: #d7dbd5; }
 @media (max-width: 900px) {
   .hud-top, body.panel-collapsed .hud-top {
     top: max(8px, env(safe-area-inset-top));
@@ -1569,15 +1526,7 @@ input[type="range"] {
   }
   .cam-controls-wrap, .cam-controls { gap: 4px; }
   .cam-controls-wrap .chip-btn { padding: 6px 7px; font-size: 11px; }
-  .studio-bar { gap: 6px; flex-wrap: wrap; padding: max(7px, env(safe-area-inset-top)) 10px 7px; font-size: 12px; }
-  .studio-bar button, .studio-bar select { font-size: 12px; padding: 8px; }
-  .studio-bar select { max-width: 128px; }
 }
-@media (max-width: 680px) {
-  .studio-bar label { margin-left: auto; }
-  #studio-status { flex-basis: 30%; overflow-wrap: anywhere; }
-}
-
 
 /* Keep the car selector and lap settings in sync with the active grid. */
 #car-tune-bar.hidden, #car-tune-selector .hidden, #btn-focus-car.hidden,

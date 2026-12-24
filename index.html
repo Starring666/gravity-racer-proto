@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=182" />
+  <link rel="stylesheet" href="./style.css?v=183" />
+  <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
       "imports": {
@@ -65,7 +66,7 @@
         <button id="btn-night" class="chip-btn" title="手动切换日间 / 夜间模式">☀️ 日间</button>
       </div>
       <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫当前跟拍车辆本圈进站换胎 (B)">BOX 进站</button>
-      <button id="btn-studio" class="chip-btn" title="选车、导入模型与调节切面">晶面工坊</button>
+      <button id="btn-tunnel" class="chip-btn" title="车辆调校与风阻估算">风洞实验室</button>
       <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
       <button id="btn-toggle-panel" class="chip-btn" title="展开/折叠右侧调校面板">收起调校 ▸</button>
     </div>
@@ -307,13 +308,52 @@
     </div>
   </aside>
 
-  <dialog id="workshop" aria-label="晶面工坊">
-    <div class="studio-bar">
-      <button type="button" id="studio-close">‹ 返回赛道</button>
-      <label>装配到 <select id="studio-slot"></select></label>
-      <span id="studio-status" role="status"></span>
-      <button type="button" id="studio-restore">恢复原车</button>
-      <button type="button" id="studio-apply" disabled>装车并返回</button>
+  <dialog id="tunnel" aria-label="风洞实验室">
+    <div class="wt-top">
+      <button id="wt-back" aria-label="返回赛道"><svg viewBox="0 0 24 24"><path d="M22 12H2m7-7-7 7 7 7"/></svg><span>GRAVITY LAB</span></button>
+      <label class="wt-picker"><span id="wt-car"></span><svg viewBox="0 0 24 24"><path d="m4 8 8 8 8-8"/></svg>
+        <select id="wt-select" aria-label="选择车辆"></select>
+      </label>
+      <button id="wt-orbit"><svg viewBox="0 0 24 24"><path d="M2 12a10 6 0 0 1 17-4m3 4a10 6 0 0 1-17 4M2 8v4h4m16 4v-4h-4M12 3v5m-2-3 2-2 2 2"/></svg><span>自由视角</span></button>
+    </div>
+    <div class="wt-main">
+      <div class="wt-stage">
+        <div class="wt-device">
+          <canvas id="wt-shell" width="1774" height="1057"></canvas>
+          <canvas id="wt-flow" width="1152" height="410" aria-label="车身气流演示"></canvas>
+          <canvas id="wt-model" aria-label="赛车正侧视图"></canvas>
+        </div>
+        <canvas id="wt-inspect" hidden aria-label="拖动旋转车辆"></canvas>
+        <span id="wt-tip" hidden>拖动旋转车辆</span>
+      </div>
+      <section class="wt-left">
+        <h2><svg viewBox="0 0 24 24"><path d="M2 5h12m4 0h4M2 12h4m4 0h12M2 19h10m4 0h6"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="19" r="2"/></svg>车辆调校</h2>
+        <div id="wt-tabs"><button data-tab="base">基础</button><button data-tab="chassis">底盘</button><button data-tab="aero">空力</button></div>
+        <div id="wt-settings"></div>
+        <small id="wt-locked" hidden>比赛中只读</small>
+      </section>
+      <section class="wt-right">
+        <h2><svg viewBox="0 0 24 24"><path d="M1 13h4l3-10 5 18 3-12 2 4h5"/></svg>风洞数据</h2>
+        <div class="wt-coeff"><div>风阻系数 <small>估算</small></div><div><strong id="wt-cd"></strong> Cd</div></div>
+        <svg class="wt-plot" viewBox="0 0 200 55" aria-label="风速与空气阻力关系"><path d="M4 51 Q100 51 196 5" stroke="#515157"/><path id="wt-curve"/><circle id="wt-point" r="4.5"/></svg>
+        <dl>
+          <div><dt>迎风面积</dt><dd id="wt-area"></dd></div>
+          <div><dt>空气阻力</dt><dd id="wt-drag"></dd></div>
+          <div><dt>下压力</dt><dd id="wt-down"></dd></div>
+        </dl>
+        <div class="wt-compare"><div id="wt-delta" hidden></div>
+          <button id="wt-compare" role="switch" aria-checked="false">对比基准<i></i></button>
+        </div>
+      </section>
+      <div class="wt-bottom">
+        <svg viewBox="0 0 24 24"><path d="M2 5v14m20-14v14M5 12h14m-10-4-4 4 4 4m6-8 4 4-4 4"/></svg>
+        <div>长<div><b id="wt-length"></b> mm</div></div>
+        <div>宽<div><b id="wt-width"></b> mm</div></div>
+        <div>高<div><b id="wt-height"></b> mm</div></div>
+        <label for="wt-wind">风速<div><b id="wt-speed"></b> km/h</div></label>
+        <input type="range" id="wt-wind" min="0" max="300" step="1" value="120"/>
+        <button id="wt-pause" aria-label="暂停气流"><svg viewBox="0 0 24 24"><path d="M9 7v10m6-10v10"/></svg></button>
+      </div>
     </div>
   </dialog>
 
@@ -321,7 +361,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.82</span>
+        <span class="notice-ver" id="notice-ver">v1.83</span>
         <span class="notice-time" id="notice-time">2026-12-24</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -330,6 +370,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=182"></script>
+  <script type="module" src="./src/main.js?v=183"></script>
 </body>
 </html>

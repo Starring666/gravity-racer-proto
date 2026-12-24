@@ -1,12 +1,13 @@
 import { createPitDirector } from './pitDirector.js?v=182';
-import { createWorkshop } from './workshop.js?v=182';
+import { loadGarage } from './garage.js?v=183';
+import { createTunnel } from './tunnel.js?v=183';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=182';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=182';
-import { GhostSystem } from './ghost.js?v=182';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=183';
+import { GhostSystem } from './ghost.js?v=183';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=182';
+import { LATEST_BUILD } from './changelog.js?v=183';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -378,7 +379,7 @@ function rebuildCar() {
       world,
       RAPIER,
       currentTrack.trackCollider.handle,
-      { carIdx: idx, facetCar: workshop.model(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
+      { carIdx: idx, facetCar: garage.get(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
     if (state.carConfigs[idx]?.pitSetup?.enabled) {
       pushPitSetupToLiveCar(idx);
@@ -962,7 +963,7 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (workshop.opened || !currentTrack) return;
+  if (tunnel.open || !currentTrack) return;
 
   const activeIndicesNow = getActiveCarIndices();
   if (state.mode === 'racing' && !worldPoisoned) {
@@ -1903,7 +1904,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
-  if (workshop.opened) return;
+  if (tunnel.open) return;
   if (pitDirector.previewCar !== null && ['Escape','Space'].includes(e.code)) {
     e.preventDefault();
     pitDirector.stop();
@@ -2110,40 +2111,27 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--toolbar-bottom', Math.ceil(toolbar.getBoundingClientRect().bottom + 8) + 'px');
 }).observe(toolbar);
 
-const stockMeta = CAR_META.map(meta => ({ ...meta }));
-const stockLabels = [...carLabels];
-let restoringCars = true;
-const workshop = createWorkshop({
-  active: getActiveCarIndices,
-  focus: () => state.focusCar,
-  racing: () => state.mode === 'racing',
-  notify: showPitBanner,
-  labels: carLabels,
-  change(i, record) {
-    const name = record?.name?.slice(0, 14);
-    const color = record?.settings?.color;
-    const meta = CAR_META[i];
-    Object.assign(meta, stockMeta[i]);
-    if (name) {
-      meta.name = name;
-      meta.code = 'V4' + (i + 1);
-      if (/^#[0-9a-f]{6}$/i.test(color)) {
-        meta.colorCss = color;
-        meta.paintColor = Number.parseInt(color.slice(1), 16);
-      }
-    }
-    meta.pitName = record?.name || meta.name;
-    carLabels[i] = name || stockLabels[i];
-    document.querySelector('#car-tune-selector [data-car="' + i + '"]').textContent = carLabels[i];
-    f1RowNodes.get(i)?.remove();
-    f1RowNodes.delete(i);
-    if (restoringCars) return;
-    currentTrack?.updatePitCar(pitCar(i));
-    state.focusCar = state.tuneCar = i;
+let garage;
+const tunnel = document.getElementById('tunnel');
+const lab = createTunnel({
+  renderer, cars: CAR_META, configs: state.carConfigs,
+  model: i => garage.get(i),
+  finish(i, changed) {
+    if (state.mode !== 'garage') return;
+    const active = getActiveCarIndices();
+    if (active.includes(i)) state.focusCar = state.tuneCar = i;
+    const rebuild = active.some(idx => changed.has(idx));
+    if (rebuild) state.tuneMode = 'garage';
     updateFocusCarBtn();
-    resetToGarage();
+    if (rebuild) resetToGarage();
   },
 });
+document.getElementById('btn-tunnel').onclick = () => {
+  if (!currentTrack || tunnel.open) return;
+  pitDirector.stop();
+  state.keys = {};
+  lab.open(state.focusCar, state.mode !== 'garage', carEntities);
+};
 
 // --- Boot Rapier3D WASM ---
 async function boot() {
@@ -2154,8 +2142,7 @@ async function boot() {
     world.integrationParameters.numSolverIterations = 12;
     world.integrationParameters.numAdditionalFrictionIterations = 4;
   }
-  await workshop.restore();
-  restoringCars = false;
+  garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
   loadTrack('hotwheels');
   requestAnimationFrame(animate);
