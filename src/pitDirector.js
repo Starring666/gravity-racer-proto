@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { unlockAudio, sleepAudio } from './gameAudio.js?v=185';
 import { compounds } from './compounds.js?v=182';
 
 const phases = [
@@ -10,14 +11,12 @@ const phases = [
 function pitSound() {
   let audio, noise;
   function unlock() {
-    if (!window.AudioContext) return;
-    if (!audio) {
-      try { audio = new AudioContext(); } catch { return; }
+    audio = unlockAudio();
+    if (audio && !noise) {
       noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
       const samples = noise.getChannelData(0);
       for (let i=0; i<samples.length; i++) samples[i] = Math.random()*2-1;
     }
-    if (audio.state === 'suspended') audio.resume().catch(() => {});
   }
   function play(phase) {
     if (audio?.state !== 'running') return;
@@ -98,6 +97,7 @@ export function createPitDirector() {
   const sound = preference('pit-sound','机械音效');
   function unlock() { if (sound()) audio.unlock(); }
   function stop() {
+    if (previewCar !== null) sleepAudio();
     previewCar = null;
     lastCar = null;
     overlay.hidden = true;

@@ -1,4 +1,5 @@
-import { createPitDirector } from './pitDirector.js?v=182';
+import { createPitDirector } from './pitDirector.js?v=185';
+import { createRollingSound, sleepAudio } from './gameAudio.js?v=185';
 import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=183';
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=183';
 import { GhostSystem } from './ghost.js?v=183';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=184';
+import { LATEST_BUILD } from './changelog.js?v=185';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -265,6 +266,10 @@ const slComZ = document.getElementById('slider-com-z');
 const valComZ = document.getElementById('val-com-z');
 
 const pitDirector = createPitDirector();
+const rolling = createRollingSound(
+  document.getElementById('slider-roll'), document.getElementById('val-roll'),
+  () => state.mode === 'racing' && !tunnel.open && !document.hidden
+);
 const f1LapsRow = document.getElementById('f1-laps-row');
 const slF1Laps = document.getElementById('slider-f1-laps');
 const valF1Laps = document.getElementById('val-f1-laps');
@@ -648,6 +653,8 @@ if (f1RowsEl) {
 }
 
 function resetToGarage() {
+  rolling.stop();
+  sleepAudio();
   pitDirector.stop();
   if (worldPoisoned) {
     loadTrack(state.trackId);
@@ -712,6 +719,7 @@ function launchRace() {
   resetToGarage();
   lastTime = performance.now(); // Do not count time spent parked as racing time.
   state.mode = 'racing';
+  rolling.unlock();
   if (currentTrack.spline.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
     carRaceStates[idx].status = 'racing';
@@ -1008,12 +1016,17 @@ function invalidateShadows() {
 }
 
 function suspendFrames() {
+  rolling.stop();
+  sleepAudio();
   if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
   clearTimeout(pulseTimer);
   pendingFrame = pulseTimer = null;
 }
 
 function resumeFrames() {
+  if (document.hidden || tunnel.open) return;
+  if (state.mode === 'racing') rolling.unlock();
+  if (pitDirector.previewCar !== null || (state.mode === 'racing' && currentTrack?.spline.pitZone)) pitDirector.unlock();
   lastTime = performance.now();
   requestFrame();
 }
@@ -1253,6 +1266,9 @@ function animate(now) {
       ? state.focusCar
       : activeIndices.find((i) => carEntities[i] && carRaceStates[i].status !== 'dnf');
     const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
+    // One perspective, even when the grid contains five cars.
+    if (viewCar && !worldPoisoned) rolling.update(carRaceStates[viewIdx].telemetry);
+    else rolling.stop();
     if (viewCar) {
       const viewPos = viewCar.rootGroup.position;
       const viewQuat = viewCar.rootGroup.quaternion;
@@ -1303,7 +1319,11 @@ function animate(now) {
       const stopped = activeIndices.every(i => carRaceStates[i].status === 'dnf' ||
         (carSpeeds[i] < 0.6 && carRaceStates[i].telemetry?.groundedCount >= 2));
       stoppedTime = stopped ? stoppedTime + dt : 0;
-      if (stoppedTime >= 1) state.mode = 'finished';
+      if (stoppedTime >= 1) {
+        state.mode = 'finished';
+        rolling.stop();
+        sleepAudio();
+      }
     }
 
     f1BoardAccum += dt;
@@ -2222,6 +2242,7 @@ renderer.domElement.addEventListener('touchmove', () => {
 }, {passive:true});
 window.addEventListener('blur', () => { state.keys = {}; state.freeCam.dragging = false; });
 document.addEventListener('visibilitychange', () => document.hidden ? suspendFrames() : resumeFrames());
+window.addEventListener('pagehide', suspendFrames);
 window.addEventListener('pageshow', resumeFrames);
 tunnel.addEventListener('close', resumeFrames);
 renderer.domElement.addEventListener('webglcontextrestored', invalidateShadows);

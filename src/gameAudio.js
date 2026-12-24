@@ -1,0 +1,114 @@
+// Web Audio must be unlocked by a gesture. Pit service and the tyres share it.
+let context, sleepTimer;
+
+// Let the last fade finish before releasing the playback device.
+export function sleepAudio() {
+  if (!context) return;
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => context.suspend().catch(() => {}), 180);
+}
+
+export function unlockAudio() {
+  clearTimeout(sleepTimer);
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!context || context.state === 'closed') context = new Audio();
+    if (context.state !== 'running') context.resume().catch(() => {});
+    return context;
+  } catch {
+    return null;
+  }
+}
+
+const volumeKey = 'gravity-racer.rolling-volume';
+
+export function createRollingSound(slider, label, racing) {
+  let buffer, loading = false, voice;
+  try {
+    const saved = localStorage.getItem(volumeKey);
+    if (saved !== null) slider.value = saved;
+  } catch {} // Storage can be disabled.
+  let volume = slider.valueAsNumber / 100;
+  // Warm the small loop while the track loads, without opening the audio device.
+  const url = new URL('../assets/roll.wav', import.meta.url);
+  let preload = volume ? fetch(url, { priority: 'low' }).catch(() => null) : null;
+
+  function showVolume() {
+    label.textContent = volume ? slider.value + '%' : '静音';
+  }
+  showVolume();
+  slider.addEventListener('input', () => {
+    volume = slider.valueAsNumber / 100;
+    showVolume();
+    try { localStorage.setItem(volumeKey, slider.value); } catch {}
+    if (!volume) stop();
+    else if (racing()) unlock();
+  });
+
+  async function unlock() {
+    if (!volume) return;
+    const ctx = unlockAudio();
+    if (!ctx || buffer || loading) return;
+    loading = true;
+    try {
+      const cached = await preload;
+      preload = null;
+      const response = cached?.ok ? cached : await fetch(url);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    } catch (error) {
+      console.warn('滚动声加载失败，下次发车时重试', error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function stop() {
+    if (!voice) return;
+    const now = context.currentTime;
+    voice.gain.setTargetAtTime(0, now, 0.012);
+    voice.source.stop(now + 0.09);
+    voice = null;
+  }
+
+  function update(tel) {
+    if (!volume || !buffer || context.state !== 'running') return;
+    const speed = tel?.speedKmh;
+    if (!(speed > 1) || !Number.isFinite(speed) || tel.isFlipped || tel.pitState === 'stopping') {
+      stop();
+      return;
+    }
+
+    const now = context.currentTime;
+    // Keep the loop in phase over jumps and brief gaps between track sections.
+    if (!tel.groundedCount) {
+      if (voice) voice.gain.setTargetAtTime(0, now, 0.032);
+      return;
+    }
+    const motion = 1 - Math.exp(-(speed - 1) / 105);
+    const rate = 0.64 + 0.86 * motion;
+    if (!voice) {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.playbackRate.value = rate;
+      const output = context.createGain();
+      output.gain.value = 0;
+      source.connect(output).connect(context.destination);
+      source.onended = () => {
+        source.disconnect();
+        output.disconnect();
+      };
+      source.start(now);
+      voice = { source, gain: output.gain };
+    }
+
+    // Ease into contact and cap the level even on the fastest boost strips.
+    const contact = Math.sqrt(tel.groundedCount / 4);
+    const level = volume * 0.5 * Math.sqrt(motion) * contact;
+    voice.source.playbackRate.setTargetAtTime(rate, now, 0.085);
+    voice.gain.setTargetAtTime(level, now, 0.055);
+  }
+
+  return { unlock, update, stop };
+}
