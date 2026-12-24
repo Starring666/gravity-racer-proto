@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { unlockAudio, sleepAudio } from './gameAudio.js?v=185';
+import { distanceGain, unlockAudio, sleepAudio } from './gameAudio.js?v=186';
 import { compounds } from './compounds.js?v=182';
 
 const phases = [
@@ -18,7 +18,7 @@ function pitSound() {
       for (let i=0; i<samples.length; i++) samples[i] = Math.random()*2-1;
     }
   }
-  function play(phase) {
+  function play(phase, attenuation) {
     if (audio?.state !== 'running') return;
     const now = audio.currentTime;
     function pulse(type, a, b, duration, volume, delay=0) {
@@ -40,7 +40,7 @@ function pitSound() {
       pitch.setValueAtTime(a,start);
       pitch.exponentialRampToValueAtTime(b,start+duration);
       gain.gain.setValueAtTime(0.0001,start);
-      gain.gain.linearRampToValueAtTime(volume,start+0.006);
+      gain.gain.linearRampToValueAtTime(volume * attenuation,start+0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001,start+duration);
       gain.connect(audio.destination);
       source.start(start);
@@ -75,7 +75,7 @@ export function createPitDirector() {
   const previewButton = byId('btn-pit-preview');
   const overlay = byId('pit-service');
   const cancel = byId('pit-close');
-  let focus, showCam, shot, lastCar, lastPhase = -1, clock = 0, previewCar = null;
+  let focus, freeCam, showCam, shot, lastCar, lastPhase = -1, clock = 0, previewCar = null;
   function preference(id, label) {
     const btn = byId(id);
     let value = true;
@@ -122,7 +122,8 @@ export function createPitDirector() {
         clock += dt*0.32;
         if (clock >= 2.42 || !cars[previewCar] || focus !== previewCar) stop();
       }
-      showCam = cinematic() && state.camMode !== 4;
+      freeCam = state.camMode === 4;
+      showCam = cinematic() && !freeCam;
     },
     service(index, bay, car, preview) {
       const elapsed = preview ? Math.max(0,clock) : car.pitDuration-car.pitRemaining;
@@ -147,7 +148,10 @@ export function createPitDirector() {
       if (lastCar !== car) lastPhase = -1;
       lastCar = car;
       if (phase!==lastPhase && elapsed>0) {
-        if (sound()) audio.play(phase);
+        if (sound()) {
+          const attenuation = freeCam && !preview ? distanceGain(normal.position, bay.position) : 1;
+          audio.play(phase, attenuation);
+        }
         lastPhase = phase;
       }
       const filming = preview || showCam;

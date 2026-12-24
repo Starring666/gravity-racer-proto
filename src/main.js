@@ -1,5 +1,5 @@
-import { createPitDirector } from './pitDirector.js?v=185';
-import { createRollingSound, sleepAudio } from './gameAudio.js?v=185';
+import { createPitDirector } from './pitDirector.js?v=186';
+import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=183';
 import * as THREE from 'three';
@@ -8,7 +8,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=183';
 import { GhostSystem } from './ghost.js?v=183';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=185';
+import { LATEST_BUILD } from './changelog.js?v=186';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -1266,9 +1266,7 @@ function animate(now) {
       ? state.focusCar
       : activeIndices.find((i) => carEntities[i] && carRaceStates[i].status !== 'dnf');
     const viewCar = viewIdx !== undefined ? carEntities[viewIdx] : null;
-    // One perspective, even when the grid contains five cars.
-    if (viewCar && !worldPoisoned) rolling.update(carRaceStates[viewIdx].telemetry);
-    else rolling.stop();
+    if (!viewCar || worldPoisoned) rolling.stop();
     if (viewCar) {
       const viewPos = viewCar.rootGroup.position;
       const viewQuat = viewCar.rootGroup.quaternion;
@@ -1305,6 +1303,10 @@ function animate(now) {
       }
 
       updateCamera(dt, viewPos, viewSpeed, viewS);
+      if (!worldPoisoned) {
+        const attenuation = state.camMode === 4 ? distanceGain(camera.position, viewPos) : 1;
+        rolling.update(carRaceStates[viewIdx].telemetry, attenuation);
+      }
       updateAttitude(viewQuat);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错

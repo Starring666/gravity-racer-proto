@@ -20,6 +20,13 @@ export function unlockAudio() {
   }
 }
 
+// Smooth inverse-distance falloff. Soften the first 8 m so a close pass
+// never exceeds the player's normal mix, even right inside the car.
+export function distanceGain(listener, source) {
+  const softRadius = 8;
+  return 1 / Math.sqrt(1 + listener.distanceToSquared(source) / (softRadius * softRadius));
+}
+
 const volumeKey = 'gravity-racer.rolling-volume';
 
 export function createRollingSound(slider, label, racing) {
@@ -71,7 +78,7 @@ export function createRollingSound(slider, label, racing) {
     voice = null;
   }
 
-  function update(tel) {
+  function update(tel, attenuation = 1) {
     if (!volume || !buffer || context.state !== 'running') return;
     const speed = tel?.speedKmh;
     if (!(speed > 1) || !Number.isFinite(speed) || tel.isFlipped || tel.pitState === 'stopping') {
@@ -105,7 +112,7 @@ export function createRollingSound(slider, label, racing) {
 
     // Ease into contact and cap the level even on the fastest boost strips.
     const contact = Math.sqrt(tel.groundedCount / 4);
-    const level = volume * 0.5 * Math.sqrt(motion) * contact;
+    const level = volume * 0.5 * Math.sqrt(motion) * contact * attenuation;
     voice.source.playbackRate.setTargetAtTime(rate, now, 0.085);
     voice.gain.setTargetAtTime(level, now, 0.055);
   }
