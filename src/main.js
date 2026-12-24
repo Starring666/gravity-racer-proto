@@ -1,14 +1,15 @@
+import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=188';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=184';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=188';
 import { GhostSystem } from './ghost.js?v=188';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=188';
+import { LATEST_BUILD } from './changelog.js?v=189';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
@@ -280,6 +281,42 @@ function pitCar(i) {
   return { idx: i, paintColor, name: pitName || name, code };
 }
 
+const energyRouteButton = document.getElementById('btn-energy-route');
+const energyResults = document.getElementById('energy-results');
+const energyLanes = [];
+const energyRuns = [];
+const energyLast = {};
+let startingLane = 'low';
+
+function carSpline(idx) {
+  return currentTrack.lanes?.[energyLanes[idx]] ?? currentTrack.spline;
+}
+
+function updateEnergyResults() {
+  if (!currentTrack.lanes) return;
+  energyRouteButton.disabled = state.mode === 'racing';
+  energyRouteButton.textContent = startingLane === 'low' ? '红车走低线 · 点击换线' : '红车走高线 · 点击换线';
+  const active = getActiveCarIndices();
+  const results = energyLanes.map((lane, idx) => {
+    const run = energyRuns[idx];
+    const label = lane === 'low' ? '低线' : '高线';
+    const tag = active.length > 1 ? CAR_META[idx].code + ' ' : '';
+    if (carRaceStates[idx].status === 'dnf') return `${tag}${label}未完赛`;
+    if (run?.result) return `${tag}${label} ${run.result}`;
+    return null;
+  }).filter(Boolean);
+  const solo = ['low', 'high'].filter(lane => energyLast[lane]).map(lane =>
+    `${lane === 'low' ? '低线' : '高线'} ${energyLast[lane]}`);
+  const content = (active.length === 1 && solo.length && carRaceStates[0].status !== 'dnf' ? solo : results).join('　|　');
+  if (energyResults.textContent !== content) energyResults.textContent = content;
+}
+
+energyRouteButton.addEventListener('click', () => {
+  if (!currentTrack?.lanes || state.mode === 'racing') return;
+  startingLane = startingLane === 'low' ? 'high' : 'low';
+  resetToGarage();
+});
+
 function loadTrack(trackId) {
   state.trackId = trackId;
   if (worldPoisoned) {
@@ -288,6 +325,8 @@ function loadTrack(trackId) {
   if (currentTrack) currentTrack.dispose();
   const pitCars = getActiveCarIndices().map(pitCar);
   currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
+  energyRouteButton.hidden = !currentTrack.lanes;
+  energyResults.hidden = !currentTrack.lanes;
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
   if (currentTrack.spline.isLoop) {
     currentTrack.spline.totalLaps = state.config.f1Laps || 5;
@@ -295,6 +334,7 @@ function loadTrack(trackId) {
   if (f1LapsRow) {
     f1LapsRow.classList.toggle('hidden', !currentTrack.spline.isLoop);
   }
+  document.getElementById('energy-width-row').hidden = !!currentTrack.lanes;
   updateBoxBtnUI();
   const hallBounds = sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
   // 将 3 盏隐藏的夜间高空固定光源均匀悬置在当前赛道正上方（不显示任何光源模型！）
@@ -372,9 +412,18 @@ function rebuildCar() {
     }
   }
 
+  if (currentTrack.lanes) {
+    energyLanes.length = 0;
+    energyRuns.length = 0;
+    active.forEach((idx, order) => {
+      energyLanes[idx] = order % 2 === 0 ? startingLane : (startingLane === 'low' ? 'high' : 'low');
+      energyRuns[idx] = {};
+      gridSlots.set(idx, { s: startS + (Math.ceil(active.length / 2) - 1 - Math.floor(order / 2)) * 4.8, lat: 0 });
+    });
+  }
   for (const idx of active) {
     const slot = gridSlots.get(idx);
-    const fr = currentTrack.spline.sample(slot.s);
+    const fr = carSpline(idx).sample(slot.s);
     const meta = CAR_META[idx];
     carS[idx] = slot.s;
     carSpeeds[idx] = 0;
@@ -400,7 +449,7 @@ function rebuildCar() {
   // Snap camera behind focused car on rebuild
   const focusIdx = active.includes(state.focusCar) ? state.focusCar : 0;
   const focusEnt = carEntities[focusIdx] || carEntities[0];
-  const focusFr = currentTrack.spline.sample(carS[focusIdx]);
+  const focusFr = carSpline(focusIdx).sample(carS[focusIdx]);
   const pos = focusEnt.rootGroup.position;
   camDirT.copy(focusFr.T);
   camDirU.copy(focusFr.U);
@@ -706,6 +755,7 @@ function resetToGarage() {
   crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
   rebuildCar();
+  updateEnergyResults();
   invalidateShadows();
   updateF1Leaderboard();
   updateAiStrategyUI();
@@ -719,6 +769,7 @@ function launchRace() {
   resetToGarage();
   lastTime = performance.now(); // Do not count time spent parked as racing time.
   state.mode = 'racing';
+  updateEnergyResults();
   rolling.unlock();
   if (currentTrack.spline.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
@@ -755,7 +806,7 @@ function onCarFinished(idx) {
     recordFastestLap(idx, state.raceTime);
   }
 
-  const { isNewBest } = ghost.saveIfBest(state.trackId, state.raceTime);
+  const { isNewBest } = currentTrack.lanes ? { isNewBest: false } : ghost.saveIfBest(state.trackId, state.raceTime);
   if (isNewBest) {
     hudBest.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
   }
@@ -874,15 +925,13 @@ const _camFrame = {
 };
 const _camTargetUp = new THREE.Vector3();
 
-function updateCamera(dt, carPos, speedKmh, trackS = state.currentS) {
+function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = currentTrack.spline) {
   if (state.camMode === 4) {
     updateFreeCam(dt);
     return flightKeys.some(key => state.keys[key]);
   }
 
-  const fr = currentTrack.spline.sampleInto
-    ? currentTrack.spline.sampleInto(trackS, _camFrame)
-    : currentTrack.spline.sample(trackS);
+  const fr = spline.sampleInto ? spline.sampleInto(trackS, _camFrame) : spline.sample(trackS);
   const smRot = 1 - Math.exp(-16.0 * dt);
   const smIso = 1 - Math.exp(-5.0 * dt);
   const smFov = 1 - Math.exp(-6.0 * dt);
@@ -1068,12 +1117,14 @@ function animate(now) {
           carOthersScratch.length = 0;
           for (let j = 0; j < activeIndicesNow.length; j++) {
             const oIdx = activeIndicesNow[j];
-            if (oIdx !== idx && carPosActive[oIdx]) carOthersScratch.push(carMotion[oIdx]);
+            if (oIdx === idx || !carPosActive[oIdx]) continue;
+            const separateLanes = currentTrack.lanes && energyLanes[idx] !== energyLanes[oIdx]
+              && Math.min(carMotion[idx].position.x, carMotion[oIdx].position.x) < ENERGY_MERGE;
+            if (!separateLanes) carOthersScratch.push(carMotion[oIdx]);
           }
-          carS[idx] = currentTrack.spline.findNearestS(carMotion[idx].position, carS[idx]);
-          const fr = currentTrack.spline.sampleInto
-            ? currentTrack.spline.sampleInto(carS[idx], _stepFrame)
-            : currentTrack.spline.sample(carS[idx]);
+          const spline = carSpline(idx);
+          carS[idx] = spline.findNearestS(carMotion[idx].position, carS[idx]);
+          const fr = spline.sampleInto ? spline.sampleInto(carS[idx], _stepFrame) : spline.sample(carS[idx]);
           const tel = ent.applyForces(
             FIXED_DT,
             state.raceTime,
@@ -1081,7 +1132,7 @@ function animate(now) {
             fr,
             currentTrack.hw,
             currentTrack.railH,
-            currentTrack.spline,
+            spline,
             carMotion[idx], carOthersScratch,
             carRaceStates[idx].status === 'finished'
           );
@@ -1102,7 +1153,9 @@ function animate(now) {
             const iA = activeIndicesNow[a];
             const iB = activeIndicesNow[b];
             if (carEntities[iA] && carEntities[iB] && carRaceStates[iA].status !== 'dnf' && carRaceStates[iB].status !== 'dnf') {
-              resolveCarPairSeparation(carEntities[iA], carEntities[iB], currentTrack.spline, currentTrack.hw, carS[iA]);
+              if (currentTrack.lanes && energyLanes[iA] !== energyLanes[iB] &&
+                  Math.min(carS[iA], carS[iB]) < ENERGY_MERGE) continue;
+              resolveCarPairSeparation(carEntities[iA], carEntities[iB], carSpline(iA), currentTrack.hw, carS[iA]);
             }
           }
         }
@@ -1195,16 +1248,24 @@ function animate(now) {
       const tel = rs.telemetry;
       if (!tel) continue;
       const carS = getCarSByIdx(idx);
-      if (idx === 0) {
+      if (idx === 0 && !currentTrack.lanes) {
         ghost.recordFrame(state.raceTime, isLoop ? getCarTotalDist(0) : state.currentS, tel.pos, tel.quat);
       }
       if (rs.status !== 'racing') {
         rs.prevS = carS;
         continue;
       }
-      const trackYHere = (currentTrack.spline.sampleInto
-        ? currentTrack.spline.sampleInto(carS, _checkFrame)
-        : currentTrack.spline.sample(carS)).pos.y;
+      const spline = carSpline(idx);
+      const trackYHere = (spline.sampleInto ? spline.sampleInto(carS, _checkFrame) : spline.sample(carS)).pos.y;
+      if (currentTrack.lanes) {
+        const run = energyRuns[idx];
+        if (run.startedAt === undefined && carS >= ENERGY_SPLIT) run.startedAt = state.raceTime;
+        if (!run.result && run.startedAt !== undefined && carS >= ENERGY_MERGE) {
+          run.result = `${(state.raceTime - run.startedAt).toFixed(2)} s · 合流 ${Math.round(tel.speedKmh)} km/h`;
+          if (activeIndices.length === 1) energyLast[energyLanes[idx]] = run.result;
+          updateEnergyResults();
+        }
+      }
       const fellIntoVoid = tel.pos.y < currentTrack.floorY + 0.8 || tel.pos.y < trackYHere - 14;
       if (fellIntoVoid) {
         onCarDNF(idx);
@@ -1303,7 +1364,7 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      updateCamera(dt, viewPos, viewSpeed, viewS);
+      updateCamera(dt, viewPos, viewSpeed, viewS, carSpline(viewIdx));
       if (!worldPoisoned) {
         const attenuation = state.camMode === 4 ? distanceGain(camera.position, viewPos) : 1;
         rolling.update(carRaceStates[viewIdx].telemetry, attenuation);
@@ -1324,6 +1385,7 @@ function animate(now) {
       stoppedTime = stopped ? stoppedTime + dt : 0;
       if (stoppedTime >= 1) {
         state.mode = 'finished';
+        updateEnergyResults();
         rolling.stop();
         sleepAudio();
       }
@@ -1343,7 +1405,7 @@ function animate(now) {
     if (viewCar) {
       const pos = viewCar.rootGroup.position;
       const viewS = currentTrack.spline.findNearestS(pos, getCarSByIdx(viewIdx));
-      cameraMoving = updateCamera(dt, pos, 0, viewS);
+      cameraMoving = updateCamera(dt, pos, 0, viewS, carSpline(viewIdx));
       updateAttitude(viewCar.rootGroup.quaternion);
     } else if (state.camMode === 4) {
       cameraMoving = updateCamera(dt, _zeroVec, 0, 0);
@@ -2262,7 +2324,9 @@ async function boot() {
   }
   garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
-  loadTrack('hotwheels');
+  if (new URLSearchParams(location.search).get('track') === 'energy') {
+    document.querySelector('[data-track="energy"]').click();
+  } else loadTrack('hotwheels');
 }
 
 boot().catch((err) => {

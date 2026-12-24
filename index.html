@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=183" />
+  <link rel="stylesheet" href="./style.css?v=189" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -56,6 +56,7 @@
 
     <div class="cam-controls-wrap">
       <div id="toolbar-buttons" class="cam-controls">
+        <button type="button" class="chip-btn" id="btn-energy-route" hidden>红车走低线 · 点击换线</button>
         <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
         <button id="btn-ghost" class="chip-btn" title="显示/隐藏最佳影子车">影子车: 关</button>
         <button id="btn-car2" class="chip-btn" title="加入/移除抹茶绿 2 号车">+2绿</button>
@@ -85,6 +86,8 @@
     </div>
     <div id="f1-rows" class="f1-rows"></div>
   </div>
+
+  <output id="energy-results" hidden></output>
 
   <div id="double-tap-hint" class="double-tap-hint">双击屏幕释放 / 重置赛车</div>
   <div id="free-cam-hint" class="free-cam-hint hidden">
@@ -131,6 +134,7 @@
         <button data-track="coaster">过山车360°环</button>
         <button data-track="spiral">螺旋断桥</button>
         <button data-track="serpent">折叠搓衣板</button>
+        <button data-track="energy">双层超车试验</button>
         <button data-track="mega2k" style="grid-column: span 2;">2km 终极过山车巨塔</button>
         <button data-track="f1circuit" style="grid-column: span 2;">F1 五圈正赛环道 (600m×5)</button>
         <button data-track="f1gravity" style="grid-column: span 2;">F1 重力五圈环道 (无断崖 · 600m×5)</button>
@@ -155,7 +159,7 @@
         <input type="range" id="slider-f1-laps" min="1" max="50" step="1" value="5" />
       </div>
 
-      <div class="slider-row" style="margin-top: 8px;">
+      <div class="slider-row" id="energy-width-row" style="margin-top: 8px;">
         <div class="slider-header">
           <span>赛道宽度 (相对车宽)</span>
           <strong id="val-width">1.32× 贴身风火轮</strong>
@@ -369,7 +373,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.88</span>
+        <span class="notice-ver" id="notice-ver">v1.89</span>
         <span class="notice-time" id="notice-time">2026-12-24</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -378,6 +382,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=188"></script>
+  <script type="module" src="./src/main.js?v=189"></script>
 </body>
 </html>

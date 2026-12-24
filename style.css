@@ -1582,3 +1582,20 @@ input[type="range"] {
 #pit-close { cursor: pointer; background: #ffffff18; color: white; border: none; border-radius: 6px; font-size: 18px; width: 30px; height: 30px; }
 
 body.pit-filming .f1-board { top: max(12px, env(safe-area-inset-top)); }
+
+#energy-results {
+  position: absolute;
+  z-index: 5;
+  bottom: 74px;
+  left: 16px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #171b23e8;
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+#energy-results:empty, #energy-results[hidden], #btn-energy-route[hidden] {
+  display: none;
+}

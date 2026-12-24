@@ -1,3 +1,4 @@
+import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import * as THREE from 'three';
@@ -368,6 +369,10 @@ function createPitBoxDecalTex(carCode) {
 }
 
 export const TRACK_META = {
+  energy: {
+    name: '双层超车试验',
+    desc: '琥珀低线先俯冲再过弯，冰蓝高线留到后段俯冲。在发车前换线，或加一辆车同时对比。',
+  },
   hotwheels: {
     name: '立体U弯盘山',
     desc: '经典风火轮紧凑立体布局：高速俯冲 + 两个 180° 大倾角 U 形回转弯，占地集中但弯道极长极爽！',
@@ -402,15 +407,15 @@ export const TRACK_META = {
   },
 };
 
-export function buildTrackSpline(id, pitCars = null) {
+export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
   const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
-  const finishS = id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds);
-  const pts = [];
+  const pts = id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
 
   let x = 0, y = id === 'f1gravity' ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
@@ -434,7 +439,7 @@ export function buildTrackSpline(id, pitCars = null) {
     return w;
   };
 
-  for (let i = 0; i <= n; i++) {
+  for (let i = 0; id !== 'energy' && i <= n; i++) {
     const s = i * ds;
     let curvature = 0;
     let slope = 0;
@@ -875,6 +880,7 @@ export function buildTrackSpline(id, pitCars = null) {
     const clamped = isLoop
       ? (((s % length) + length) % length)
       : Math.max(0, Math.min(length - 0.001, s));
+    if (exitSpline && clamped >= ENERGY_MERGE) return exitSpline.sampleInto(clamped, out);
     const idx = Math.floor(clamped / ds) % n;
     const u = (clamped - idx * ds) / ds;
     const a = pts[idx];
@@ -914,6 +920,7 @@ export function buildTrackSpline(id, pitCars = null) {
   const _ap = new THREE.Vector3();
   const _proj = new THREE.Vector3();
   function findNearestS(worldPos, hintS) {
+    if (id === 'energy') return THREE.MathUtils.clamp(worldPos.x, 0, length - .001);
     const hS = isLoop ? (((hintS % length) + length) % length) : hintS;
     const startOff = -Math.ceil(14 / ds);
     const endOff = Math.ceil(22 / ds);
@@ -1082,10 +1089,15 @@ function addInstances(group, geometry, material, transforms, cast, receive, batc
  * AND returns the exact matching Rapier3D Trimesh collider!
  */
 export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null) {
-  const spline = buildTrackSpline(trackId, pitCars);
   const group = new THREE.Group();
 
-  const hw = (CAR_WIDTH * trackWidthMult) * 0.5;
+  const isEnergy = trackId === 'energy';
+  const hw = isEnergy ? 1.65 : CAR_WIDTH * trackWidthMult * 0.5;
+  const spline = buildTrackSpline(trackId, pitCars, null, hw + .18);
+  const lanes = isEnergy ? {
+    low: buildTrackSpline(trackId, null, 'low', hw + .18, spline),
+    high: buildTrackSpline(trackId, null, 'high', hw + .18, spline),
+  } : null;
   const railH = Math.max(0.15, railHeight || 0.58); // 可由滑块实时调节的护栏高度
   const railThick = 0.18;  // Solid guardrail wall thickness
   const deckThick = 0.30;  // Solid track deck thickness
@@ -1127,113 +1139,128 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
 
   // 自适应细分：在 360° 垂直回环区段用 0.5m 高密细分保证圆环无折角，常规段用 1.0m 兼顾高帧率；支持动态宽度 widthMult 与闭环无缝衔接！
-  let s = 0;
-  while (s < spline.length - (spline.isLoop ? 0.01 : 0.5)) {
-    const a = spline.sample(s);
-    const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
-    const rawNext = s + segStep;
-    const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
-    const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
-    const b = spline.sample(nextS);
-    const prevS = spline.isLoop ? ((s - segStep + spline.length) % spline.length) : Math.max(0, s - segStep);
-    s = isLastLoopSeg ? spline.length : nextS;
-    if (a.isGap || b.isGap) continue;
+  const spans = isEnergy ? [
+    { path: lanes.low, start: 0, end: ENERGY_MERGE },
+    { path: lanes.high, start: 0, end: ENERGY_MERGE },
+    { path: spline, start: ENERGY_MERGE, end: spline.length },
+  ] : [{ path: spline, start: 0, end: spline.length }];
+  function buildRoadSpan(path, start, end) {
+    let s = start;
+    while (s < end - (spline.isLoop ? 0.01 : 0.5)) {
+      const a = path.sample(s);
+      const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
+      const rawNext = s + segStep;
+      const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
+      const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
+      const b = path.sample(isEnergy ? Math.min(nextS, end - .001) : nextS);
+      if (isEnergy && path !== spline && nextS === end) {
+        b.pos.set(end, spline.sample(end).pos.y, path === lanes.low ? -(hw + .18) : hw + .18);
+        b.widthMult = 1;
+      }
+      const prevS = spline.isLoop ? ((s - segStep + spline.length) % spline.length) : Math.max(0, s - segStep);
+      s = isLastLoopSeg ? spline.length : nextS;
+      if (a.isGap || b.isGap) continue;
 
-    const hwA = hw * (a.widthMult || 1.0);
-    const hwB = hw * (b.widthMult || 1.0);
-    const outHWA = hwA + railThick;
-    const outHWB = hwB + railThick;
+      const hwA = hw * (a.widthMult || 1.0);
+      const hwB = hw * (b.widthMult || 1.0);
+      const outHWA = hwA + railThick;
+      const outHWB = hwB + railThick;
 
-    const pt = (fr, rOff, uOff) => {
-      const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
-      // 10m × 4m 注塑风火轮轨道段 UV（每 10 米一段真实拼接卡扣缝，零拉伸适配 360° 回环！）
-      v._u = (fr.s || 0) * 0.10;
-      v._v = (rOff + uOff) * 0.25;
-      return v;
-    };
+      const pt = (fr, rOff, uOff) => {
+        const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
+        // 10m × 4m 注塑风火轮轨道段 UV（每 10 米一段真实拼接卡扣缝，零拉伸适配 360° 回环！）
+        v._u = (fr.s || 0) * 0.10;
+        v._v = (rOff + uOff) * 0.25;
+        return v;
+      };
 
-    // 8 cross-section points of the thick U-channel at a and b (with dynamic width!)
-    const aInL = pt(a, -hwA, 0),          bInL = pt(b, -hwB, 0);
-    const aInR = pt(a,  hwA, 0),          bInR = pt(b,  hwB, 0);
-    const aInLT = pt(a, -hwA, railH),     bInLT = pt(b, -hwB, railH);
-    const aInRT = pt(a,  hwA, railH),     bInRT = pt(b,  hwB, railH);
-    const aOutLT = pt(a, -outHWA, railH), bOutLT = pt(b, -outHWB, railH);
-    const aOutRT = pt(a,  outHWA, railH), bOutRT = pt(b,  outHWB, railH);
-    const aBotL = pt(a, -outHWA, -deckThick), bBotL = pt(b, -outHWB, -deckThick);
-    const aBotR = pt(a,  outHWA, -deckThick), bBotR = pt(b,  outHWB, -deckThick);
+      // 8 cross-section points of the thick U-channel at a and b (with dynamic width!)
+      const aInL = pt(a, -hwA, 0),          bInL = pt(b, -hwB, 0);
+      const aInR = pt(a,  hwA, 0),          bInR = pt(b,  hwB, 0);
+      const aInLT = pt(a, -hwA, railH),     bInLT = pt(b, -hwB, railH);
+      const aInRT = pt(a,  hwA, railH),     bInRT = pt(b,  hwB, railH);
+      const aOutLT = pt(a, -outHWA, railH), bOutLT = pt(b, -outHWB, railH);
+      const aOutRT = pt(a,  outHWA, railH), bOutRT = pt(b,  outHWB, railH);
+      const aBotL = pt(a, -outHWA, -deckThick), bBotL = pt(b, -outHWB, -deckThick);
+      const aBotR = pt(a,  outHWA, -deckThick), bBotR = pt(b,  outHWB, -deckThick);
 
-    // Visual Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls, NO blurry half-pipe shading!)
-    const fB = Math.min(0.025, railH * 0.16); // 极细 2.5cm 内角小圆角过渡
-    const aInLF = pt(a, -hwA + fB, 0), bInLF = pt(b, -hwB + fB, 0);
-    const aInRF = pt(a,  hwA - fB, 0), bInRF = pt(b,  hwB - fB, 0);
-    const aInLW = pt(a, -hwA, fB),     bInLW = pt(b, -hwB, fB);
-    const aInRW = pt(a,  hwA, fB),     bInRW = pt(b,  hwB, fB);
+      // Visual Top Deck (100% crisp flat deck + tiny 2.5cm inner corner fillet to side walls, NO blurry half-pipe shading!)
+      const fB = Math.min(0.025, railH * 0.16); // 极细 2.5cm 内角小圆角过渡
+      const openLeft = path === lanes?.high && nextS > ENERGY_MERGE - 5;
+      const openRight = path === lanes?.low && nextS > ENERGY_MERGE - 5;
+      const aInLF = pt(a, -hwA + (openLeft ? -railThick : fB), 0), bInLF = pt(b, -hwB + (openLeft ? -railThick : fB), 0);
+      const aInRF = pt(a, hwA + (openRight ? railThick : -fB), 0), bInRF = pt(b, hwB + (openRight ? railThick : -fB), 0);
+      const aInLW = pt(a, -hwA, fB),     bInLW = pt(b, -hwB, fB);
+      const aInRW = pt(a,  hwA, fB),     bInRW = pt(b,  hwB, fB);
 
-    pushQuad(aInLF, aInRF, bInRF, bInLF); // Crisp flat road deck
-    pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
+      pushQuad(aInLF, aInRF, bInRF, bInLF); // Crisp flat road deck
+      pushQuad(aBotR, aBotL, bBotL, bBotR); // Bottom deck
 
-    // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
-    // On F1 loop tracks, extend the right-side physical deck smoothly across the Parallel Pit Lane (s=530..598)!
-    const pitWA = spline.getPitExtraWidth ? spline.getPitExtraWidth(a.s) : 0;
-    const pitWB = spline.getPitExtraWidth ? spline.getPitExtraWidth(b.s) : 0;
-    const aDeckL = pt(a, -outHWA, 0), bDeckL = pt(b, -outHWB, 0);
-    const aDeckR = pt(a,  outHWA + pitWA, 0), bDeckR = pt(b,  outHWB + pitWB, 0);
-    const aBotRP = pt(a,  outHWA + pitWA, -deckThick), bBotRP = pt(b,  outHWB + pitWB, -deckThick);
-    pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface (includes Pit Lane floor!)
-    pushPhysQuad(aBotRP, aBotL, bBotL, bBotRP);   // Bottom surface
-    pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
-    pushPhysQuad(aDeckR, aBotRP, bBotRP, bDeckR); // Right deck edge
+      // Physics Trimesh: SOLID 3D thick road deck (top + bottom + sides + gap end-caps, NO side guardrails)!
+      // On F1 loop tracks, extend the right-side physical deck smoothly across the Parallel Pit Lane (s=530..598)!
+      const pitWA = spline.getPitExtraWidth ? spline.getPitExtraWidth(a.s) : 0;
+      const pitWB = spline.getPitExtraWidth ? spline.getPitExtraWidth(b.s) : 0;
+      const aDeckL = pt(a, -outHWA, 0), bDeckL = pt(b, -outHWB, 0);
+      const aDeckR = pt(a,  outHWA + pitWA, 0), bDeckR = pt(b,  outHWB + pitWB, 0);
+      const aBotRP = pt(a,  outHWA + pitWA, -deckThick), bBotRP = pt(b,  outHWB + pitWB, -deckThick);
+      pushPhysQuad(aDeckL, aDeckR, bDeckR, bDeckL); // Top surface (includes Pit Lane floor!)
+      pushPhysQuad(aBotRP, aBotL, bBotL, bBotRP);   // Bottom surface
+      pushPhysQuad(aBotL, aDeckL, bDeckL, bBotL);   // Left deck edge
+      pushPhysQuad(aDeckR, aBotRP, bBotRP, bDeckR); // Right deck edge
 
-    // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
-    const cB = Math.min(0.028, railH * 0.22);
-    const aInLT0 = pt(a, -hwA, railH - cB),            bInLT0 = pt(b, -hwB, railH - cB);
-    const aInLT1 = pt(a, -hwA - cB, railH),            bInLT1 = pt(b, -hwB - cB, railH);
-    const aOutLT1 = pt(a, -outHWA + cB, railH),        bOutLT1 = pt(b, -outHWB + cB, railH);
-    const aOutLT0 = pt(a, -outHWA, railH - cB),        bOutLT0 = pt(b, -outHWB, railH - cB);
-    pushQuad(aInLW, aInLF, bInLF, bInLW);   // 2.5cm inner corner fillet
-    pushQuad(aInLT0, aInLW, bInLW, bInLT0); // Crisp vertical inner wall
-    pushQuad(aInLT1, aInLT0, bInLT0, bInLT1);
-    pushQuad(aOutLT1, aInLT1, bInLT1, bOutLT1);
-    pushQuad(aOutLT0, aOutLT1, bOutLT1, bOutLT0);
-    pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
+      // Visual Left Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
+      const cB = Math.min(0.028, railH * 0.22);
+      const aInLT0 = pt(a, -hwA, railH - cB),            bInLT0 = pt(b, -hwB, railH - cB);
+      const aInLT1 = pt(a, -hwA - cB, railH),            bInLT1 = pt(b, -hwB - cB, railH);
+      const aOutLT1 = pt(a, -outHWA + cB, railH),        bOutLT1 = pt(b, -outHWB + cB, railH);
+      const aOutLT0 = pt(a, -outHWA, railH - cB),        bOutLT0 = pt(b, -outHWB, railH - cB);
+      if (!openLeft) {
+        pushQuad(aInLW, aInLF, bInLF, bInLW);   // 2.5cm inner corner fillet
+        pushQuad(aInLT0, aInLW, bInLW, bInLT0); // Crisp vertical inner wall
+        pushQuad(aInLT1, aInLT0, bInLT0, bInLT1);
+        pushQuad(aOutLT1, aInLT1, bInLT1, bOutLT1);
+        pushQuad(aOutLT0, aOutLT1, bOutLT1, bOutLT0);
+        pushQuad(aBotL, aOutLT0, bOutLT0, bBotL);
+      }
 
-    // Visual Right Rail with crisp vertical inner wall + tiny 2.5cm inner fillet + fine 2.8cm top C-bevel
-    // 严格按中点 sMidSeg 与 0.5m 对齐的维修区起止边界开合：进站墙零重叠、出站墙零缝隙！
-    const sSegEnd = isLastLoopSeg ? spline.length : b.s;
-    const sMidSeg = (a.s + sSegEnd) * 0.5;
-    const inPitOpening = spline.pitZone && (
-      (sMidSeg > spline.pitZone.entryStart && sMidSeg < spline.pitZone.laneStart) ||
-      (sMidSeg > spline.pitZone.laneEnd && sMidSeg < spline.pitZone.exitEnd)
-    );
-    if (!inPitOpening) {
-      const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
-      const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
-      const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
-      const aOutRT0 = pt(a, outHWA, railH - cB),         bOutRT0 = pt(b, outHWB, railH - cB);
-      pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
-      pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
-      pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
-      pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
-      pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
-      pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
-    }
+      // Keep the right rail open at the pit entry and exit.
+      const sSegEnd = isLastLoopSeg ? spline.length : b.s;
+      const sMidSeg = (a.s + sSegEnd) * 0.5;
+      const inPitOpening = spline.pitZone && (
+        (sMidSeg > spline.pitZone.entryStart && sMidSeg < spline.pitZone.laneStart) ||
+        (sMidSeg > spline.pitZone.laneEnd && sMidSeg < spline.pitZone.exitEnd)
+      );
+      if (!inPitOpening && !openRight) {
+        const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
+        const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
+        const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
+        const aOutRT0 = pt(a, outHWA, railH - cB),         bOutRT0 = pt(b, outHWB, railH - cB);
+        pushQuad(aInRF, aInRW, bInRW, bInRF);   // 2.5cm inner corner fillet
+        pushQuad(aInRW, aInRT0, bInRT0, bInRW); // Crisp vertical inner wall
+        pushQuad(aInRT0, aInRT1, bInRT1, bInRT0);
+        pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
+        pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
+        pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
+      }
 
-    // Solid end-caps at start, finish, and gap boundaries
-    const prevGap = (!spline.isLoop && prevS === 0) || spline.sample(prevS).isGap;
-    const nextGap = (!spline.isLoop && nextS >= spline.length - 0.6) || spline.sample(spline.isLoop ? ((nextS + segStep * 0.6) % spline.length) : Math.min(spline.length - 0.1, nextS + segStep * 0.6)).isGap;
-    if (prevGap) {
-      pushQuad(aBotL, aBotR, aInR, aInL);
-      pushQuad(aBotL, aInL, aInLT, aOutLT);
-      pushQuad(aInR, aBotR, aOutRT, aInRT);
-      pushPhysQuad(aBotL, aBotR, aDeckR, aDeckL); // Solid front physics end-cap at landing lip!
-    }
-    if (nextGap) {
-      pushQuad(bInL, bInR, bBotR, bBotL);
-      pushQuad(bOutLT, bInLT, bInL, bBotL);
-      pushQuad(bInRT, bOutRT, bBotR, bInR);
-      pushPhysQuad(bDeckL, bDeckR, bBotR, bBotL); // Solid back physics end-cap at takeoff lip!
+      // Solid end-caps at start, finish, and gap boundaries
+      const prevGap = (!spline.isLoop && prevS === 0) || spline.sample(prevS).isGap;
+      const nextGap = (!spline.isLoop && nextS >= spline.length - 0.6) || spline.sample(spline.isLoop ? ((nextS + segStep * 0.6) % spline.length) : Math.min(spline.length - 0.1, nextS + segStep * 0.6)).isGap;
+      if (prevGap) {
+        pushQuad(aBotL, aBotR, aInR, aInL);
+        pushQuad(aBotL, aInL, aInLT, aOutLT);
+        pushQuad(aInR, aBotR, aOutRT, aInRT);
+        pushPhysQuad(aBotL, aBotR, aDeckR, aDeckL); // Solid front physics end-cap at landing lip!
+      }
+      if (nextGap) {
+        pushQuad(bInL, bInR, bBotR, bBotL);
+        pushQuad(bOutLT, bInLT, bInL, bBotL);
+        pushQuad(bInRT, bOutRT, bBotR, bInR);
+        pushPhysQuad(bDeckL, bDeckR, bBotR, bBotL); // Solid back physics end-cap at takeoff lip!
+      }
     }
   }
+  for (const { path, start, end } of spans) buildRoadSpan(path, start, end);
 
   // Compute Face-Area² Weighted Welded Normals for the visual Hot Wheels track (smooth C-bevel rails + crisp flat deck!)
   const wNormals = Array.from({ length: weldedPos.length }, () => new THREE.Vector3());
@@ -1291,6 +1318,28 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   });
 
   addRoadSections(group, trackGeo, trackMat);
+  if (lanes) {
+    const positions = [], colors = [], indices = [];
+    for (const [lane, color] of [[lanes.low, new THREE.Color(0xffd284)], [lanes.high, new THREE.Color(0x99e4f2)]]) {
+      const start = positions.length / 3;
+      for (let s = ENERGY_SPLIT - 6; s <= ENERGY_MERGE - 4; s++) {
+        const fr = lane.sample(s);
+        for (const offset of [-.05, .05]) {
+          const pos = fr.pos.clone().addScaledVector(fr.R, offset).addScaledVector(fr.U, .018);
+          positions.push(pos.x, pos.y, pos.z);
+          colors.push(color.r, color.g, color.b);
+        }
+        const i = positions.length / 3 - 2;
+        if (i > start) indices.push(i - 2, i - 1, i, i - 1, i + 1, i);
+      }
+    }
+    const paint = new THREE.BufferGeometry();
+    paint.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    paint.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    paint.setIndex(indices);
+    group.add(new THREE.Mesh(paint, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  }
+
 
   // Rapier3D Fixed Trimesh Collider:
   // 启用 ORIENTED（单面外法线，彻底杜绝跳桥落地车头穿入 30cm 空心桥面内部后被顶面反方向死锁夹住！）
@@ -1315,13 +1364,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   });
   const pillars = [];
   const pillarStep = trackId === 'mega2k' ? 50 : 20;
-  for (let s = 12; s < spline.length - 8; s += pillarStep) {
-    const fr = spline.sample(s);
-    if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
-    const h = fr.pos.y - deckThick - floorY;
-    if (h < 1.0) continue;
-    pillars.push(new THREE.Matrix4().makeScale(1, h, 1)
-      .setPosition(fr.pos.x, floorY + h * 0.5, fr.pos.z));
+  for (const { path, start, end } of spans) {
+    for (let s = start + 12; s < end - 8; s += pillarStep) {
+      const fr = path.sample(s);
+      if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
+      const h = fr.pos.y - deckThick - floorY;
+      if (h < 1.0) continue;
+      pillars.push(new THREE.Matrix4().makeScale(1, h, 1)
+        .setPosition(fr.pos.x, floorY + h * 0.5, fr.pos.z));
+    }
   }
   addInstances(group, new THREE.CylinderGeometry(0.24, 0.28, 1, 12), pillarMat, pillars, true, true, 8);
 
@@ -1348,7 +1399,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const archStep = trackId === 'mega2k' ? 100 : 50;
   for (let s = archStep; s < spline.finishS - 15; s += archStep) {
     const fr = spline.sample(s);
-    if (!fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
+    if (!isEnergy && !fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
   const gateBox = new THREE.BoxGeometry();
@@ -2167,6 +2218,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   return {
     spline,
+    lanes,
     hw,
     railH,
     floorY,
