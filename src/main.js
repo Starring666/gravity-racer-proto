@@ -1,6 +1,6 @@
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
-import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=201';
+import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
@@ -8,12 +8,13 @@ import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
 import { GhostSystem } from './ghost.js?v=191';
-import { drawAttitudeHUD } from './hud.js?v=201';
-import { LATEST_BUILD } from './changelog.js?v=201';
+import { drawAttitudeHUD } from './hud.js?v=180';
+import { LATEST_BUILD } from './changelog.js?v=202';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
+import { createSpeedBlurPass } from './speedBlur.js?v=202';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
 import { createWorkbench } from './workbench.js?v=200';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=200';
@@ -105,6 +106,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
+const speedBlur = createSpeedBlurPass(renderer, isMobileDevice);
 container.appendChild(renderer.domElement);
 
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -1147,9 +1149,8 @@ const _fpCarFwd = new THREE.Vector3();
 const _fpCarUp = new THREE.Vector3();
 const _fpCarRight = new THREE.Vector3();
 const _fpLookDir = new THREE.Vector3();
-const _speedHudFx = {
-  speedKmh: 0, dt: 1 / 60, camMode: 0, boostActive: false,
-  draftFactor: 0, cleanAirStage2: false, latG: 0, isNight: false, isMobile: isMobileDevice,
+const _blurParams = {
+  strength: 0, innerR: 0.16, outerR: 0.72, chroma: 0, vignette: 0, centerX: 0.5, centerY: 0.48,
 };
 let _fpPrevSpeed = 0;
 let _fpPrevGrounded = 4;
@@ -1158,6 +1159,7 @@ let _fpLandJolt = 0;
 let _fpHeadBack = 0;
 let _fpLatLean = 0;
 let _fpBoostFov = 0;
+let _smoothBlurStrength = 0;
 
 function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = currentTrack.spline, carQuat = null, tel = null) {
   if (state.camMode === 4) {
@@ -1198,7 +1200,6 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
   const portraitFovBoost = isPortrait ? 14 : 0;
   let targetFov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.075);
 
-  // Compute longitudinal & lateral G-force proxies once (0.00ms GPU cost!)
   const safeDt = Math.max(0.004, dt);
   const accelKmhS = (speedKmh - _fpPrevSpeed) / safeDt;
   _fpPrevSpeed = speedKmh;
@@ -1217,8 +1218,7 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
   _fpBoostFov += (boostTarget - _fpBoostFov) * (1 - Math.exp(-9.0 * dt));
 
   if (state.camMode === 5) {
-    // --- WORLD-CLASS ULTRA-LOW FIRST-PERSON POV (第一视角：F1 车手头盔 / 机盖贴地视角) ---
-    // 1) Low optical-flow height (0.56m above ground, looking right over the gleaming front hood!)
+    // 第一视角（F1 车手/机盖超低视角：0.54m 极高光流 + 非线性超广角 FOV + G 力体感 + 落地阻尼 + 高频接地路感）
     if (carQuat) {
       _fpCarFwd.set(1, 0, 0).applyQuaternion(carQuat);
       _fpCarUp.set(0, 1, 0).applyQuaternion(carQuat);
@@ -1229,19 +1229,14 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
       _fpCarRight.copy(camDirR);
     }
 
-    // Blend 66% real car body heading with 34% upcoming apex look-ahead (visceral yet zero motion sickness!)
     const lookAheadS = trackS + Math.min(20, 7.5 + speedKmh * 0.055);
     const aheadFr = spline.sampleInto ? spline.sampleInto(lookAheadS, _camAheadFrame) : spline.sample(lookAheadS);
     _fpLookDir.copy(_fpCarFwd).multiplyScalar(0.66).addScaledVector(aheadFr.T, 0.34).normalize();
 
-    // 2) Longitudinal G-force head pullback on steep drops & boost pads
-    const pullTarget = THREE.MathUtils.clamp(accelKmhS * 0.0016 + _fpBoostFov * 0.14, -0.05, 0.22);
+    const pullTarget = THREE.MathUtils.clamp(accelKmhS * 0.0016 + _fpBoostFov * 0.15, -0.05, 0.22);
     _fpHeadBack += (pullTarget - _fpHeadBack) * (1 - Math.exp(-9.0 * dt));
 
-    // 3) Grounded high-frequency road micro-vibration (drops to eerie weightless 0.0 mid-air!)
-    let vibY = 0;
-    let vibR = 0;
-    let vibRoll = 0;
+    let vibY = 0, vibR = 0, vibRoll = 0;
     if (state.mode === 'racing' && grounded > 0 && speedKmh > 18) {
       _fpVibPhase += dt * (18 + speedKmh * 0.24);
       const spdN = Math.min(1.25, speedKmh / 165);
@@ -1252,22 +1247,19 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
       vibRoll = Math.sin(_fpVibPhase * 2.9) * 0.012 * spdN * wallBoost;
     }
 
-    // 4) Place eye right above cockpit windshield looking out across the front fenders
     camTargetPos.copy(carPos)
       .addScaledVector(_fpCarFwd, 0.28 - _fpHeadBack)
-      .addScaledVector(_fpCarUp, 0.56 + vibY - _fpLandJolt * 0.075)
+      .addScaledVector(_fpCarUp, 0.54 + vibY - _fpLandJolt * 0.075)
       .addScaledVector(_fpCarRight, _fpLatLean * 0.075 + vibR);
 
     camTargetLook.copy(camTargetPos)
       .addScaledVector(_fpLookDir, 14.0)
-      .addScaledVector(_fpCarUp, -0.42 - _fpLandJolt * 0.45);
+      .addScaledVector(_fpCarUp, -0.40 - _fpLandJolt * 0.45);
 
-    // 5) Nonlinear hyper-perspective speed FOV warp (64° -> 98° desktop / 76° -> 108° mobile + boost/draft punch!)
-    const spdCurve = Math.pow(THREE.MathUtils.clamp((speedKmh - 22) / 185, 0, 1.25), 1.30);
+    const spdCurve = Math.pow(THREE.MathUtils.clamp((speedKmh - 20) / 180, 0, 1.25), 1.28);
     const draftSurge = (tel && tel.draftFactor > 0.35) ? (tel.draftFactor - 0.35) * 6.0 : 0;
-    targetFov = (isPortrait ? 76 : 64) + Math.min(34, spdCurve * 31) + _fpBoostFov * 7.5 + draftSurge;
+    targetFov = (isPortrait ? 76 : 64) + Math.min(34, spdCurve * 31) + _fpBoostFov * 8.0 + draftSurge;
 
-    // 6) Couple camera up-vector tightly to car roof + apex lean bank + micro roll jitter
     _camTargetUp.copy(_fpCarUp).lerp(camDirU, 0.28);
     _camTargetUp.addScaledVector(_fpCarRight, _fpLatLean * 0.06 + vibRoll).normalize();
 
@@ -1293,11 +1285,10 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
     let sideOff = 0;
     if (state.mode === 'garage') { distBack = isPortrait ? 6.4 : 5.4; distUp = 2.4; sideOff = 1.15; }
     else if (state.camMode === 1) {
-      // 升级版贴地追尾：更低机位 + 更强动态 FOV 速度感！
       distBack = isPortrait ? 4.4 : 3.65;
-      distUp = isPortrait ? 1.32 : 1.16;
+      distUp = isPortrait ? 1.30 : 1.14;
       sideOff = 0;
-      targetFov = 58 + portraitFovBoost + Math.min(26, Math.pow(Math.max(0, speedKmh) / 180, 1.25) * 24) + _fpBoostFov * 5.0;
+      targetFov = 58 + portraitFovBoost + Math.min(26, Math.pow(Math.max(0, speedKmh) / 175, 1.25) * 24) + _fpBoostFov * 5.5;
     }
     else if (state.camMode === 2) { distBack = isPortrait ? 10.5 : 9.0; distUp = 4.80; sideOff = 0; }
 
@@ -1360,16 +1351,15 @@ const _hudRight = new THREE.Vector3();
 const _zeroVec = new THREE.Vector3();
 const _zeroQuat = new THREE.Quaternion();
 
-function updateAttitude(rotation, fx = null) {
+function updateAttitude(rotation) {
   const visible = state.camMode !== 4;
-  const speedFxActive = !!(fx && fx.speedKmh > 52 && (fx.camMode === 5 || fx.camMode === 1));
-  if (!speedFxActive && visible === hudVisible && (!visible || rotation.equals(hudOrientation))) return;
+  if (visible === hudVisible && (!visible || rotation.equals(hudOrientation))) return;
   hudVisible = visible;
   hudOrientation.copy(rotation);
   _hudFwd.set(1, 0, 0).applyQuaternion(rotation);
   _hudUp.set(0, 1, 0).applyQuaternion(rotation);
   _hudRight.set(0, 0, 1).applyQuaternion(rotation);
-  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible, fx);
+  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible);
 }
 
 // Coalesce inputs and late texture loads. A parked, settled scene needs no
@@ -1794,17 +1784,9 @@ function animate(now) {
       updateCamera(dt, viewPos, viewSpeed, viewS, carSpline(viewIdx), viewQuat, viewTel);
       if (!worldPoisoned) {
         const attenuation = state.camMode === 4 ? distanceGain(camera.position, viewPos) : 1;
-        rolling.update(viewTel, attenuation, state.camMode === 5);
+        rolling.update(viewTel, attenuation);
       }
-      _speedHudFx.speedKmh = viewSpeed;
-      _speedHudFx.dt = dt;
-      _speedHudFx.camMode = state.camMode;
-      _speedHudFx.boostActive = !!(viewTel && viewTel.boostActive);
-      _speedHudFx.draftFactor = viewTel ? (viewTel.draftFactor || 0) : 0;
-      _speedHudFx.cleanAirStage2 = !!(viewTel && viewTel.cleanAirStage2);
-      _speedHudFx.latG = _fpLatLean;
-      _speedHudFx.isNight = state.nightMode;
-      updateAttitude(viewQuat, _speedHudFx);
+      updateAttitude(viewQuat);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
@@ -1845,10 +1827,7 @@ function animate(now) {
         const pos = viewCar.rootGroup.position;
         const viewS = currentTrack.spline.findNearestS(pos, getCarSByIdx(viewIdx));
         cameraMoving = updateCamera(dt, pos, 0, viewS, carSpline(viewIdx), viewCar.rootGroup.quaternion, null);
-        _speedHudFx.speedKmh = 0;
-        _speedHudFx.camMode = state.camMode;
-        _speedHudFx.isNight = state.nightMode;
-        updateAttitude(viewCar.rootGroup.quaternion, _speedHudFx);
+        updateAttitude(viewCar.rootGroup.quaternion);
       } else if (state.camMode === 4) {
         cameraMoving = updateCamera(dt, _zeroVec, 0, 0);
       }
@@ -1866,7 +1845,54 @@ function animate(now) {
     const visualDt = moving ? dt : Math.min(0.25, elapsed);
     currentTrack.updateDynamics(visualDt, carEntities, state.nightMode, pitDirector);
     const activeCam = pitDirector.camera(camera);
-    renderer.render(scene, activeCam);
+    // Real WebGL Single-Pass IGN Radial Motion Blur (active during racing in First-Person, Low Chase & 3D Chase; 0 overhead otherwise!)
+    let targetBlur = 0;
+    let targetChroma = 0;
+    let targetVig = 0;
+    let bInner = 0.16;
+    let bOuter = 0.72;
+    if (state.mode === 'racing' && !state.paddockOpen && pitDirector.previewCar === null && (state.camMode === 5 || state.camMode === 1 || state.camMode === 0)) {
+      const viewIdxB = carEntities[state.focusCar] ? state.focusCar : 0;
+      const spdB = carSpeeds[viewIdxB] || 0;
+      const telB = carRaceStates[viewIdxB]?.telemetry || null;
+      const isBoostB = !!(telB && telB.boostActive);
+      const draftB = telB ? (telB.draftFactor || 0) : 0;
+      if (state.camMode === 5) {
+        // 第一视角：最强真实光学径向运动模糊 + 边缘色散（中心 13% 极锐利，外圈丝滑拉丝！）
+        const f = THREE.MathUtils.clamp((spdB - 42) / 145, 0, 1.35);
+        targetBlur = Math.pow(f, 1.25) * 0.155 + (isBoostB ? 0.065 : 0) + draftB * 0.025;
+        targetChroma = Math.max(0, f - 0.35) * 0.011 + (isBoostB ? 0.008 : 0);
+        targetVig = Math.min(0.26, f * 0.19 + (isBoostB ? 0.06 : 0));
+        bInner = 0.13;
+        bOuter = 0.66;
+      } else if (state.camMode === 1) {
+        // 贴地追尾：强效径向速度模糊
+        const f = THREE.MathUtils.clamp((spdB - 55) / 150, 0, 1.3);
+        targetBlur = Math.pow(f, 1.25) * 0.115 + (isBoostB ? 0.052 : 0) + draftB * 0.018;
+        targetChroma = Math.max(0, f - 0.42) * 0.008 + (isBoostB ? 0.006 : 0);
+        targetVig = Math.min(0.18, f * 0.13);
+        bInner = 0.21;
+        bOuter = 0.76;
+      } else {
+        // 3D 追尾：克制但一眼可见的高速动态模糊
+        const f = THREE.MathUtils.clamp((spdB - 68) / 155, 0, 1.25);
+        targetBlur = Math.pow(f, 1.3) * 0.082 + (isBoostB ? 0.045 : 0);
+        targetChroma = Math.max(0, f - 0.50) * 0.006 + (isBoostB ? 0.005 : 0);
+        targetVig = Math.min(0.12, f * 0.08);
+        bInner = 0.27;
+        bOuter = 0.84;
+      }
+    }
+    _smoothBlurStrength += (targetBlur - _smoothBlurStrength) * (1 - Math.exp(-10.0 * dt));
+    _blurParams.strength = _smoothBlurStrength;
+    _blurParams.innerR = bInner;
+    _blurParams.outerR = bOuter;
+    _blurParams.chroma = targetChroma;
+    _blurParams.vignette = targetVig;
+    _blurParams.centerX = 0.5 - THREE.MathUtils.clamp(_fpLatLean, -1, 1) * 0.055;
+    _blurParams.centerY = state.camMode === 5 ? 0.46 : 0.49;
+
+    speedBlur.render(scene, activeCam, _blurParams);
     if (state.paddockOpen) {
       if (mpMeshCanvas && !mpMeshCanvas.hidden) {
         paddockRadar.render(now * 0.001, lastMpState, paddockPreviewSlot);
