@@ -9,7 +9,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=198';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=198';
+import { LATEST_BUILD } from './changelog.js?v=199';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -1296,6 +1296,8 @@ function resumeFrames() {
   lastTime = performance.now();
   requestFrame();
 }
+
+let workbench = null;
 
 function animate(now) {
   pendingFrame = null;
@@ -2941,7 +2943,6 @@ function saveWorkbenchBuilds() {
 }
 loadSavedWorkbenchBuilds();
 
-let workbench = null;
 workbench = createWorkbench({
   renderer,
   cars: CAR_META,
