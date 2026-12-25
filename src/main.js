@@ -2,18 +2,19 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=190';
+import { createTunnel } from './tunnel.js?v=191';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=190';
-import { GhostSystem } from './ghost.js?v=190';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
+import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=190';
+import { LATEST_BUILD } from './changelog.js?v=191';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
+import { createMultiplayerManager } from './multiplayer.js?v=191';
 
 const f1Strategist = createF1Strategist();
 const dynamicCom = createDynamicComController();
@@ -599,6 +600,7 @@ function ensureF1RowNode(idx) {
     <span class="f1-pos">1</span>
     <span class="f1-bar" style="background:${meta.colorCss}"></span>
     <span class="f1-code">${meta.code}</span>
+    <span class="f1-human-badge"></span>
     <span class="f1-ai-badge">AI</span>
     <span class="f1-pit"></span>
     <span class="f1-gap">P1</span>
@@ -632,6 +634,7 @@ function ensureF1RowNode(idx) {
   `;
   f1RowsEl.appendChild(row);
   row._posEl = row.querySelector('.f1-pos');
+  row._humanEl = row.querySelector('.f1-human-badge');
   row._gapEl = row.querySelector('.f1-gap');
   row._pitEl = row.querySelector('.f1-pit');
   row._tireWrapEl = row.querySelector('.f1-tire-wrap');
@@ -714,7 +717,14 @@ function updateF1Leaderboard() {
     row.classList.toggle('is-finished', e.status === 'finished');
     row.classList.toggle('is-p1', rank === 0);
     row.classList.toggle('has-fl', fastestLap.carIdx === e.idx);
-    row.classList.toggle('is-ai', !!(isLoop && state.carConfigs[e.idx]?.aiEnabled));
+    const mpName = mp && mp.isOnline ? mp.getSlotPlayerName(e.idx) : null;
+    const isHumanMp = !!mpName;
+    row.classList.toggle('is-human', isHumanMp);
+    row.classList.toggle('is-me', isHumanMp && e.idx === mp.mySlot);
+    if (row._humanEl && row._humanEl.textContent !== (mpName || '')) {
+      row._humanEl.textContent = mpName || '';
+    }
+    row.classList.toggle('is-ai', !isHumanMp && !!(isLoop && state.carConfigs[e.idx]?.aiEnabled));
 
     // 超越瞬间触发绿色脉冲高亮动画！
     const rs = carRaceStates[e.idx];
@@ -808,7 +818,11 @@ if (f1RowsEl) {
   });
 }
 
-function resetToGarage() {
+function resetToGarage(fromNetwork = false) {
+  if (mp && mp.isClient && !fromNetwork) {
+    showPitBanner('联机中仅房主可重置赛局 · 你可以调校本车或点准备');
+    return;
+  }
   rolling.stop();
   sleepAudio();
   pitDirector.stop();
@@ -856,7 +870,7 @@ function resetToGarage() {
   if (hudProgressPct) hudProgressPct.textContent = '0%';
   const goalDist = currentTrack.spline.isLoop ? currentTrack.spline.totalLaps * currentTrack.spline.length : currentTrack.spline.finishS;
   hudDist.textContent = `0m / ${goalDist}m`;
-  btnLaunch.textContent = '释放赛车 (Space)';
+  btnLaunch.textContent = (mp && mp.isClient) ? '等待房主发车' : '释放赛车 (Space)';
 
   ghost.hide();
   crystalFX.clear();
@@ -867,14 +881,37 @@ function resetToGarage() {
   invalidateShadows();
   updateF1Leaderboard();
   updateAiStrategyUI();
+  if (mp && mp.isHost && !fromNetwork) {
+    mp.broadcastEvent('reset', {});
+  }
+}
+
+function startClientRace() {
+  resetToGarage(true);
+  lastTime = performance.now();
+  state.mode = 'racing';
+  updateEnergyResults();
+  rolling.unlock();
+  if (currentTrack?.spline?.pitZone) pitDirector.unlock();
+  for (const idx of getActiveCarIndices()) {
+    carRaceStates[idx].status = 'racing';
+  }
+  btnLaunch.textContent = '联机比赛中';
+  if (mpModal) mpModal.classList.add('hidden');
+  updateF1Leaderboard();
+  requestFrame();
 }
 
 function launchRace() {
+  if (mp && mp.isClient) {
+    showPitBanner('联机中由房主统一发车 · 你可在右侧调校本车或按准备');
+    return;
+  }
   if (state.mode === 'racing') {
     resetToGarage();
     return;
   }
-  resetToGarage();
+  resetToGarage(true);
   lastTime = performance.now(); // Do not count time spent parked as racing time.
   state.mode = 'racing';
   updateEnergyResults();
@@ -885,6 +922,10 @@ function launchRace() {
   }
   btnLaunch.textContent = '中止并重置 (Space)';
   ghost.startRecording();
+  if (mp && mp.isHost) {
+    if (mpModal) mpModal.classList.add('hidden');
+    mp.broadcastEvent('launch', {});
+  }
   updateF1Leaderboard();
 }
 
@@ -975,7 +1016,7 @@ let camSmoothFov = 54;
 let camOffTrackBlend = 0;
 
 let _pitBannerTimer = null;
-function showPitBanner(text) {
+function showPitBanner(text, broadcast = false) {
   if (!raceBanner) return;
   raceBanner.textContent = text;
   raceBanner.classList.remove('hidden');
@@ -983,6 +1024,9 @@ function showPitBanner(text) {
   _pitBannerTimer = setTimeout(() => {
     raceBanner.classList.add('hidden');
   }, 3800);
+  if (broadcast && mp && mp.isHost) {
+    mp.broadcastEvent('banner', { text });
+  }
 }
 
 function initFreeCamFromCurrent() {
@@ -1203,8 +1247,8 @@ function animate(now) {
   let comMoving = false;
   // 1) 手动实时重心控制 (WASD 前后左右 + OL 上下)：不重置比赛，随时丝滑滑动实体重心！
   if (state.liveComMode) {
-    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
-    const focusEnt = carEntities[focusIdx];
+    const targetIdx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
+    const focusEnt = carEntities[targetIdx];
     const kW = !!state.keys['KeyW'], kS = !!state.keys['KeyS'];
     const kA = !!state.keys['KeyA'], kD = !!state.keys['KeyD'];
     const kO = !!state.keys['KeyO'], kL = !!state.keys['KeyL'];
@@ -1222,21 +1266,41 @@ function animate(now) {
       const ny = THREE.MathUtils.clamp(cur.y + dy * dt * 1.25, COM_Y_MIN, COM_Y_MAX);
       const nz = THREE.MathUtils.clamp(cur.z + dz * dt * 1.85, COM_Z_MIN, COM_Z_MAX);
       focusEnt.setLiveCom(nx, ny, nz);
-      if (state.mode !== 'racing' && state.carConfigs[focusIdx]) {
-        state.carConfigs[focusIdx].comX = Number(nx.toFixed(2));
-        state.carConfigs[focusIdx].comY = Number(ny.toFixed(2));
-        state.carConfigs[focusIdx].comZ = Number(nz.toFixed(2));
+      if (state.mode !== 'racing' && state.carConfigs[targetIdx]) {
+        state.carConfigs[targetIdx].comX = Number(nx.toFixed(2));
+        state.carConfigs[targetIdx].comY = Number(ny.toFixed(2));
+        state.carConfigs[targetIdx].comZ = Number(nz.toFixed(2));
+      }
+      if (mp && mp.isClient) {
+        mp.sendLiveCom(nx, ny, nz);
       }
       renderComInstrument(nx, ny, nz, '⚡ 实时操控', 'live', 'WASD 前后左右 · OL 上下 · 实时物理生效');
     }
   }
 
   if (state.mode === 'racing' && !worldPoisoned) {
+    const isMpClient = !!(mp && mp.isClient);
+    const isLoop = !!currentTrack.spline.isLoop;
+    const totalLaps = currentTrack.spline.totalLaps || 1;
+    const lapLen = currentTrack.spline.length;
+    const finS = currentTrack.spline.finishS;
+    const activeIndices = activeIndicesNow;
+
+    if (isMpClient) {
+      // Client Mode: Zero local Rapier physics steps — render Host's 120Hz authoritative state via silky 60/120fps interpolation!
+      for (const idx of activeIndicesNow) {
+        const ent = carEntities[idx];
+        if (!ent || carRaceStates[idx].status === 'dnf') continue;
+        const tel = ent.syncRemotePose ? ent.syncRemotePose(dt) : null;
+        if (tel) carRaceStates[idx].telemetry = tel;
+      }
+    } else {
     // 2) AI 实时动态重心控制：每辆开启 AI 的车辆根据弯道/飞跃/360°回环/贴墙/邻车实时智能移动配重！
-    const manualFocusIdx = state.liveComMode ? (carEntities[state.focusCar] ? state.focusCar : 0) : -1;
+    const manualFocusIdx = state.liveComMode ? ((mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0)) : -1;
     for (let i = 0; i < activeIndicesNow.length; i++) {
       const idx = activeIndicesNow[i];
       if (idx === manualFocusIdx) continue;
+      if (mp && mp.isOnline && mp.isHumanSlot(idx)) continue;
       if (!state.carConfigs[idx]?.aiEnabled) continue;
       const ent = carEntities[idx];
       const rs = carRaceStates[idx];
@@ -1368,9 +1432,9 @@ function animate(now) {
           const mNow = ent.getActiveMods ? ent.getActiveMods() : [];
           const mMap = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
           const mStr = mNow.length > 0 ? mNow.map((id) => mMap[id] || id).join('+') : '无改装';
-          showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`);
+          showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`, true);
         } else {
-          showPitBanner(`🛞 ${CAR_META[idx].code} 进站换胎完成 · 切换${wName}`);
+          showPitBanner(`🛞 ${CAR_META[idx].code} 进站换胎完成 · 切换${wName}`, true);
         }
         updatePitSetupUI();
         updateF1Leaderboard();
@@ -1394,17 +1458,12 @@ function animate(now) {
         updateBoxBtnUI();
         updateF1Leaderboard();
         const call = aiCalls[aiCalls.length - 1];
-        showPitBanner(`🤖 [AI 策略] ${CAR_META[call.carIdx].code}: BOX! (${call.reason} · 胎命 ${call.wearPct}%)`);
+        showPitBanner(`🤖 [AI 策略] ${CAR_META[call.carIdx].code}: BOX! (${call.reason} · 胎命 ${call.wearPct}%)`, true);
       }
       updateAiStrategyUI();
     }
 
     // 所有活跃车辆平等判定圈数、冲线与出界/卡停（支持 F1 五圈闭环正赛制与单程赛道！）
-    const isLoop = !!currentTrack.spline.isLoop;
-    const totalLaps = currentTrack.spline.totalLaps || 1;
-    const lapLen = currentTrack.spline.length;
-    const finS = currentTrack.spline.finishS;
-    const activeIndices = activeIndicesNow;
     for (const idx of activeIndices) {
       const rs = carRaceStates[idx];
       const tel = rs.telemetry;
@@ -1483,7 +1542,12 @@ function animate(now) {
       rs.prevS = carS;
     }
 
-    const ghostS = ghost.updatePlayback(state.raceTime);
+    if (mp && mp.isHost) {
+      mp.broadcastSnapshot(buildMpSnapshot);
+    }
+    } // end Host/Solo physics branch
+
+    const ghostS = isMpClient ? null : ghost.updatePlayback(state.raceTime);
 
     // 每一帧（包括 120Hz 高刷屏的 0 物理步帧）统一跟随当前跟拍车辆更新 HUD、进度条、状态徽章与相机！
     const viewIdx = (carEntities[state.focusCar] && carRaceStates[state.focusCar].status !== 'dnf')
@@ -1615,9 +1679,14 @@ function animate(now) {
 // --- UI Bindings ---
 document.querySelectorAll('#track-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (mp && mp.isClient) {
+      showPitBanner('联机中赛道由房主统一选择');
+      return;
+    }
     document.querySelectorAll('#track-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     loadTrack(btn.dataset.track);
+    if (mp && mp.isHost) mp.broadcastLobby();
   });
 });
 
@@ -1627,21 +1696,25 @@ function updateWidthLabel(v) {
 }
 
 slWidth.addEventListener('input', () => {
+  if (mp && mp.isClient) return;
   const v = parseFloat(slWidth.value);
   state.config.trackWidthMult = v;
   if (!state.car2Enabled) state.prevTrackWidthMult = v;
   updateWidthLabel(v);
   loadTrack(state.trackId);
+  if (mp && mp.isHost) mp.broadcastLobby();
 });
 
 if (slF1Laps && valF1Laps) {
   slF1Laps.addEventListener('input', () => {
+    if (mp && mp.isClient) return;
     const laps = Math.max(1, Math.min(50, parseInt(slF1Laps.value, 10) || 5));
     state.config.f1Laps = laps;
     valF1Laps.textContent = `${laps} 圈`;
     if (currentTrack && currentTrack.spline.isLoop) {
       currentTrack.spline.totalLaps = laps;
       resetToGarage();
+      if (mp && mp.isHost) mp.broadcastLobby();
     }
   });
 }
@@ -1650,10 +1723,12 @@ const slRailH = document.getElementById('slider-rail-h');
 const valRailH = document.getElementById('val-rail-h');
 if (slRailH && valRailH) {
   slRailH.addEventListener('input', () => {
+    if (mp && mp.isClient) return;
     const v = parseFloat(slRailH.value);
     state.config.railHeight = v;
     valRailH.textContent = `${v.toFixed(2)} m`;
     loadTrack(state.trackId);
+    if (mp && mp.isHost) mp.broadcastLobby();
   });
 }
 
@@ -1667,6 +1742,10 @@ function getActiveCarIndices() {
 }
 
 function getTuneCfg() {
+  if (mp && mp.isClient) {
+    state.tuneCar = mp.mySlot;
+    return state.carConfigs[mp.mySlot];
+  }
   const active = getActiveCarIndices();
   const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
   return state.carConfigs[idx];
@@ -1686,6 +1765,9 @@ function pushPitSetupToLiveCar(idx) {
   const ent = carEntities[idx];
   if (cfg && cfg.pitSetup && ent && ent.setNextPitSetup) {
     ent.setNextPitSetup(cfg.pitSetup);
+  }
+  if (mp && mp.isClient && cfg?.pitSetup && idx === mp.mySlot) {
+    mp.sendPitSetup(cfg.pitSetup);
   }
 }
 
@@ -1815,15 +1897,24 @@ function applyTuneChange() {
   const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
   if (isLoop && state.tuneMode === 'pit') {
     const active = getActiveCarIndices();
-    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const idx = (mp && mp.isClient) ? mp.mySlot : (active.includes(state.tuneCar) ? state.tuneCar : 0);
     const ps = state.carConfigs[idx]?.pitSetup;
     if (ps) {
       ps.enabled = true;
       pushPitSetupToLiveCar(idx);
       updatePitSetupUI();
     }
+  } else if (mp && mp.isClient) {
+    if (state.mode !== 'garage') return;
+    const myCfg = state.carConfigs[mp.mySlot];
+    if (myCfg) {
+      mp.syncMySetup(myCfg);
+      rebuildCar();
+      invalidateShadows();
+    }
   } else {
     resetToGarage();
+    if (mp && mp.isHost) mp.broadcastLobby();
   }
 }
 
@@ -1863,7 +1954,15 @@ function syncTuningUIFromCar() {
 const carTuneBar = document.getElementById('car-tune-bar');
 document.querySelectorAll('#car-tune-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    state.tuneCar = Number(btn.dataset.car);
+    const chosen = Number(btn.dataset.car);
+    if (mp && mp.isClient && chosen !== mp.mySlot) {
+      state.focusCar = chosen;
+      state.tuneCar = mp.mySlot;
+      updateFocusCarBtn();
+      showPitBanner(`已切镜头观战 ${CAR_META[chosen].code} · 调校目标保持为你的席位 (${CAR_META[mp.mySlot].code})`);
+      return;
+    }
+    state.tuneCar = chosen;
     syncTuningUIFromCar();
     if (getActiveCarIndices().includes(state.tuneCar)) {
       state.focusCar = state.tuneCar;
@@ -1883,7 +1982,7 @@ function applyComValues(nx, ny, nz, liveOnly = false) {
   const cx = Number(THREE.MathUtils.clamp(nx, COM_X_MIN, COM_X_MAX).toFixed(2));
   const cy = Number(THREE.MathUtils.clamp(ny, COM_Y_MIN, COM_Y_MAX).toFixed(2));
   const cz = Number(THREE.MathUtils.clamp(nz, COM_Z_MIN, COM_Z_MAX).toFixed(2));
-  const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const focusIdx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
   const focusEnt = carEntities[focusIdx];
   const isLiveNow = liveOnly || state.liveComMode || state.mode === 'racing';
 
@@ -1894,9 +1993,13 @@ function applyComValues(nx, ny, nz, liveOnly = false) {
       state.carConfigs[focusIdx].comY = cy;
       state.carConfigs[focusIdx].comZ = cz;
     }
+    if (mp && mp.isClient) {
+      mp.sendLiveCom(cx, cy, cz, true);
+    }
     renderComInstrument(cx, cy, cz, state.liveComMode ? '⚡ 实时操控' : '即时微调', 'live', 'WASD 前后左右 · OL 上下 · 实时生效');
     requestFrame();
   } else {
+    if (mp && mp.isClient) state.tuneCar = mp.mySlot;
     const cfg = getActiveTuneTarget();
     cfg.comX = cx;
     cfg.comY = cy;
@@ -2222,12 +2325,18 @@ function updateBoxBtnUI() {
 
 function toggleFocusedCarBox() {
   if (!currentTrack || !currentTrack.spline || !currentTrack.spline.isLoop) return;
-  const idx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const idx = (mp && mp.isClient) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
   const ent = carEntities[idx];
   if (!ent || !ent.requestPit) return;
   if (ent.getPitState() !== 'none') return;
   const nextReq = !ent.isPitRequested();
   ent.requestPit(nextReq);
+  if (mp && mp.isClient) {
+    mp.sendPitRequest(nextReq);
+    updateBoxBtnUI();
+    updateF1Leaderboard();
+    return;
+  }
   if (state.carConfigs[idx] && state.carConfigs[idx].aiEnabled && carRaceStates[idx]) {
     f1Strategist.setManualOverride(idx, carRaceStates[idx].lap || 1);
   }
@@ -2239,7 +2348,8 @@ function toggleFocusedCarBox() {
     showPitBanner(
       nextReq
         ? `🔧 BOX BOX! ${CAR_META[idx].code} 已预约本圈进站${hasPitSetup ? '（含改装调校 +1.0s）' : '换胎'}`
-        : `⚡ ${CAR_META[idx].code} 已取消进站预约 (Stay Out)`
+        : `⚡ ${CAR_META[idx].code} 已取消进站预约 (Stay Out)`,
+      true
     );
   }
 }
@@ -2278,6 +2388,10 @@ function syncMultiCarTrackWidth(wasMulti) {
 function bindExtraCarToggle(btn, stateKey, onLabel, offLabel) {
   if (!btn) return;
   btn.addEventListener('click', () => {
+    if (mp && mp.isOnline) {
+      showPitBanner('联机房默认 5 车同场（空余席位由 AI 自动补齐）');
+      return;
+    }
     const wasMulti = getActiveCarIndices().length > 1;
     state[stateKey] = !state[stateKey];
     btn.textContent = state[stateKey] ? onLabel : offLabel;
@@ -2299,6 +2413,7 @@ if (btnNight) {
     btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
     btnNight.classList.toggle('active', state.nightMode);
     applyDayNightMode();
+    if (mp && mp.isHost) mp.broadcastLobby();
   });
 }
 
@@ -2339,6 +2454,20 @@ renderer.domElement.addEventListener('wheel', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (tunnel.open) return;
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+    if (e.code === 'Escape' && mpModal && !mpModal.classList.contains('hidden')) {
+      mpModal.classList.add('hidden');
+    }
+    return;
+  }
+  if (mpModal && !mpModal.classList.contains('hidden')) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      mpModal.classList.add('hidden');
+    }
+    return;
+  }
   if (pitDirector.previewCar !== null && ['Escape','Space'].includes(e.code)) {
     e.preventDefault();
     pitDirector.stop();
@@ -2429,6 +2558,7 @@ if (btnClosePanel && sidePanel) {
 function handleDoubleTapLaunch() {
   if (pitDirector.previewCar !== null) return;
   if (noticeModal && !noticeModal.classList.contains('hidden')) return;
+  if (mpModal && !mpModal.classList.contains('hidden')) return;
   if (sidePanel && window.innerWidth <= 900 && !sidePanel.classList.contains('collapsed')) {
     setPanelCollapsed(true);
   }
@@ -2601,6 +2731,507 @@ tunnel.addEventListener('close', resumeFrames);
 renderer.domElement.addEventListener('webglcontextrestored', invalidateShadows);
 THREE.DefaultLoadingManager.onLoad = requestFrame;
 
+// ============================================================================
+// PADDOCK LINK — Zero-Cost WebRTC Multiplayer Integration (5-Seat Grid + AI)
+// ============================================================================
+const btnMp = document.getElementById('btn-mp');
+const mpPillLabel = document.getElementById('mp-pill-label');
+const mpModal = document.getElementById('mp-modal');
+const btnMpClose = document.getElementById('btn-mp-close');
+const mpStatusPill = document.getElementById('mp-status-pill');
+const mpStatusText = document.getElementById('mp-status-text');
+const mpEntryView = document.getElementById('mp-entry-view');
+const mpLobbyView = document.getElementById('mp-lobby-view');
+const mpNameInput = document.getElementById('mp-name-input');
+const mpCodeInput = document.getElementById('mp-code-input');
+const btnMpHost = document.getElementById('btn-mp-host');
+const btnMpJoin = document.getElementById('btn-mp-join');
+const mpRoomCodeEl = document.getElementById('mp-room-code');
+const mpRoomMetaEl = document.getElementById('mp-room-meta');
+const btnMpCopy = document.getElementById('btn-mp-copy');
+const btnMpLeave = document.getElementById('btn-mp-leave');
+const mpGridCountEl = document.getElementById('mp-grid-count');
+const mpGridSlotsEl = document.getElementById('mp-grid-slots');
+const mpLobbyHintEl = document.getElementById('mp-lobby-hint');
+const btnMpTune = document.getElementById('btn-mp-tune');
+const btnMpReady = document.getElementById('btn-mp-ready');
+const btnMpStart = document.getElementById('btn-mp-start');
+
+const MP_NAME_STORAGE = 'gl3d_paddock_callsign_v1';
+if (mpNameInput) {
+  try {
+    const savedName = localStorage.getItem(MP_NAME_STORAGE);
+    if (savedName) mpNameInput.value = savedName;
+  } catch {}
+  mpNameInput.addEventListener('change', () => {
+    try { localStorage.setItem(MP_NAME_STORAGE, mpNameInput.value.trim().slice(0, 12)); } catch {}
+  });
+}
+
+function getCallsign(fallback = 'DRIVER') {
+  const v = (mpNameInput?.value || '').trim().slice(0, 12);
+  if (v) {
+    try { localStorage.setItem(MP_NAME_STORAGE, v); } catch {}
+    return v;
+  }
+  return fallback;
+}
+
+function ensureFullFiveCarGridForMp() {
+  let changed = false;
+  if (!state.car2Enabled) { state.car2Enabled = true; changed = true; }
+  if (!state.car3Enabled) { state.car3Enabled = true; changed = true; }
+  if (!state.car4Enabled) { state.car4Enabled = true; changed = true; }
+  if (!state.car5Enabled) { state.car5Enabled = true; changed = true; }
+  if (btnCar2) { btnCar2.textContent = '2绿:开'; btnCar2.classList.add('active'); }
+  if (btnCar3) { btnCar3.textContent = '3白:开'; btnCar3.classList.add('active'); }
+  if (btnCar4) { btnCar4.textContent = '4黑:开'; btnCar4.classList.add('active'); }
+  if (btnCar5) { btnCar5.textContent = '5W17:开'; btnCar5.classList.add('active'); }
+  if (state.config.trackWidthMult < 2.55) {
+    state.config.trackWidthMult = 2.64;
+    if (slWidth) slWidth.value = '2.64';
+    updateWidthLabel(2.64);
+    changed = true;
+  }
+  return changed;
+}
+
+function syncMpAiSlots() {
+  if (!mp || !mp.isOnline) return;
+  for (let i = 0; i < 5; i++) {
+    if (state.carConfigs[i]) {
+      state.carConfigs[i].aiEnabled = !mp.isHumanSlot(i);
+    }
+  }
+  updateAiStrategyUI();
+}
+
+function buildMpSnapshot() {
+  const active = getActiveCarIndices();
+  const cars = active.map((idx) => {
+    const ent = carEntities[idx];
+    const rs = carRaceStates[idx];
+    if (!ent || !rs) return { i: idx, st: 'dnf' };
+    const t = ent.body.translation();
+    const q = ent.body.rotation();
+    const v = ent.body.linvel();
+    const lc = ent.getLiveCom ? ent.getLiveCom() : { x: 0, y: 0.05, z: 0 };
+    const tel = rs.telemetry;
+    return {
+      i: idx,
+      p: [+t.x.toFixed(3), +t.y.toFixed(3), +t.z.toFixed(3)],
+      q: [+q.x.toFixed(4), +q.y.toFixed(4), +q.z.toFixed(4), +q.w.toFixed(4)],
+      v: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)],
+      s: +(carS[idx] || 0).toFixed(2),
+      spd: +(carSpeeds[idx] || 0).toFixed(1),
+      w: +(ent.getTireWear ? ent.getTireWear() : 1.0).toFixed(3),
+      wh: ent.getWheelType ? ent.getWheelType() : 'standard',
+      ps: ent.getPitState ? ent.getPitState() : 'none',
+      pr: !!(ent.isPitRequested && ent.isPitRequested()),
+      pd: +(ent.pitDuration || 0).toFixed(2),
+      pt: +(ent.pitRemaining || 0).toFixed(2),
+      lap: rs.lap || 1,
+      st: rs.status,
+      ft: rs.finishTime !== null ? +rs.finishTime.toFixed(3) : null,
+      df: +(tel?.draftFactor || 0).toFixed(2),
+      ca: +(tel?.cleanAirTime || 0).toFixed(2),
+      gc: tel?.groundedCount ?? 4,
+      cx: +lc.x.toFixed(2),
+      cy: +lc.y.toFixed(2),
+      cz: +lc.z.toFixed(2),
+    };
+  });
+  return {
+    t: +state.raceTime.toFixed(3),
+    rc: raceComplete,
+    fl: fastestLap.carIdx >= 0 ? { carIdx: fastestLap.carIdx, time: +fastestLap.time.toFixed(3) } : null,
+    cars,
+  };
+}
+
+let lastMpState = null;
+function renderMpUi(st) {
+  lastMpState = st;
+  const online = st.role !== 'solo';
+
+  if (btnMp) {
+    btnMp.classList.toggle('live', online && st.statusKind === 'live');
+    btnMp.classList.toggle('connecting', st.statusKind === 'connecting');
+  }
+  if (mpPillLabel) {
+    mpPillLabel.textContent = online && st.roomCode
+      ? `${st.roomCode} · ${st.humanCount}/5`
+      : (st.statusKind === 'connecting' ? '接入中…' : '联机');
+  }
+  if (mpStatusPill) {
+    mpStatusPill.className = `mp-status-pill ${st.statusKind || 'idle'}`;
+  }
+  if (mpStatusText) {
+    mpStatusText.textContent = st.statusText || '离线 · 单人模式';
+  }
+  if (mpEntryView) mpEntryView.classList.toggle('hidden', online);
+  if (mpLobbyView) mpLobbyView.classList.toggle('hidden', !online);
+
+  if (!online) return;
+
+  if (mpRoomCodeEl) {
+    mpRoomCodeEl.textContent = st.roomCode ? st.roomCode.split('').join(' ') : '----';
+  }
+  if (mpRoomMetaEl) {
+    const trkName = TRACK_META[state.trackId]?.name || state.trackId;
+    const isLoop = !!currentTrack?.spline?.isLoop;
+    mpRoomMetaEl.textContent = isLoop ? `${trkName} · ${state.config.f1Laps} 圈正赛` : `${trkName} · 5 车排位格`;
+  }
+  if (mpGridCountEl) {
+    const aiCnt = Math.max(0, 5 - st.humanCount);
+    mpGridCountEl.textContent = `${st.humanCount} / 5 真人 · ${aiCnt} AI 补位`;
+  }
+  if (btnMpStart) btnMpStart.classList.toggle('hidden', st.role !== 'host');
+  if (btnMpReady) {
+    btnMpReady.classList.toggle('hidden', st.role !== 'client');
+    const isMeReady = !!st.slots[st.mySlot]?.ready;
+    btnMpReady.textContent = isMeReady ? '已就绪 ✓' : '准备就绪';
+    btnMpReady.classList.toggle('ready-on', isMeReady);
+  }
+  if (mpLobbyHintEl) {
+    mpLobbyHintEl.textContent = st.role === 'host'
+      ? '你是房主 · 可随时在右侧换赛道、调校本车或同步发车'
+      : '点击任意 AI 空位可切换车号 · 关窗可在右侧自由调校你的赛车';
+  }
+
+  if (mpGridSlotsEl) {
+    const wLabel = { standard: 'M 中性胎', ceramic: 'S 刀锋软胎', monster: 'H 大脚硬胎' };
+    mpGridSlotsEl.innerHTML = st.slots.map((s) => {
+      const meta = CAR_META[s.idx];
+      const cfg = state.carConfigs[s.idx];
+      const isHuman = !!s.peerId;
+      const isMe = isHuman && s.idx === st.mySlot;
+      const badges = [];
+      if (isHuman && s.isHost) badges.push('<span class="mp-tag host">HOST</span>');
+      if (isMe) badges.push('<span class="mp-tag you">YOU</span>');
+      if (isHuman && !s.isHost && s.ready) badges.push('<span class="mp-tag ready">READY</span>');
+      if (!isHuman) badges.push('<span class="mp-tag claim">点击入座</span>');
+
+      return `
+        <div class="mp-slot-row ${isMe ? 'is-me' : ''} ${!isHuman ? 'is-ai' : ''}" data-mp-slot="${s.idx}">
+          <span class="mp-slot-num">0${s.idx + 1}</span>
+          <span class="mp-slot-bar" style="background:${meta.colorCss}"></span>
+          <div class="mp-slot-car">
+            <span class="mp-slot-code">${meta.code}</span>
+            <span class="mp-slot-tire">${wLabel[cfg?.wheel] || 'M 中性胎'}</span>
+          </div>
+          <span class="mp-slot-driver ${isHuman ? '' : 'ai'}">${isHuman ? escapeMpHtml(s.name) : 'AI 补位 · 智能策略托管'}</span>
+          <div class="mp-slot-badges">${badges.join('')}</div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+function escapeMpHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+}
+
+const mp = createMultiplayerManager({
+  onStateChange: (st) => {
+    renderMpUi(st);
+    updateF1Leaderboard();
+  },
+  onHostReady: () => {
+    ensureFullFiveCarGridForMp();
+    syncMpAiSlots();
+    state.focusCar = state.tuneCar = mp.mySlot;
+    loadTrack(state.trackId);
+    updateFocusCarBtn();
+    mp.broadcastLobby();
+  },
+  onClientWelcome: (slot) => {
+    ensureFullFiveCarGridForMp();
+    state.focusCar = state.tuneCar = slot;
+    syncMpAiSlots();
+    updateFocusCarBtn();
+    if (state.carConfigs[slot]) mp.syncMySetup(state.carConfigs[slot]);
+  },
+  onLeave: (reason) => {
+    if (btnLaunch) btnLaunch.textContent = '释放赛车 (Space)';
+    if (state.mode === 'racing') resetToGarage(true);
+    updateFocusCarBtn();
+    updateF1Leaderboard();
+    if (reason) showPitBanner(reason);
+  },
+  getHostLobbyPayload: () => ({
+    trackId: state.trackId,
+    f1Laps: state.config.f1Laps,
+    trackWidthMult: state.config.trackWidthMult,
+    railHeight: state.config.railHeight,
+    nightMode: state.nightMode,
+    mode: state.mode,
+    carConfigs: state.carConfigs.map((c) => ({
+      weightMass: c.weightMass,
+      comX: c.comX,
+      comY: c.comY,
+      comZ: c.comZ,
+      wheel: c.wheel,
+      mods: Array.isArray(c.mods) ? [...c.mods] : [],
+    })),
+  }),
+  onPeerJoinedSlot: (slot, name) => {
+    syncMpAiSlots();
+    updateF1Leaderboard();
+    showPitBanner(`🏁 ${name} 接入 0${slot + 1} 号席位 (${CAR_META[slot].code})`, true);
+  },
+  onPeerMovedSlot: () => {
+    syncMpAiSlots();
+    updateF1Leaderboard();
+  },
+  onPeerLeftSlot: (slot, name) => {
+    syncMpAiSlots();
+    updateF1Leaderboard();
+    showPitBanner(`🤖 ${name} 已离线 · ${CAR_META[slot].code} 由 AI 无缝接管`, true);
+  },
+  onHostMovedSlot: (_oldS, newS) => {
+    syncMpAiSlots();
+    state.focusCar = state.tuneCar = newS;
+    updateFocusCarBtn();
+    updateF1Leaderboard();
+  },
+  onRemoteCarSetup: (slot, cfg) => {
+    const dst = state.carConfigs[slot];
+    if (!dst || !cfg) return;
+    if (typeof cfg.weightMass === 'number') dst.weightMass = THREE.MathUtils.clamp(cfg.weightMass, 0, 6);
+    if (typeof cfg.comX === 'number') dst.comX = THREE.MathUtils.clamp(cfg.comX, COM_X_MIN, COM_X_MAX);
+    if (typeof cfg.comY === 'number') dst.comY = THREE.MathUtils.clamp(cfg.comY, COM_Y_MIN, COM_Y_MAX);
+    if (typeof cfg.comZ === 'number') dst.comZ = THREE.MathUtils.clamp(cfg.comZ, COM_Z_MIN, COM_Z_MAX);
+    if (cfg.wheel) dst.wheel = cfg.wheel;
+    if (Array.isArray(cfg.mods)) dst.mods = cfg.mods.slice(0, 3);
+    if (state.mode === 'garage') {
+      rebuildCar();
+      invalidateShadows();
+    }
+    if (lastMpState) renderMpUi(lastMpState);
+  },
+  onRemoteLiveCom: (slot, x, y, z) => {
+    const ent = carEntities[slot];
+    if (ent && ent.setLiveCom) ent.setLiveCom(x, y, z);
+    if (state.mode !== 'racing' && state.carConfigs[slot]) {
+      state.carConfigs[slot].comX = Number(THREE.MathUtils.clamp(x, COM_X_MIN, COM_X_MAX).toFixed(2));
+      state.carConfigs[slot].comY = Number(THREE.MathUtils.clamp(y, COM_Y_MIN, COM_Y_MAX).toFixed(2));
+      state.carConfigs[slot].comZ = Number(THREE.MathUtils.clamp(z, COM_Z_MIN, COM_Z_MAX).toFixed(2));
+    }
+    requestFrame();
+  },
+  onRemotePitReq: (slot, flag) => {
+    const ent = carEntities[slot];
+    if (!ent || !ent.requestPit || ent.getPitState() !== 'none') return;
+    ent.requestPit(flag);
+    updateBoxBtnUI();
+    updateF1Leaderboard();
+    if (state.mode === 'racing' && !raceComplete) {
+      const pName = mp.getSlotPlayerName(slot) || CAR_META[slot].code;
+      showPitBanner(flag ? `🔧 BOX! ${pName} (${CAR_META[slot].code}) 预约本圈进站` : `⚡ ${pName} 取消进站预约`, true);
+    }
+  },
+  onRemotePitSetup: (slot, ps) => {
+    const dst = state.carConfigs[slot]?.pitSetup;
+    if (!dst || !ps) return;
+    dst.enabled = !!ps.enabled;
+    if (typeof ps.weightMass === 'number') dst.weightMass = ps.weightMass;
+    if (typeof ps.comX === 'number') dst.comX = ps.comX;
+    if (typeof ps.comY === 'number') dst.comY = ps.comY;
+    if (typeof ps.comZ === 'number') dst.comZ = ps.comZ;
+    if (ps.wheel) dst.wheel = ps.wheel;
+    if (Array.isArray(ps.mods)) dst.mods = ps.mods.slice(0, 3);
+    pushPitSetupToLiveCar(slot);
+  },
+  onClientLobbySync: (msg) => {
+    const gridChanged = ensureFullFiveCarGridForMp();
+    let needReloadTrack = gridChanged;
+    if (typeof msg.trackWidthMult === 'number' && Math.abs(msg.trackWidthMult - state.config.trackWidthMult) > 1e-3) {
+      state.config.trackWidthMult = msg.trackWidthMult;
+      if (slWidth) slWidth.value = String(msg.trackWidthMult);
+      updateWidthLabel(msg.trackWidthMult);
+      needReloadTrack = true;
+    }
+    if (typeof msg.railHeight === 'number' && Math.abs(msg.railHeight - state.config.railHeight) > 1e-3) {
+      state.config.railHeight = msg.railHeight;
+      if (slRailH) slRailH.value = String(msg.railHeight);
+      if (valRailH) valRailH.textContent = `${msg.railHeight.toFixed(2)} m`;
+      needReloadTrack = true;
+    }
+    if (typeof msg.f1Laps === 'number' && msg.f1Laps !== state.config.f1Laps) {
+      state.config.f1Laps = msg.f1Laps;
+      if (slF1Laps) slF1Laps.value = String(msg.f1Laps);
+      if (valF1Laps) valF1Laps.textContent = `${msg.f1Laps} 圈`;
+      if (currentTrack?.spline?.isLoop) currentTrack.spline.totalLaps = msg.f1Laps;
+    }
+    if (typeof msg.nightMode === 'boolean' && msg.nightMode !== state.nightMode) {
+      state.nightMode = msg.nightMode;
+      if (btnNight) {
+        btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
+        btnNight.classList.toggle('active', state.nightMode);
+      }
+      applyDayNightMode();
+    }
+    if (Array.isArray(msg.carConfigs)) {
+      for (let i = 0; i < 5; i++) {
+        const src = msg.carConfigs[i];
+        const dst = state.carConfigs[i];
+        if (!src || !dst) continue;
+        dst.weightMass = src.weightMass ?? dst.weightMass;
+        dst.comX = src.comX ?? dst.comX;
+        dst.comY = src.comY ?? dst.comY;
+        dst.comZ = src.comZ ?? dst.comZ;
+        dst.wheel = src.wheel ?? dst.wheel;
+        if (Array.isArray(src.mods)) dst.mods = [...src.mods];
+      }
+    }
+    syncMpAiSlots();
+    state.tuneCar = mp.mySlot;
+    if (msg.trackId && msg.trackId !== state.trackId) {
+      needReloadTrack = true;
+      document.querySelectorAll('#track-selector button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.track === msg.trackId);
+      });
+    }
+    if (needReloadTrack && state.mode !== 'racing') {
+      loadTrack(msg.trackId || state.trackId);
+    } else if (state.mode === 'garage') {
+      rebuildCar();
+      invalidateShadows();
+    }
+    updateFocusCarBtn();
+    syncTuningUIFromCar();
+    updateF1Leaderboard();
+    if (msg.mode === 'racing' && state.mode !== 'racing') {
+      startClientRace();
+    }
+    requestFrame();
+  },
+  onClientSnapshot: (msg) => {
+    if (!msg || !Array.isArray(msg.cars)) return;
+    if (typeof msg.t === 'number') state.raceTime = msg.t;
+    raceComplete = !!msg.rc;
+    if (msg.fl && typeof msg.fl.carIdx === 'number') {
+      fastestLap = { carIdx: msg.fl.carIdx, time: msg.fl.time };
+    }
+    if (state.mode !== 'racing' && !raceComplete) {
+      startClientRace();
+    }
+    for (const c of msg.cars) {
+      const idx = c.i;
+      const rs = carRaceStates[idx];
+      const ent = carEntities[idx];
+      if (!rs) continue;
+      if (typeof c.s === 'number') carS[idx] = c.s;
+      if (typeof c.spd === 'number') carSpeeds[idx] = c.spd;
+      if (typeof c.lap === 'number') rs.lap = c.lap;
+      if (c.ft !== undefined) rs.finishTime = c.ft;
+      const prevSt = rs.status;
+      if (c.st) rs.status = c.st;
+      if (c.st === 'dnf' && prevSt !== 'dnf' && ent?.retireVisualAndSleep) {
+        ent.retireVisualAndSleep();
+      } else if (ent && ent.applyRemoteSnapshot && c.st !== 'dnf') {
+        ent.applyRemoteSnapshot(c);
+      }
+    }
+    state.currentS = carS[0];
+    state.lastSpeedKmh = carSpeeds[0];
+    requestFrame();
+  },
+  onClientEvent: (msg) => {
+    if (!msg) return;
+    if (msg.kind === 'launch') {
+      startClientRace();
+    } else if (msg.kind === 'reset') {
+      resetToGarage(true);
+    } else if (msg.kind === 'banner' && msg.text) {
+      showPitBanner(msg.text);
+    }
+  },
+});
+
+if (btnMp && mpModal) {
+  btnMp.addEventListener('click', () => {
+    mpModal.classList.remove('hidden');
+    if (lastMpState) renderMpUi(lastMpState);
+  });
+}
+if (btnMpClose && mpModal) {
+  btnMpClose.addEventListener('click', () => mpModal.classList.add('hidden'));
+}
+if (btnMpTune && mpModal) {
+  btnMpTune.addEventListener('click', () => {
+    mpModal.classList.add('hidden');
+    if (mp.isOnline) {
+      state.focusCar = state.tuneCar = mp.mySlot;
+      updateFocusCarBtn();
+    }
+    setPanelCollapsed(false);
+  });
+}
+if (mpModal) {
+  mpModal.addEventListener('click', (e) => {
+    if (e.target === mpModal) mpModal.classList.add('hidden');
+  });
+}
+if (btnMpHost) {
+  btnMpHost.addEventListener('click', () => {
+    mp.hostRoom(getCallsign('HOST-01'));
+  });
+}
+if (btnMpJoin) {
+  btnMpJoin.addEventListener('click', () => {
+    mp.joinRoom(mpCodeInput?.value || '', getCallsign('DRIVER'));
+  });
+}
+if (mpCodeInput) {
+  mpCodeInput.addEventListener('input', () => {
+    mpCodeInput.value = mpCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  });
+  mpCodeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      mp.joinRoom(mpCodeInput.value, getCallsign('DRIVER'));
+    }
+  });
+}
+if (btnMpCopy) {
+  btnMpCopy.addEventListener('click', async () => {
+    const url = mp.getInviteUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      btnMpCopy.textContent = '已复制邀请链接 ✓';
+    } catch {
+      prompt('复制此邀请链接发给好友：', url);
+      btnMpCopy.textContent = '链接已生成 ✓';
+    }
+    setTimeout(() => { btnMpCopy.textContent = '复制邀请链接'; }, 1800);
+  });
+}
+if (btnMpLeave) {
+  btnMpLeave.addEventListener('click', () => {
+    mp.leaveRoom('已主动离开联机室');
+  });
+}
+if (btnMpReady) {
+  btnMpReady.addEventListener('click', () => mp.toggleReady());
+}
+if (btnMpStart) {
+  btnMpStart.addEventListener('click', () => {
+    if (mp.isHost) launchRace();
+  });
+}
+if (mpGridSlotsEl) {
+  mpGridSlotsEl.addEventListener('click', (e) => {
+    const row = e.target.closest('.mp-slot-row');
+    if (!row || !row.classList.contains('is-ai')) return;
+    const targetIdx = Number(row.dataset.mpSlot);
+    if (Number.isInteger(targetIdx)) mp.claimSlot(targetIdx);
+  });
+}
+
 // --- Boot Rapier3D WASM ---
 async function boot() {
   await RAPIER.init();
@@ -2612,9 +3243,18 @@ async function boot() {
   }
   garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
-  if (new URLSearchParams(location.search).get('track') === 'energy') {
+  const params = new URLSearchParams(location.search);
+  if (params.get('track') === 'energy') {
     document.querySelector('[data-track="energy"]').click();
   } else loadTrack('hotwheels');
+
+  const inviteCode = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  if (inviteCode.length === 4 && mpModal && mpCodeInput) {
+    mpCodeInput.value = inviteCode;
+    if (noticeModal) noticeModal.classList.add('hidden');
+    mpModal.classList.remove('hidden');
+    if (mpStatusText) mpStatusText.textContent = `已识别邀请码 ${inviteCode} · 点击接入`;
+  }
 }
 
 boot().catch((err) => {

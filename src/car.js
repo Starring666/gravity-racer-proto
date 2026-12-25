@@ -2119,6 +2119,119 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     unicornWings.update(dt, _telOut.rubbingWall || 0, _telOut.speedKmh || 0, _telOut.wallPressNorm || 0);
   }
 
+  // --- Client-Side Smooth Remote Interpolation (Paddock Link Multiplayer) ---
+  let remoteHasTarget = false;
+  const remoteTargetPos = new THREE.Vector3();
+  const remoteTargetQuat = new THREE.Quaternion();
+  const remoteVel = new THREE.Vector3();
+  let remotePredAge = 0;
+
+  function applyRemoteSnapshot(s) {
+    if (!s || !Array.isArray(s.p) || !Array.isArray(s.q)) return;
+    remoteTargetPos.set(s.p[0], s.p[1], s.p[2]);
+    remoteTargetQuat.set(s.q[0], s.q[1], s.q[2], s.q[3]).normalize();
+    if (Array.isArray(s.v)) remoteVel.set(s.v[0], s.v[1], s.v[2]);
+    else remoteVel.set(0, 0, 0);
+    remotePredAge = 0;
+
+    if (!remoteHasTarget) {
+      remoteHasTarget = true;
+      visualPos.copy(remoteTargetPos);
+      visualQuat.copy(remoteTargetQuat);
+      prevPos.copy(remoteTargetPos);
+      currPos.copy(remoteTargetPos);
+      prevQuat.copy(remoteTargetQuat);
+      currQuat.copy(remoteTargetQuat);
+    }
+
+    if (typeof s.w === 'number') tireWear = s.w;
+    if (typeof s.ps === 'string') pitState = s.ps;
+    if (typeof s.pr === 'boolean') pitRequested = s.pr;
+    if (typeof s.pd === 'number') pitStopDuration = s.pd;
+    if (typeof s.pt === 'number') pitStopTimer = s.pt;
+    if (typeof s.df === 'number') draftStrength = s.df;
+    if (typeof s.ca === 'number') cleanAirTime = s.ca;
+    if (typeof s.cx === 'number') curComX = s.cx;
+    if (typeof s.cy === 'number') curComY = s.cy;
+    if (typeof s.cz === 'number') curComZ = s.cz;
+    if (s.wh && s.wh !== curWheelId && WHEELS[s.wh]) {
+      applyLiveSetup({ wheel: s.wh }, 0, null);
+    }
+
+    _telOut.speedKmh = typeof s.spd === 'number' ? s.spd : remoteVel.length() * 3.6;
+    _telOut.groundedCount = typeof s.gc === 'number' ? s.gc : 4;
+    _telOut.tireWear = tireWear;
+    _telOut.pitState = pitState;
+    _telOut.pitRequested = pitRequested;
+    _telOut.pitStopRemain = Math.max(0, pitStopTimer);
+    _telOut.draftFactor = draftStrength;
+    _telOut.cleanAirTime = cleanAirTime;
+    _telOut.comX = curComX;
+    _telOut.comY = curComY;
+    _telOut.comZ = curComZ;
+  }
+
+  function syncRemotePose(dt = 1 / 60) {
+    if (!remoteHasTarget) return _telOut;
+    const stepDt = Math.min(0.05, Math.max(0.001, dt));
+    // Gently extrapolate up to 80ms between 30Hz snapshots so 60/120Hz motion stays razor-smooth
+    if (remotePredAge < 0.08 && remoteVel.lengthSq() > 0.01) {
+      const predStep = Math.min(stepDt, 0.08 - remotePredAge);
+      remoteTargetPos.addScaledVector(remoteVel, predStep);
+      remotePredAge += predStep;
+    }
+
+    const distSq = visualPos.distanceToSquared(remoteTargetPos);
+    if (distSq > 144) {
+      visualPos.copy(remoteTargetPos);
+      visualQuat.copy(remoteTargetQuat);
+    } else {
+      const smPos = 1 - Math.exp(-22.0 * stepDt);
+      const smRot = 1 - Math.exp(-20.0 * stepDt);
+      visualPos.lerp(remoteTargetPos, smPos);
+      visualQuat.slerp(remoteTargetQuat, smRot);
+    }
+
+    rootGroup.position.copy(visualPos);
+    rootGroup.quaternion.copy(visualQuat);
+    updateDraft?.(stepDt, draftStrength, _telOut.speedKmh);
+
+    fwdW.set(1, 0, 0).applyQuaternion(visualQuat);
+    upW.set(0, 1, 0).applyQuaternion(visualQuat);
+    rightW.set(0, 0, 1).applyQuaternion(visualQuat);
+
+    const spdMs = (_telOut.speedKmh || 0) / 3.6;
+    wheelSpin += (spdMs / Math.max(0.15, wheelSpec.radius)) * stepDt;
+    const targetDrop = (_telOut.groundedCount || 0) >= 2 ? wheelSpec.restLen * 0.65 : wheelSpec.restLen;
+
+    for (let i = 0; i < 4; i++) {
+      wheelState[i].dist = targetDrop;
+      wheelState[i].smoothDist += (targetDrop - wheelState[i].smoothDist) * 0.35;
+      anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
+      const lift = facet ? facet.radii[i] - wheelSpec.radius : wheelVisualLift;
+      wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
+      wheelMeshes[i].quaternion.copy(visualQuat);
+      wheelMeshes[i].rotateZ(facet?.radii[i] ? -wheelSpin * wheelSpec.radius / facet.radii[i] : -wheelSpin);
+    }
+
+    const gCnt = _telOut.groundedCount || 0;
+    const targetShOp = gCnt >= 2 ? 0.78 : gCnt === 1 ? 0.44 : 0.08;
+    smoothShadowOpacity += (targetShOp - smoothShadowOpacity) * Math.min(1, stepDt * 14.0);
+    contactShadowMat.opacity = smoothShadowOpacity;
+    const avgDrop = (wheelState[0].smoothDist + wheelState[1].smoothDist + wheelState[2].smoothDist + wheelState[3].smoothDist) * 0.25;
+    if (facet) facet.body.position.y = -wheelSpec.radius - (facet.radii[0] ? wheelSpec.restLen * 0.65 : avgDrop);
+    const shadowOffset = Math.max(0.12, avgDrop + wheelSpec.radius - 0.19);
+    contactShadowMesh.position.copy(visualPos).addScaledVector(upW, -shadowOffset);
+    contactShadowMesh.quaternion.copy(visualQuat);
+
+    _telOut.pos.copy(visualPos);
+    _telOut.quat.copy(visualQuat);
+    _telOut.fwd.copy(fwdW);
+    _telOut.up.copy(upW);
+    _telOut.right.copy(rightW);
+    return _telOut;
+  }
+
   /**
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
@@ -3257,6 +3370,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     capturePrevPose,
     captureCurrPose,
     syncPose,
+    applyRemoteSnapshot,
+    syncRemotePose,
     applyForces,
     requestPit(flag) {
       if (pitState === 'none') pitRequested = !!flag;

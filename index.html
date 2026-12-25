@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=190" />
+  <link rel="stylesheet" href="./style.css?v=191" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -67,6 +67,10 @@
         <button id="btn-night" class="chip-btn" title="手动切换日间 / 夜间模式">☀️ 日间</button>
       </div>
       <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫当前跟拍车辆本圈进站换胎 (B)">BOX 进站</button>
+      <button id="btn-mp" class="chip-btn mp-pill-btn" title="多人联机室 (Paddock Link · 最多5人，空位AI补齐)">
+        <i id="mp-pill-dot" class="mp-pill-dot"></i>
+        <span id="mp-pill-label">联机</span>
+      </button>
       <button id="btn-tunnel" class="chip-btn" title="车辆调校与风阻估算">风洞实验室</button>
       <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
       <button id="btn-toggle-panel" class="chip-btn" title="展开/折叠右侧调校面板">收起调校 ▸</button>
@@ -478,12 +482,93 @@
     </div>
   </dialog>
 
+  <!-- Paddock Link: Minimalist Luxury Multiplayer Lobby Modal (Zero-Cost WebRTC P2P, 5-Seat Grid + AI Fill) -->
+  <div id="mp-modal" class="mp-modal hidden" role="dialog" aria-modal="true" aria-label="Paddock Link 多人联机室">
+    <div class="mp-card">
+      <div class="mp-header">
+        <div class="mp-title-block">
+          <div class="mp-eyebrow">PADDOCK LINK <span class="mp-sep">·</span> 5-SEAT TELEMETRY</div>
+          <h2 class="mp-title">多人联机室</h2>
+        </div>
+        <div class="mp-header-right">
+          <span id="mp-status-pill" class="mp-status-pill idle">
+            <i class="mp-status-dot"></i>
+            <span id="mp-status-text">离线 · 单人模式</span>
+          </span>
+          <button id="btn-mp-close" type="button" class="mp-close-btn" aria-label="关闭联机面板">×</button>
+        </div>
+      </div>
+
+      <!-- Entry View (Solo Mode: Host or Join) -->
+      <div id="mp-entry-view" class="mp-entry-view">
+        <div class="mp-callsign-row">
+          <label for="mp-name-input" class="mp-field-label">车手代号 <span>DRIVER ID</span></label>
+          <input id="mp-name-input" class="mp-name-input" type="text" maxlength="12" placeholder="输入代号，如 VER" autocomplete="off" />
+        </div>
+
+        <div class="mp-split-grid">
+          <div class="mp-panel-box host-box">
+            <div class="mp-box-tag">01 / HOST</div>
+            <h3>创建赛房</h3>
+            <p>由你的设备运行 120Hz 真物理引擎，生成 4 位房间码与邀请链接，未入座的车位由 AI 自动补齐。</p>
+            <button id="btn-mp-host" type="button" class="mp-action-primary">建立赛房</button>
+          </div>
+
+          <div class="mp-panel-box join-box">
+            <div class="mp-box-tag">02 / JOIN</div>
+            <h3>接入赛房</h3>
+            <p>输入好友分享的 4 位房间码，或直接通过邀请链接加入发车格位。</p>
+            <div class="mp-code-entry">
+              <input id="mp-code-input" class="mp-code-input" type="text" maxlength="4" placeholder="A7K4" autocomplete="off" spellcheck="false" />
+              <button id="btn-mp-join" type="button" class="mp-action-secondary">接入</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mp-footnote">
+          零费用 P2P 直连 · 同场最多 5 人 · 赛中支持实时动态重心 (WASD/OL) 与 BOX 进站策略
+        </div>
+      </div>
+
+      <!-- Starting Grid Lobby View (Host & Client) -->
+      <div id="mp-lobby-view" class="mp-lobby-view hidden">
+        <div class="mp-room-strip">
+          <div class="mp-room-code-block">
+            <span class="mp-code-caption">ROOM CODE</span>
+            <strong id="mp-room-code" class="mp-room-code">----</strong>
+            <span id="mp-room-meta" class="mp-room-meta">立体U弯盘山 · 5 车格位</span>
+          </div>
+          <div class="mp-room-tools">
+            <button id="btn-mp-copy" type="button" class="mp-tool-btn primary">复制邀请链接</button>
+            <button id="btn-mp-leave" type="button" class="mp-tool-btn danger">断开离开</button>
+          </div>
+        </div>
+
+        <div class="mp-grid-head">
+          <span>STARTING GRID · 发车格位</span>
+          <span id="mp-grid-count">1 / 5 真人 · 4 AI 补位</span>
+        </div>
+
+        <div id="mp-grid-slots" class="mp-grid-slots"></div>
+
+        <div class="mp-lobby-footer">
+          <div id="mp-lobby-hint" class="mp-lobby-hint">关闭此窗即可在车库自由调校本车，随时点击顶部联机标返回</div>
+          <div class="mp-lobby-actions">
+            <button id="btn-mp-tune" type="button" class="mp-action-ghost">返回调校</button>
+            <button id="btn-mp-ready" type="button" class="mp-action-secondary hidden">准备就绪</button>
+            <button id="btn-mp-start" type="button" class="mp-action-primary hidden">同步发车</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Update Announcement Modal (pops up on every refresh to confirm live GitHub Pages version) -->
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.90</span>
-        <span class="notice-time" id="notice-time">2026-12-24</span>
+        <span class="notice-ver" id="notice-ver">v1.91</span>
+        <span class="notice-time" id="notice-time">2026-12-25</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
       <ul id="notice-list" class="notice-list"></ul>
@@ -491,6 +576,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=190"></script>
+  <script type="module" src="./src/main.js?v=191"></script>
 </body>
 </html>
