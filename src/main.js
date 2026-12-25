@@ -1,6 +1,6 @@
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
-import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
+import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=201';
 import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
@@ -8,8 +8,8 @@ import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
 import { GhostSystem } from './ghost.js?v=191';
-import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=200';
+import { drawAttitudeHUD } from './hud.js?v=201';
+import { LATEST_BUILD } from './changelog.js?v=201';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -1138,9 +1138,28 @@ const _camFrame = {
   s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
   T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
 };
+const _camAheadFrame = {
+  s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
+  T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
+};
 const _camTargetUp = new THREE.Vector3();
+const _fpCarFwd = new THREE.Vector3();
+const _fpCarUp = new THREE.Vector3();
+const _fpCarRight = new THREE.Vector3();
+const _fpLookDir = new THREE.Vector3();
+const _speedHudFx = {
+  speedKmh: 0, dt: 1 / 60, camMode: 0, boostActive: false,
+  draftFactor: 0, cleanAirStage2: false, latG: 0, isNight: false, isMobile: isMobileDevice,
+};
+let _fpPrevSpeed = 0;
+let _fpPrevGrounded = 4;
+let _fpVibPhase = 0;
+let _fpLandJolt = 0;
+let _fpHeadBack = 0;
+let _fpLatLean = 0;
+let _fpBoostFov = 0;
 
-function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = currentTrack.spline) {
+function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = currentTrack.spline, carQuat = null, tel = null) {
   if (state.camMode === 4) {
     updateFreeCam(dt);
     return flightKeys.some(key => state.keys[key]);
@@ -1149,7 +1168,7 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
   const fr = spline.sampleInto ? spline.sampleInto(trackS, _camFrame) : spline.sample(trackS);
   const smRot = 1 - Math.exp(-16.0 * dt);
   const smIso = 1 - Math.exp(-5.0 * dt);
-  const smFov = 1 - Math.exp(-6.0 * dt);
+  const smFov = 1 - Math.exp(-7.5 * dt);
 
   // 紧跟赛道切线方向且保持丝滑，绝不对高速纵向位置做一阶滞后插值（彻底消除高速随速度放大的镜头抽搐！）
   camDirT.lerp(fr.T, smRot).normalize();
@@ -1176,8 +1195,92 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
   }
 
   const isPortrait = camera.aspect < 1.0;
-  const portraitFovBoost = isPortrait ? 15 : 0;
+  const portraitFovBoost = isPortrait ? 14 : 0;
   let targetFov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.075);
+
+  // Compute longitudinal & lateral G-force proxies once (0.00ms GPU cost!)
+  const safeDt = Math.max(0.004, dt);
+  const accelKmhS = (speedKmh - _fpPrevSpeed) / safeDt;
+  _fpPrevSpeed = speedKmh;
+  const speedMs = speedKmh / 3.6;
+  const rawLatG = THREE.MathUtils.clamp((fr.curvature || 0) * speedMs * speedMs * 0.032, -1.2, 1.2);
+  _fpLatLean += (rawLatG - _fpLatLean) * (1 - Math.exp(-8.5 * dt));
+
+  const grounded = tel ? (tel.groundedCount || 0) : 4;
+  if (_fpPrevGrounded === 0 && grounded >= 2 && speedKmh > 35) {
+    _fpLandJolt = Math.min(1.0, 0.45 + speedKmh / 240);
+  }
+  _fpPrevGrounded = grounded;
+  _fpLandJolt *= Math.exp(-11.5 * dt);
+
+  const boostTarget = (tel && tel.boostActive) ? 1.0 : 0.0;
+  _fpBoostFov += (boostTarget - _fpBoostFov) * (1 - Math.exp(-9.0 * dt));
+
+  if (state.camMode === 5) {
+    // --- WORLD-CLASS ULTRA-LOW FIRST-PERSON POV (第一视角：F1 车手头盔 / 机盖贴地视角) ---
+    // 1) Low optical-flow height (0.56m above ground, looking right over the gleaming front hood!)
+    if (carQuat) {
+      _fpCarFwd.set(1, 0, 0).applyQuaternion(carQuat);
+      _fpCarUp.set(0, 1, 0).applyQuaternion(carQuat);
+      _fpCarRight.set(0, 0, 1).applyQuaternion(carQuat);
+    } else {
+      _fpCarFwd.copy(camDirT);
+      _fpCarUp.copy(camDirU);
+      _fpCarRight.copy(camDirR);
+    }
+
+    // Blend 66% real car body heading with 34% upcoming apex look-ahead (visceral yet zero motion sickness!)
+    const lookAheadS = trackS + Math.min(20, 7.5 + speedKmh * 0.055);
+    const aheadFr = spline.sampleInto ? spline.sampleInto(lookAheadS, _camAheadFrame) : spline.sample(lookAheadS);
+    _fpLookDir.copy(_fpCarFwd).multiplyScalar(0.66).addScaledVector(aheadFr.T, 0.34).normalize();
+
+    // 2) Longitudinal G-force head pullback on steep drops & boost pads
+    const pullTarget = THREE.MathUtils.clamp(accelKmhS * 0.0016 + _fpBoostFov * 0.14, -0.05, 0.22);
+    _fpHeadBack += (pullTarget - _fpHeadBack) * (1 - Math.exp(-9.0 * dt));
+
+    // 3) Grounded high-frequency road micro-vibration (drops to eerie weightless 0.0 mid-air!)
+    let vibY = 0;
+    let vibR = 0;
+    let vibRoll = 0;
+    if (state.mode === 'racing' && grounded > 0 && speedKmh > 18) {
+      _fpVibPhase += dt * (18 + speedKmh * 0.24);
+      const spdN = Math.min(1.25, speedKmh / 165);
+      const vibAmp = spdN * spdN * 0.015;
+      const wallBoost = (tel && tel.rubbingWall) ? 1.85 : 1.0;
+      vibY = (Math.sin(_fpVibPhase * 1.9) * 0.65 + Math.sin(_fpVibPhase * 3.7) * 0.35) * vibAmp * wallBoost;
+      vibR = (Math.cos(_fpVibPhase * 2.3) * 0.6 + Math.sin(_fpVibPhase * 4.1) * 0.4) * vibAmp * 0.65 * wallBoost;
+      vibRoll = Math.sin(_fpVibPhase * 2.9) * 0.012 * spdN * wallBoost;
+    }
+
+    // 4) Place eye right above cockpit windshield looking out across the front fenders
+    camTargetPos.copy(carPos)
+      .addScaledVector(_fpCarFwd, 0.28 - _fpHeadBack)
+      .addScaledVector(_fpCarUp, 0.56 + vibY - _fpLandJolt * 0.075)
+      .addScaledVector(_fpCarRight, _fpLatLean * 0.075 + vibR);
+
+    camTargetLook.copy(camTargetPos)
+      .addScaledVector(_fpLookDir, 14.0)
+      .addScaledVector(_fpCarUp, -0.42 - _fpLandJolt * 0.45);
+
+    // 5) Nonlinear hyper-perspective speed FOV warp (64° -> 98° desktop / 76° -> 108° mobile + boost/draft punch!)
+    const spdCurve = Math.pow(THREE.MathUtils.clamp((speedKmh - 22) / 185, 0, 1.25), 1.30);
+    const draftSurge = (tel && tel.draftFactor > 0.35) ? (tel.draftFactor - 0.35) * 6.0 : 0;
+    targetFov = (isPortrait ? 76 : 64) + Math.min(34, spdCurve * 31) + _fpBoostFov * 7.5 + draftSurge;
+
+    // 6) Couple camera up-vector tightly to car roof + apex lean bank + micro roll jitter
+    _camTargetUp.copy(_fpCarUp).lerp(camDirU, 0.28);
+    _camTargetUp.addScaledVector(_fpCarRight, _fpLatLean * 0.06 + vibRoll).normalize();
+
+    camSmoothFov += (targetFov - camSmoothFov) * (1 - Math.exp(-9.5 * dt));
+    camera.fov = camSmoothFov;
+    camera.position.copy(camTargetPos);
+    camLookSmooth.copy(camTargetLook);
+    camUpSmooth.lerp(_camTargetUp, 1 - Math.exp(-18.0 * dt)).normalize();
+    camera.up.copy(camUpSmooth);
+    camera.updateProjectionMatrix();
+    camera.lookAt(camLookSmooth);
+    return state.mode === 'racing' || Math.abs(camSmoothFov - targetFov) > 0.01;
+  }
 
   if (state.camMode === 3) {
     // 车头前上方视角
@@ -1189,7 +1292,13 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
     let distUp = isPortrait ? 2.9 : 2.55;
     let sideOff = 0;
     if (state.mode === 'garage') { distBack = isPortrait ? 6.4 : 5.4; distUp = 2.4; sideOff = 1.15; }
-    else if (state.camMode === 1) { distBack = isPortrait ? 5.2 : 4.4; distUp = 1.70; sideOff = 0; }
+    else if (state.camMode === 1) {
+      // 升级版贴地追尾：更低机位 + 更强动态 FOV 速度感！
+      distBack = isPortrait ? 4.4 : 3.65;
+      distUp = isPortrait ? 1.32 : 1.16;
+      sideOff = 0;
+      targetFov = 58 + portraitFovBoost + Math.min(26, Math.pow(Math.max(0, speedKmh) / 180, 1.25) * 24) + _fpBoostFov * 5.0;
+    }
     else if (state.camMode === 2) { distBack = isPortrait ? 10.5 : 9.0; distUp = 4.80; sideOff = 0; }
 
     camTargetPos.copy(camAnchor).addScaledVector(camDirT, -distBack).addScaledVector(camDirU, distUp).addScaledVector(camDirR, sideOff);
@@ -1251,15 +1360,16 @@ const _hudRight = new THREE.Vector3();
 const _zeroVec = new THREE.Vector3();
 const _zeroQuat = new THREE.Quaternion();
 
-function updateAttitude(rotation) {
+function updateAttitude(rotation, fx = null) {
   const visible = state.camMode !== 4;
-  if (visible === hudVisible && (!visible || rotation.equals(hudOrientation))) return;
+  const speedFxActive = !!(fx && fx.speedKmh > 52 && (fx.camMode === 5 || fx.camMode === 1));
+  if (!speedFxActive && visible === hudVisible && (!visible || rotation.equals(hudOrientation))) return;
   hudVisible = visible;
   hudOrientation.copy(rotation);
   _hudFwd.set(1, 0, 0).applyQuaternion(rotation);
   _hudUp.set(0, 1, 0).applyQuaternion(rotation);
   _hudRight.set(0, 0, 1).applyQuaternion(rotation);
-  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible);
+  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible, fx);
 }
 
 // Coalesce inputs and late texture loads. A parked, settled scene needs no
@@ -1680,12 +1790,21 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      updateCamera(dt, viewPos, viewSpeed, viewS, carSpline(viewIdx));
+      const viewTel = carRaceStates[viewIdx].telemetry || null;
+      updateCamera(dt, viewPos, viewSpeed, viewS, carSpline(viewIdx), viewQuat, viewTel);
       if (!worldPoisoned) {
         const attenuation = state.camMode === 4 ? distanceGain(camera.position, viewPos) : 1;
-        rolling.update(carRaceStates[viewIdx].telemetry, attenuation);
+        rolling.update(viewTel, attenuation, state.camMode === 5);
       }
-      updateAttitude(viewQuat);
+      _speedHudFx.speedKmh = viewSpeed;
+      _speedHudFx.dt = dt;
+      _speedHudFx.camMode = state.camMode;
+      _speedHudFx.boostActive = !!(viewTel && viewTel.boostActive);
+      _speedHudFx.draftFactor = viewTel ? (viewTel.draftFactor || 0) : 0;
+      _speedHudFx.cleanAirStage2 = !!(viewTel && viewTel.cleanAirStage2);
+      _speedHudFx.latG = _fpLatLean;
+      _speedHudFx.isNight = state.nightMode;
+      updateAttitude(viewQuat, _speedHudFx);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
@@ -1725,8 +1844,11 @@ function animate(now) {
       if (viewCar) {
         const pos = viewCar.rootGroup.position;
         const viewS = currentTrack.spline.findNearestS(pos, getCarSByIdx(viewIdx));
-        cameraMoving = updateCamera(dt, pos, 0, viewS, carSpline(viewIdx));
-        updateAttitude(viewCar.rootGroup.quaternion);
+        cameraMoving = updateCamera(dt, pos, 0, viewS, carSpline(viewIdx), viewCar.rootGroup.quaternion, null);
+        _speedHudFx.speedKmh = 0;
+        _speedHudFx.camMode = state.camMode;
+        _speedHudFx.isNight = state.nightMode;
+        updateAttitude(viewCar.rootGroup.quaternion, _speedHudFx);
       } else if (state.camMode === 4) {
         cameraMoving = updateCamera(dt, _zeroVec, 0, 0);
       }
@@ -2227,7 +2349,8 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
 btnLaunch.addEventListener('click', launchRace);
 btnReset.addEventListener('click', resetToGarage);
 
-const camNames = ['3D追尾', '贴地追尾', '高空俯瞰', '车头前上', '自由视角'];
+const camNames = ['3D追尾', '贴地追尾', '高空俯瞰', '车头前上', '自由视角', '第一视角'];
+const camCycleOrder = [0, 5, 1, 2, 3, 4];
 const mobileFreecamPad = document.getElementById('mobile-freecam-pad');
 const isTouchCapable = isMobileDevice || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
@@ -2265,7 +2388,11 @@ function selectCamera(mode) {
   }
   updateMobileFreecamPadVisibility();
 }
-btnCam.addEventListener('click', () => selectCamera((state.camMode + 1) % camNames.length));
+btnCam.addEventListener('click', () => {
+  const pos = camCycleOrder.indexOf(state.camMode);
+  const next = camCycleOrder[(pos + 1) % camCycleOrder.length];
+  selectCamera(next);
+});
 
 // Jump the existing free camera to the focused car's bay without changing race state.
 function viewPit(upper) {
