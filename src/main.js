@@ -9,7 +9,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=196';
+import { LATEST_BUILD } from './changelog.js?v=197';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -21,7 +21,7 @@ import {
   createArCarPins,
   scrambleDecode,
   playTactileClick,
-} from './paddockUi.js?v=196';
+} from './paddockUi.js?v=197';
 
 const f1Strategist = createF1Strategist();
 const dynamicCom = createDynamicComController();
@@ -246,12 +246,19 @@ function recreatePhysicsWorld() {
   worldPoisoned = false;
 }
 const CAR_META = [
-  { idx: 0, code: 'F40', name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null,  model: 'f40' },
-  { idx: 1, code: 'MTC', name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null,  model: 'f40' },
-  { idx: 2, code: 'WHT', name: '珍珠白',  colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null,  model: 'f40' },
-  { idx: 3, code: 'BLK', name: '暗夜黑',  colorCss: '#2c303a', paintColor: 0x16181e, livery: null,  model: 'f40' },
-  { idx: 4, code: 'W17', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17', model: 'f40' },
+  { idx: 0, code: 'ROS', driverCode: 'ROS', driverName: 'M. Rossi',  name: '红车F40', colorCss: '#e10600', paintColor: 0xd40e0e, livery: null,  model: 'f40' },
+  { idx: 1, code: 'SAT', driverCode: 'SAT', driverName: 'K. Sato',   name: '抹茶绿',  colorCss: '#7c9473', paintColor: 0x7c9473, livery: null,  model: 'f40' },
+  { idx: 2, code: 'VAL', driverCode: 'VAL', driverName: 'L. Valen',  name: '珍珠白',  colorCss: '#f0f2f5', paintColor: 0xf0f2f5, livery: null,  model: 'f40' },
+  { idx: 3, code: 'NOV', driverCode: 'NOV', driverName: 'A. Novak',  name: '暗夜黑',  colorCss: '#2c303a', paintColor: 0x16181e, livery: null,  model: 'f40' },
+  { idx: 4, code: 'SIL', driverCode: 'SIL', driverName: 'M. Silver', name: '银箭W17', colorCss: 'linear-gradient(180deg,#9ba4ae 0%,#00d2be 50%,#9ba4ae 100%)', paintColor: 0x9ba4ae, livery: 'w17', model: 'f40' },
 ];
+function getDriverDisplayName(idx, short = false) {
+  const mpName = typeof mp !== 'undefined' && mp && mp.isOnline ? mp.getSlotPlayerName(idx) : null;
+  if (mpName) return mpName;
+  const m = CAR_META[idx];
+  if (!m) return `P${idx + 1}`;
+  return short ? m.driverCode : m.driverName;
+}
 const carEntities = [null, null, null, null, null];
 const carS = [5, 5, 5, 5, 5];
 const carSpeeds = [0, 0, 0, 0, 0];
@@ -672,6 +679,7 @@ function ensureF1RowNode(idx) {
   `;
   f1RowsEl.appendChild(row);
   row._posEl = row.querySelector('.f1-pos');
+  row._codeEl = row.querySelector('.f1-code');
   row._humanEl = row.querySelector('.f1-human-badge');
   row._gapEl = row.querySelector('.f1-gap');
   row._pitEl = row.querySelector('.f1-pit');
@@ -757,10 +765,14 @@ function updateF1Leaderboard() {
     row.classList.toggle('has-fl', fastestLap.carIdx === e.idx);
     const mpName = mp && mp.isOnline ? mp.getSlotPlayerName(e.idx) : null;
     const isHumanMp = !!mpName;
+    const driverLabel = mpName || CAR_META[e.idx].driverCode;
+    if (row._codeEl && row._codeEl.textContent !== driverLabel) {
+      row._codeEl.textContent = driverLabel;
+    }
     row.classList.toggle('is-human', isHumanMp);
     row.classList.toggle('is-me', isHumanMp && e.idx === mp.mySlot);
-    if (row._humanEl && row._humanEl.textContent !== (mpName || '')) {
-      row._humanEl.textContent = mpName || '';
+    if (row._humanEl && row._humanEl.textContent !== '') {
+      row._humanEl.textContent = '';
     }
     row.classList.toggle('is-ai', !isHumanMp && !!(isLoop && state.carConfigs[e.idx]?.aiEnabled));
 
@@ -1639,7 +1651,7 @@ function animate(now) {
       const pct = Math.min(100, Math.max(0, ((viewDist - startOffset) / totalD) * 100));
       progressFill.style.width = `${pct}%`;
       if (hudProgressCar) {
-        const cName = CAR_META[viewIdx].name;
+        const cName = getDriverDisplayName(viewIdx, false);
         const curLap = Math.min(totalLaps, carRaceStates[viewIdx].lap);
         const label = isLoop ? `${cName} · LAP ${curLap}/${totalLaps}` : cName;
         if (hudProgressCar.textContent !== label) hudProgressCar.textContent = label;
@@ -1723,7 +1735,9 @@ function animate(now) {
     const activeCam = pitDirector.camera(camera);
     renderer.render(scene, activeCam);
     if (state.paddockOpen) {
-      paddockRadar.render(now * 0.001, lastMpState, paddockPreviewSlot);
+      if (mpMeshCanvas && !mpMeshCanvas.hidden) {
+        paddockRadar.render(now * 0.001, lastMpState, paddockPreviewSlot);
+      }
       paddockArPins.update(activeCam, carEntities, activeIndicesNow, lastMpState, paddockPreviewSlot, getViewportRect());
     }
   } finally {
@@ -2358,7 +2372,7 @@ function updateFocusCarBtn() {
     if (!active.includes(state.tuneCar)) state.tuneCar = 0;
     btnFocusCar.classList.remove('hidden');
     if (carTuneBar) carTuneBar.classList.remove('hidden');
-    btnFocusCar.textContent = `跟拍: ${carLabels[state.focusCar]}`;
+    btnFocusCar.textContent = `跟拍 ${getDriverDisplayName(state.focusCar, true)}`;
     btnFocusCar.classList.toggle('active', state.focusCar !== 0);
     syncTuningUIFromCar();
   }
@@ -2373,18 +2387,18 @@ function updateBoxBtnUI() {
   // In online mode, BOX ALWAYS controls YOUR own car (mp.mySlot), never someone you are spectating!
   const idx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
   const ent = carEntities[idx];
-  const cName = (mp && mp.isOnline) ? `本车 ${CAR_META[idx]?.code || ''}` : (carLabels[idx] || '红车');
+  const cName = (mp && mp.isOnline) ? getDriverDisplayName(idx, true) : getDriverDisplayName(idx, true);
   const isAi = !(mp && mp.isOnline) && !!(state.carConfigs[idx] && state.carConfigs[idx].aiEnabled);
   const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
   const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
   if (pState !== 'none') {
-    btnBox.textContent = `${pitStatus(pState, pReq)} (${cName})`;
+    btnBox.textContent = `${pitStatus(pState, pReq)} · ${cName}`;
     btnBox.classList.add('active');
   } else if (pReq) {
-    btnBox.textContent = `${isAi ? '🤖 AI ' : ''}BOX 已预约 (${cName})`;
+    btnBox.textContent = `BOX 已预约 · ${cName}`;
     btnBox.classList.add('active');
   } else {
-    btnBox.textContent = isAi ? `🤖 AI托管中 (${cName})` : `BOX 进站 (${cName})`;
+    btnBox.textContent = isAi ? `AI · ${cName}` : `BOX · ${cName}`;
     btnBox.classList.remove('active');
   }
 }
@@ -2474,16 +2488,16 @@ bindExtraCarToggle(btnCar4, 'car4Enabled', '4黑:开', '+4黑');
 bindExtraCarToggle(btnCar5, 'car5Enabled', '5W17:开', '+5W17');
 
 const btnNight = document.getElementById('btn-night');
-if (btnNight) {
-  btnNight.addEventListener('click', () => {
-    if (mp && mp.isClient) return;
-    state.nightMode = !state.nightMode;
-    btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
-    btnNight.classList.toggle('active', state.nightMode);
-    applyDayNightMode();
-    if (mp && mp.isHost) mp.broadcastLobby();
-  });
-}
+  if (btnNight) {
+    btnNight.addEventListener('click', () => {
+      if (mp && mp.isClient) return;
+      state.nightMode = !state.nightMode;
+      btnNight.textContent = state.nightMode ? '夜间' : '日间';
+      btnNight.classList.toggle('active', state.nightMode);
+      applyDayNightMode();
+      if (mp && mp.isHost) mp.broadcastLobby();
+    });
+  }
 
 // Free Camera Mouse & Touch Controls
 renderer.domElement.addEventListener('mousedown', (e) => {
@@ -2608,7 +2622,7 @@ if (btnToggleToolbar && toolbarButtons) {
   }
   btnToggleToolbar.addEventListener('click', () => {
     const collapsed = toolbarButtons.classList.toggle('collapsed');
-    btnToggleToolbar.textContent = collapsed ? '工具 ▾' : '收起 ▴';
+    btnToggleToolbar.textContent = collapsed ? '工具' : '收起';
   });
 }
 
@@ -2641,14 +2655,10 @@ function syncMobileLayoutMode() {
   const splitOpen = portrait && (panelOpen || state.paddockOpen);
   document.body.classList.toggle('mobile-split-open', splitOpen);
   if (btnTogglePanel) {
-    if (portrait) {
-      btnTogglePanel.textContent = panelOpen ? '收起 ▾' : '调校 ▴';
-    } else {
-      btnTogglePanel.textContent = panelOpen ? '收起调校 ▸' : '◂ 展开调校';
-    }
+    btnTogglePanel.textContent = panelOpen ? '收起' : '调校';
   }
   if (btnClosePanel) {
-    btnClosePanel.textContent = portrait ? '全屏 ⤢' : '折叠 ▸';
+    btnClosePanel.textContent = portrait ? '全屏' : '收起';
   }
   syncMobileGridCarChips();
   requestAnimationFrame(() => syncViewportSize(false));
@@ -3010,12 +3020,12 @@ function syncMpPermissions() {
       state.tuneCar = mp.mySlot;
       const meta = CAR_META[mp.mySlot];
       if (meta && mpSeatBar) mpSeatBar.style.background = meta.colorCss;
-      if (meta && mpSeatCode) mpSeatCode.textContent = `0${mp.mySlot + 1} · ${meta.code} (${meta.name})`;
-      if (mpSeatRole) mpSeatRole.textContent = isHost ? 'HOST 房主' : 'DRIVER 车手';
+      if (meta && mpSeatCode) mpSeatCode.textContent = `0${mp.mySlot + 1} · ${getDriverDisplayName(mp.mySlot, false)}`;
+      if (mpSeatRole) mpSeatRole.textContent = isHost ? '房主' : '车手';
       if (mpSeatDesc) {
         mpSeatDesc.textContent = racing
-          ? '赛中仅操控本车实时重心 (WASD/OL) 与 BOX 进站 · 发车改装已锁定'
-          : '仅可调校本席位赛车 · 其他空位由 AI 自动补齐';
+          ? '赛中仅操控本车实时重心与 BOX 进站'
+          : '仅调校本席位赛车 · 空位由 AI 补齐';
       }
     }
   }
@@ -3080,22 +3090,21 @@ function updatePaddockHeroPlaque(animateText = false) {
   const cfg = state.carConfigs[idx];
   if (!meta) return;
   if (pdkHeroBar) pdkHeroBar.style.background = meta.colorCss;
-  const codeTitle = `0${idx + 1} · ${meta.code}`;
+  const drvName = getDriverDisplayName(idx, false);
+  const codeTitle = `0${idx + 1} · ${drvName}`;
   if (pdkHeroCode) {
-    if (animateText) scrambleDecode(pdkHeroCode, codeTitle, 260);
+    if (animateText) scrambleDecode(pdkHeroCode, codeTitle, 220);
     else pdkHeroCode.textContent = codeTitle;
   }
   if (pdkHeroDriver) {
     const pName = mp && mp.isOnline ? mp.getSlotPlayerName(idx) : null;
-    const drvText = pName
-      ? (idx === mp.mySlot ? `${pName} · YOUR SEAT` : `${pName} · ONLINE DRIVER`)
-      : (mp && mp.isOnline ? `${meta.name} · AI 补位（点击入座）` : `${meta.name} · SHOWROOM`);
-    pdkHeroDriver.textContent = drvText;
+    pdkHeroDriver.textContent = pName
+      ? (idx === mp.mySlot ? '你的席位' : '在线车手')
+      : (mp && mp.isOnline ? 'AI 补位 · 点击入座' : '拖曳画面环绕赏车');
   }
   if (pdkHeroSpecs && cfg) {
-    const tCode = cfg.wheel === 'ceramic' ? 'S-SOFT' : cfg.wheel === 'monster' ? 'H-HARD' : 'M-MED';
-    const modTxt = (cfg.mods && cfg.mods.length) ? cfg.mods.map((m) => m.toUpperCase()).join('+') : 'STOCK';
-    pdkHeroSpecs.textContent = `BALLAST ${cfg.weightMass.toFixed(1)}KG · ${tCode} · ${modTxt}`;
+    const tCode = cfg.wheel === 'ceramic' ? 'S' : cfg.wheel === 'monster' ? 'H' : 'M';
+    pdkHeroSpecs.textContent = `${cfg.weightMass.toFixed(1)} KG · ${tCode}`;
   }
 }
 
@@ -3391,12 +3400,12 @@ function renderMpUi(st) {
   if (btnMpStart) {
     btnMpStart.classList.toggle('hidden', st.role !== 'host');
     const lbl = btnMpStart.querySelector('span');
-    if (lbl) lbl.textContent = isRacingNow ? '中止并重置' : '同步发车';
+    if (lbl) lbl.textContent = isRacingNow ? '中止比赛' : '开始比赛';
   }
   if (btnMpReady) {
     btnMpReady.classList.toggle('hidden', st.role !== 'client' || isRacingNow);
     const isMeReady = !!st.slots[st.mySlot]?.ready;
-    btnMpReady.textContent = isMeReady ? '已就绪 ✓' : '准备就绪';
+    btnMpReady.textContent = isMeReady ? '已准备' : '准备';
     btnMpReady.classList.toggle('ready-on', isMeReady);
   }
   if (mpLobbyHintEl) {
@@ -3412,7 +3421,7 @@ function renderMpUi(st) {
   }
 
   if (mpGridSlotsEl) {
-    const wLabel = { standard: 'M 中性胎', ceramic: 'S 刀锋软胎', monster: 'H 大脚硬胎' };
+    const wLabel = { standard: 'M', ceramic: 'S', monster: 'H' };
     mpGridSlotsEl.innerHTML = st.slots.map((s) => {
       const meta = CAR_META[s.idx];
       const cfg = state.carConfigs[s.idx];
@@ -3420,20 +3429,17 @@ function renderMpUi(st) {
       const isMe = isHuman && s.idx === st.mySlot;
       const isPrev = s.idx === paddockPreviewSlot;
       const badges = [];
-      if (isHuman && s.isHost) badges.push('<span class="pdk-tag host">HOST</span>');
-      if (isMe) badges.push('<span class="pdk-tag you">YOU</span>');
-      if (isHuman && !s.isHost && s.ready) badges.push('<span class="pdk-tag ready">READY</span>');
-      if (!isHuman) badges.push(isRacingNow ? '<span class="pdk-tag claim">AI 驾驶</span>' : '<span class="pdk-tag claim">入座</span>');
+      if (isHuman && s.isHost) badges.push('<span class="pdk-tag host">房主</span>');
+      if (isMe) badges.push('<span class="pdk-tag you">你</span>');
+      if (isHuman && !s.isHost && s.ready) badges.push('<span class="pdk-tag ready">已准备</span>');
+      if (!isHuman) badges.push(isRacingNow ? '<span class="pdk-tag claim">AI</span>' : '<span class="pdk-tag claim">入座</span>');
 
       return `
         <div class="pdk-slot-row ${isMe ? 'is-me' : ''} ${!isHuman ? 'is-ai' : ''} ${isPrev ? 'is-preview' : ''}" data-mp-slot="${s.idx}">
           <span class="pdk-slot-num">0${s.idx + 1}</span>
           <span class="pdk-slot-bar" style="background:${meta.colorCss}"></span>
-          <div class="pdk-slot-car">
-            <span class="pdk-slot-code">${meta.code}</span>
-            <span class="pdk-slot-tire">${wLabel[cfg?.wheel] || 'M 中性胎'}</span>
-          </div>
-          <span class="pdk-slot-driver ${isHuman ? '' : 'ai'}">${isHuman ? escapeMpHtml(s.name) : 'AI 补位 · 智能策略'}</span>
+          <span class="pdk-slot-driver ${isHuman ? '' : 'ai'}">${isHuman ? escapeMpHtml(s.name) : meta.driverName}</span>
+          <span class="pdk-slot-tire">${wLabel[cfg?.wheel] || 'M'}</span>
           <div class="pdk-slot-badges">${badges.join('')}</div>
         </div>
       `;
@@ -3595,7 +3601,7 @@ const mp = createMultiplayerManager({
     if (typeof msg.nightMode === 'boolean' && msg.nightMode !== state.nightMode) {
       state.nightMode = msg.nightMode;
       if (btnNight) {
-        btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
+        btnNight.textContent = state.nightMode ? '夜间' : '日间';
         btnNight.classList.toggle('active', state.nightMode);
       }
       applyDayNightMode();

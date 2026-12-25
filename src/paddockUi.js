@@ -275,8 +275,7 @@ export function createArCarPins(containerEl, carMeta, onPinClick) {
       <span class="pdk-ar-card">
         <i class="pdk-ar-swatch" style="background:${meta.colorCss}"></i>
         <span class="pdk-ar-idx">0${idx + 1}</span>
-        <strong class="pdk-ar-code">${meta.code}</strong>
-        <span class="pdk-ar-role">AI</span>
+        <strong class="pdk-ar-code">${meta.driverName || meta.code}</strong>
       </span>
       <span class="pdk-ar-stem"></span>
       <span class="pdk-ar-anchor"></span>
@@ -289,7 +288,7 @@ export function createArCarPins(containerEl, carMeta, onPinClick) {
     containerEl.appendChild(el);
     const rec = {
       el,
-      roleEl: el.querySelector('.pdk-ar-role'),
+      codeEl: el.querySelector('.pdk-ar-code'),
     };
     pins.set(idx, rec);
     return rec;
@@ -339,13 +338,9 @@ export function createArCarPins(containerEl, carMeta, onPinClick) {
       rec.el.classList.toggle('is-me', isMe);
       rec.el.classList.toggle('is-focused', isFocused);
 
-      const label = isMe
-        ? `YOU · ${sl.name}`
-        : isHuman
-          ? sl.name
-          : (online ? 'AI' : 'GRID');
-      if (rec.roleEl.textContent !== label) {
-        rec.roleEl.textContent = label;
+      const label = isHuman ? sl.name : (carMeta[idx]?.driverName || `P${idx + 1}`);
+      if (rec.codeEl && rec.codeEl.textContent !== label) {
+        rec.codeEl.textContent = label;
       }
     }
   }

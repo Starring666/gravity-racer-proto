@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=196" />
+  <link rel="stylesheet" href="./style.css?v=197" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -59,24 +59,24 @@
 
     <div class="cam-controls-wrap">
       <div id="toolbar-buttons" class="cam-controls">
-        <button type="button" class="chip-btn" id="btn-energy-route" hidden>红车走低线 · 点击换线</button>
-        <button id="btn-cam" class="chip-btn" title="切换视角 (C)">视角: 3D追尾</button>
-        <button id="btn-ghost" class="chip-btn" title="显示/隐藏最佳影子车">影子车: 关</button>
-        <button id="btn-car2" class="chip-btn" title="加入/移除抹茶绿 2 号车">+2绿</button>
-        <button id="btn-car3" class="chip-btn" title="加入/移除珍珠白 3 号车（3+车时杆位领跑）">+3白</button>
-        <button id="btn-car4" class="chip-btn" title="加入/移除暗夜黑 4 号车">+4黑</button>
-        <button id="btn-car5" class="chip-btn" title="加入/移除梅赛德斯 W17 银灰青绿 5 号车">+5W17</button>
-        <button id="btn-focus-car" class="chip-btn hidden" title="在多辆车之间切换跟拍视角 (Tab / V)">跟拍: 红车</button>
-        <button id="btn-night" class="chip-btn" title="手动切换日间 / 夜间模式">☀️ 日间</button>
+        <button type="button" class="chip-btn" id="btn-energy-route" hidden>低线 · 换线</button>
+        <button id="btn-cam" class="chip-btn" title="切换视角 (C)">3D追尾</button>
+        <button id="btn-ghost" class="chip-btn" title="显示/隐藏最佳影子车">影子车</button>
+        <button id="btn-car2" class="chip-btn" title="加入/移除 2 号车">+2</button>
+        <button id="btn-car3" class="chip-btn" title="加入/移除 3 号车">+3</button>
+        <button id="btn-car4" class="chip-btn" title="加入/移除 4 号车">+4</button>
+        <button id="btn-car5" class="chip-btn" title="加入/移除 5 号车">+5</button>
+        <button id="btn-focus-car" class="chip-btn hidden" title="切换跟拍视角 (Tab / V)">跟拍</button>
+        <button id="btn-night" class="chip-btn" title="切换日间 / 夜间模式">日间</button>
       </div>
-      <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫当前跟拍车辆本圈进站换胎 (B)">BOX 进站</button>
-      <button id="btn-mp" class="chip-btn mp-pill-btn" title="多人联机室 (Paddock Link · 最多5人，空位AI补齐)">
+      <button id="btn-box" class="chip-btn box-btn hidden" title="呼叫进站换胎 (B)">BOX</button>
+      <button id="btn-mp" class="chip-btn mp-pill-btn" title="多人联机 (最多 5 人，空位 AI 补齐)">
         <i id="mp-pill-dot" class="mp-pill-dot"></i>
         <span id="mp-pill-label">联机</span>
       </button>
-      <button id="btn-tunnel" class="chip-btn" title="车辆调校与风阻估算">风洞实验室</button>
-      <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起顶部工具按钮">收起工具 ▴</button>
-      <button id="btn-toggle-panel" class="chip-btn" title="展开/折叠右侧调校面板">收起调校 ▸</button>
+      <button id="btn-tunnel" class="chip-btn" title="风洞实验室">风洞</button>
+      <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起工具栏">工具</button>
+      <button id="btn-toggle-panel" class="chip-btn" title="展开/收回调校面板">调校</button>
     </div>
   </header>
 
@@ -177,12 +177,12 @@
   <aside id="side-panel" class="panel" data-active-mtab="track">
     <div class="panel-header-bar">
       <div class="panel-header-brand">
-        <strong>GARAGE STUDIO</strong>
-        <span class="panel-header-sub">调校工作台</span>
+        <strong>调校</strong>
+        <span class="panel-header-sub">SETUP</span>
       </div>
       <div class="panel-header-btns">
         <button id="btn-mobile-stage-ratio" type="button" class="chip-btn mobile-only-btn" title="切换上方 3D 横屏视窗高度">16:9</button>
-        <button id="btn-close-panel" class="chip-btn">折叠 ▸</button>
+        <button id="btn-close-panel" class="chip-btn">收起</button>
       </div>
     </div>
 
@@ -531,146 +531,99 @@
     </div>
   </dialog>
 
-  <!-- Paddock Link: Spatial 3D Showroom Multiplayer Cockpit (Zero-Cost WebRTC P2P · 5-Seat Grid + AI) -->
-  <div id="mp-modal" class="pdk-stage hidden" role="dialog" aria-modal="true" aria-label="Paddock Link 多人联机空间">
-    <!-- Subtle Optical Vignette, Film Grain & Cinema Viewfinder Fiducials (center stays 100% transparent to 3D world!) -->
+  <!-- Minimalist Spatial Multiplayer Overlay (Clean Liquid Glass · Zero Brand Jargon) -->
+  <div id="mp-modal" class="pdk-stage hidden" role="dialog" aria-modal="true" aria-label="多人联机">
     <div class="pdk-vignette" aria-hidden="true"></div>
-    <div class="pdk-fiducials" aria-hidden="true">
-      <i class="fid tl"></i><i class="fid tr"></i><i class="fid bl"></i><i class="fid br"></i>
-    </div>
 
-    <!-- Real-Time 3D-to-2D Projected AR Callout Pins anchored to the live 3D supercars -->
+    <!-- Real-Time 3D-to-2D Projected Minimal AR Driver Tags anchored to live 3D cars -->
     <div id="paddock-ar-layer" class="pdk-ar-layer"></div>
 
-    <!-- Top-Left Editorial Masthead + Live Canvas2D P2P Mesh Topology Radar -->
-    <section class="pdk-masthead" data-spatial-tilt="4.2">
-      <div class="pdk-mast-top">
-        <div class="pdk-brand-row">
-          <span class="pdk-index">SYS // 05</span>
+    <!-- Subtle Bottom-Left Car Orbit Switcher -->
+    <div class="pdk-hero-plaque">
+      <i id="pdk-hero-bar" class="pdk-hero-bar"></i>
+      <div class="pdk-hero-id">
+        <strong id="pdk-hero-code">01 · M. Rossi</strong>
+        <span id="pdk-hero-driver">拖曳画面环绕赏车</span>
+      </div>
+      <span id="pdk-hero-specs" class="pdk-hero-specs">3.0 KG · M</span>
+      <div class="pdk-hero-nav">
+        <button id="btn-pdk-prev-car" type="button" class="pdk-nav-btn" aria-label="上一辆车">‹</button>
+        <button id="btn-pdk-next-car" type="button" class="pdk-nav-btn" aria-label="下一辆车">›</button>
+      </div>
+    </div>
+
+    <!-- Single Sculptural Liquid-Glass Floating Sheet (Apple / Polestar / Red Dot Quiet Luxury) -->
+    <aside class="pdk-console">
+      <div class="pdk-console-head">
+        <div class="pdk-head-left">
+          <h2 class="pdk-sheet-title">多人联机</h2>
           <span id="mp-status-pill" class="pdk-status-pill idle">
             <i class="pdk-status-dot"></i>
-            <span id="mp-status-text">离线 · 单人模式</span>
+            <span id="mp-status-text">单人离线</span>
           </span>
         </div>
-        <h2 class="pdk-display-title">PADDOCK<span>LINK</span></h2>
-        <div class="pdk-display-sub">多人实时空间赛房 · 120HZ 权威物理同步 · AI 自动补位</div>
+        <button id="btn-mp-close" type="button" class="pdk-close-btn" aria-label="关闭">×</button>
       </div>
 
-      <div class="pdk-radar-shell">
-        <div class="pdk-radar-head">
-          <span>P2P MESH TOPOLOGY</span>
-          <span id="mp-radar-stat">STANDBY · 0/5</span>
-        </div>
-        <canvas id="mp-mesh-canvas" class="pdk-mesh-canvas"></canvas>
-      </div>
-    </section>
-
-    <!-- Bottom-Left Live 3D Hero Car Telemetry Plaque (tracks whichever 3D car the showroom camera is orbiting!) -->
-    <section class="pdk-hero-plaque" data-spatial-tilt="4.5">
-      <div class="pdk-hero-top">
-        <span class="pdk-hero-kicker">LIVE 3D SHOWROOM FOCUS</span>
-        <div class="pdk-hero-nav">
-          <button id="btn-pdk-prev-car" type="button" class="pdk-nav-btn" title="切换上一辆 3D 赛车">‹</button>
-          <button id="btn-pdk-next-car" type="button" class="pdk-nav-btn" title="切换下一辆 3D 赛车">›</button>
-        </div>
-      </div>
-      <div class="pdk-hero-main">
-        <i id="pdk-hero-bar" class="pdk-hero-bar"></i>
-        <div class="pdk-hero-id">
-          <strong id="pdk-hero-code">01 · F40</strong>
-          <span id="pdk-hero-driver">红车F40 · 准备就绪</span>
-        </div>
-      </div>
-      <div id="pdk-hero-specs" class="pdk-hero-specs">BALLAST 3.0KG · TIRE M · DOORS</div>
-    </section>
-
-    <!-- Right Floating Kinetic Liquid-Glass Control Console -->
-    <aside class="pdk-console" data-spatial-tilt="4.8">
-      <div class="pdk-console-sheen" aria-hidden="true"></div>
-
-      <div class="pdk-console-head">
-        <span class="pdk-console-kicker">TELEMETRY CONTROL</span>
-        <button id="btn-mp-close" type="button" class="pdk-close-btn" aria-label="返回赛道界面">
-          <span>ESC</span><i>×</i>
-        </button>
-      </div>
-
-      <!-- Entry View (Solo Mode: Host or Join) -->
+      <!-- Entry View (Host or Join) -->
       <div id="mp-entry-view" class="pdk-entry-view">
-        <div class="pdk-callsign-box">
-          <label for="mp-name-input" class="pdk-field-label">DRIVER CALLSIGN <span>车手代号</span></label>
-          <input id="mp-name-input" class="pdk-name-input" type="text" maxlength="12" placeholder="VER / HAM" autocomplete="off" />
+        <div class="pdk-field">
+          <label for="mp-name-input" class="pdk-field-label">车手名</label>
+          <input id="mp-name-input" class="pdk-name-input" type="text" maxlength="10" placeholder="例如 VER / 你的名字" autocomplete="off" />
         </div>
 
-        <div class="pdk-module host-mod">
-          <div class="pdk-mod-head">
-            <span class="pdk-mod-num">01</span>
-            <span class="pdk-mod-label">HOST SESSION · 创建赛房</span>
-          </div>
-          <p class="pdk-mod-desc">由本机运行 120Hz 真物理引擎并生成 4 位房间码，未满 5 人时空位由智能 AI 自动补齐。</p>
-          <button id="btn-mp-host" type="button" class="pdk-cta-chrome" data-magnetic>
-            <span>建立 5 人联机赛房</span>
-            <i class="pdk-cta-arrow">→</i>
-          </button>
+        <div class="pdk-entry-primary">
+          <button id="btn-mp-host" type="button" class="pdk-btn-dark">创建房间</button>
+          <p class="pdk-entry-sub">最多 5 人同场 · 空位由 AI 自动补齐</p>
         </div>
 
-        <div class="pdk-divider"><span>OR CONNECT BY CODE</span></div>
+        <div class="pdk-divider"><span>或输入房间码加入</span></div>
 
-        <div class="pdk-module join-mod">
-          <div class="pdk-mod-head">
-            <span class="pdk-mod-num">02</span>
-            <span class="pdk-mod-label">JOIN SESSION · 接入赛房</span>
-          </div>
-          <div class="pdk-join-row">
-            <input id="mp-code-input" class="pdk-code-input" type="text" maxlength="4" placeholder="A7K4" autocomplete="off" spellcheck="false" />
-            <button id="btn-mp-join" type="button" class="pdk-cta-brass" data-magnetic>接入</button>
-          </div>
-        </div>
-
-        <div class="pdk-entry-foot">
-          拖曳空白画面可环绕赏车 · 零费用 P2P · 赛中支持 WASD/OL 实时重心与 BOX 进站
+        <div class="pdk-join-row">
+          <input id="mp-code-input" class="pdk-code-input" type="text" maxlength="4" placeholder="A7K4" autocomplete="off" spellcheck="false" />
+          <button id="btn-mp-join" type="button" class="pdk-btn-soft">加入</button>
         </div>
       </div>
 
-      <!-- Lobby View (Host & Client: Split-Flap Code + 5-Car Starting Grid) -->
+      <!-- Lobby View (Room Code + Clean 5-Driver Starting Grid) -->
       <div id="mp-lobby-view" class="pdk-lobby-view hidden">
-        <div class="pdk-flap-board">
-          <div class="pdk-flap-meta">
-            <span class="pdk-flap-cap">ROOM FREQUENCY</span>
-            <span id="mp-room-meta" class="pdk-room-meta">立体U弯盘山 · 5 车格位</span>
-          </div>
-          <div class="pdk-flap-row">
+        <div class="pdk-code-bar">
+          <div class="pdk-code-left">
+            <span class="pdk-code-label">房间码</span>
             <div id="mp-room-code" class="pdk-flaps" aria-label="房间码">
               <span class="pdk-flap">-</span>
               <span class="pdk-flap">-</span>
               <span class="pdk-flap">-</span>
               <span class="pdk-flap">-</span>
             </div>
-            <div class="pdk-flap-tools">
-              <button id="btn-mp-copy" type="button" class="pdk-micro-btn gold">复制链接</button>
-              <button id="btn-mp-leave" type="button" class="pdk-micro-btn danger">断开</button>
-            </div>
+            <span id="mp-room-meta" class="pdk-room-meta">立体U弯盘山</span>
+          </div>
+          <div class="pdk-code-actions">
+            <button id="btn-mp-copy" type="button" class="pdk-link-btn">复制链接</button>
+            <button id="btn-mp-leave" type="button" class="pdk-link-btn muted">离开</button>
           </div>
         </div>
 
         <div class="pdk-grid-bar">
-          <span>STARTING GRID · 悬停赏车 / 点击空位入座</span>
-          <span id="mp-grid-count">1/5 真人</span>
+          <span>发车顺位</span>
+          <span id="mp-grid-count">1 / 5 真人</span>
         </div>
 
         <div id="mp-grid-slots" class="pdk-grid-slots"></div>
 
         <div class="pdk-lobby-foot">
-          <div id="mp-lobby-hint" class="pdk-lobby-hint">关闭此空间即可自由调校本车</div>
+          <div id="mp-lobby-hint" class="pdk-lobby-hint">悬停赏车 · 点击空位换座</div>
           <div class="pdk-lobby-actions">
-            <button id="btn-mp-tune" type="button" class="pdk-cta-ghost">调校本车</button>
-            <button id="btn-mp-ready" type="button" class="pdk-cta-brass hidden" data-magnetic>准备就绪</button>
-            <button id="btn-mp-start" type="button" class="pdk-cta-chrome hidden" data-magnetic>
-              <span>同步发车</span><i class="pdk-cta-arrow">→</i>
-            </button>
+            <button id="btn-mp-tune" type="button" class="pdk-btn-soft">调校</button>
+            <button id="btn-mp-ready" type="button" class="pdk-btn-dark hidden">准备</button>
+            <button id="btn-mp-start" type="button" class="pdk-btn-red hidden"><span>开始比赛</span></button>
           </div>
         </div>
       </div>
+
+      <!-- Hidden compatibility anchors kept zero-height -->
+      <canvas id="mp-mesh-canvas" hidden></canvas>
+      <span id="mp-radar-stat" hidden></span>
     </aside>
   </div>
 
@@ -678,7 +631,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.96</span>
+        <span class="notice-ver" id="notice-ver">v1.97</span>
         <span class="notice-time" id="notice-time">2026-12-25</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -687,6 +640,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=196"></script>
+  <script type="module" src="./src/main.js?v=197"></script>
 </body>
 </html>
