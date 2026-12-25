@@ -1995,56 +1995,211 @@ body.pit-filming .f1-board { top: max(12px, env(safe-area-inset-top)); }
 }
 
 /* ==========================================================================
-   PADDOCK LINK — Avant-Garde Spatial 3D Showroom UI (Awwwards SOTD Aesthetic)
-   Full-bleed transparent 3D viewport + AR car pins + kinetic specular glass
+   F1 GRAND PRIX MOTORSPORT DESIGN SYSTEM (v1.95)
+   Inspired by Formula 1 Broadcast Identity × Porsche Motorsport × Polestar
+   Matte Carbon · Stark White · F1 Red (#E10600) · Sector Teal (#00D2BE)
+   45° Aerodynamic Chamfers · 1px Architectural Hairlines · Zero Gold/Glow
    ========================================================================== */
+:root {
+  --f1-carbon: #0d0e12;
+  --f1-surface: #14151b;
+  --f1-well: #1b1d25;
+  --f1-line: rgba(255, 255, 255, 0.11);
+  --f1-line-hi: rgba(255, 255, 255, 0.28);
+  --f1-ink: #f4f5f7;
+  --f1-muted: #8b909f;
+  --f1-red: #e10600;
+  --f1-red-hi: #ff1e16;
+  --f1-teal: #00d2be;
+  --font-display: "Titillium Web", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+body {
+  font-family: var(--font-display);
+}
+
+/* --- 1. Top Pitwall Telemetry Strip & Chamfered Control Blades --- */
+.hud-top {
+  gap: 8px;
+}
+
+.telemetry {
+  background: rgba(13, 14, 18, 0.90);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--f1-line);
+  border-left: 3px solid var(--f1-red);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  padding: 6px 16px 6px 14px;
+  gap: 14px;
+  color: var(--f1-ink);
+  box-shadow: none;
+}
+
+.metric {
+  border-right: 1px solid var(--f1-line);
+  padding-right: 14px;
+  min-width: 78px;
+}
+
+.metric .label {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--f1-muted);
+  text-transform: uppercase;
+}
+
+.metric .value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.metric .value small {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--f1-muted);
+  margin-left: 3px;
+  text-transform: uppercase;
+}
+
+.metric .value.accent {
+  color: var(--f1-red);
+}
+
+.cam-controls-wrap,
+.cam-controls {
+  gap: 5px;
+}
+
+.chip-btn {
+  background: rgba(13, 14, 18, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--f1-line);
+  border-radius: 2px;
+  color: #e6e8ee;
+  padding: 7px 11px;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition: background-color 0.14s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.14s, color 0.14s;
+}
+
+.chip-btn:hover {
+  background: #1f222c;
+  border-color: var(--f1-line-hi);
+  color: #ffffff;
+}
+
+.chip-btn.active {
+  background: #ffffff;
+  color: #0d0e12;
+  border-color: #ffffff;
+}
+
+.chip-btn.box-btn {
+  background: rgba(13, 14, 18, 0.94);
+  color: #ffffff;
+  border: 1px solid var(--f1-red);
+  border-left: 3px solid var(--f1-red);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.chip-btn.box-btn.active {
+  background: var(--f1-red);
+  color: #ffffff;
+  border-color: var(--f1-red);
+  box-shadow: none;
+}
+
 .mp-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  border-left: 2px solid rgba(255, 255, 255, 0.35);
 }
 .mp-pill-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #94a3b8;
+  border-radius: 0;
+  background: var(--f1-muted);
   flex-shrink: 0;
-  transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 .mp-pill-btn.connecting .mp-pill-dot {
-  background: #f5b942;
-  box-shadow: 0 0 8px rgba(245, 185, 66, 0.85);
+  background: var(--f1-red);
 }
 .mp-pill-btn.live {
-  background: rgba(9, 12, 18, 0.92);
-  color: #f8fafc;
-  border-color: rgba(16, 185, 129, 0.55);
-  box-shadow: 0 4px 18px rgba(2, 6, 23, 0.26);
+  background: #0d0e12;
+  color: #ffffff;
+  border-color: var(--f1-teal);
+  border-left: 3px solid var(--f1-teal);
+  box-shadow: none;
 }
 .mp-pill-btn.live .mp-pill-dot {
-  background: #10b981;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.95);
-  animation: mpPulse 2.2s ease-in-out infinite;
+  background: var(--f1-teal);
+  box-shadow: none;
+  animation: f1Blink 1.8s steps(2, end) infinite;
 }
-@keyframes mpPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.82); }
+@keyframes f1Blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* Top Race Banner & Hints — Sharp F1 Broadcast Ribbon */
+.race-banner {
+  background: rgba(13, 14, 18, 0.94);
+  border: 1px solid var(--f1-line);
+  border-left: 3px solid var(--f1-red);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  padding: 7px 18px 7px 14px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  box-shadow: none;
+}
+
+.double-tap-hint,
+.free-cam-hint {
+  background: rgba(13, 14, 18, 0.84);
+  border: 1px solid var(--f1-line);
+  border-radius: 2px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(244, 245, 247, 0.88);
+  padding: 5px 12px;
 }
 
 /* Human player tag on F1 Leaderboard */
 .f1-human-badge {
   display: none;
-  font-size: 9px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 0.03em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.10);
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  max-width: 54px;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border-left: 2px solid rgba(255, 255, 255, 0.55);
+  max-width: 56px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2053,67 +2208,481 @@ body.pit-filming .f1-board { top: max(12px, env(safe-area-inset-top)); }
 .f1-row.is-human .f1-human-badge { display: inline-block; }
 .f1-row.is-human .f1-ai-badge { display: none !important; }
 .f1-row.is-me .f1-human-badge {
-  background: rgba(245, 194, 73, 0.16);
-  color: #fde68a;
-  border-color: rgba(245, 194, 73, 0.45);
+  background: rgba(0, 210, 190, 0.16);
+  color: var(--f1-teal);
+  border-left-color: var(--f1-teal);
 }
 
-/* While Spatial Paddock Showroom is open, dissolve racing HUD clutter so 3D cars own the screen! */
+/* --- 2. Right Garage Pitwall Console (Unified Carbon Architecture!) --- */
+.panel {
+  top: 14px;
+  right: 14px;
+  bottom: 14px;
+  width: 312px;
+  background: rgba(15, 16, 21, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--f1-line);
+  border-top: 3px solid var(--f1-red);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  padding: 14px 14px 12px;
+  gap: 14px;
+  color: var(--f1-ink);
+  box-shadow: none;
+}
+
+.panel-header-bar {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--f1-line);
+}
+.panel-header-brand strong {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  text-transform: uppercase;
+}
+.panel-header-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--f1-muted);
+}
+
+.panel-section {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.panel-section:last-of-type {
+  border-bottom: none;
+}
+.panel-section h2 {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--f1-muted);
+  text-transform: uppercase;
+  margin-bottom: 9px;
+  padding-left: 7px;
+  border-left: 2px solid var(--f1-red);
+  line-height: 1.15;
+}
+.hint {
+  color: var(--f1-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* Crisp Architectural Segmented Controls */
+.segmented {
+  background: #0a0b0f;
+  border: 1px solid var(--f1-line);
+  border-radius: 0;
+  padding: 2px;
+  gap: 2px;
+}
+.segmented button {
+  border-radius: 0;
+  padding: 7px 6px;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--f1-muted);
+  transition: background-color 0.12s, color 0.12s;
+}
+.segmented button:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+}
+.segmented button.active {
+  background: #ffffff;
+  color: #0d0e12;
+  box-shadow: none;
+}
+
+/* Custom Machined Precision Range Sliders (Zero browser round blue knobs!) */
+.slider-header {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #c5c9d4;
+  margin-bottom: 6px;
+}
+.slider-header strong {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  margin-top: -6px;
+  border-radius: 1px;
+  background: #ffffff;
+  border: 1px solid #0d0e12;
+  border-top: 3px solid var(--f1-red);
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 14px;
+  border-radius: 1px;
+  background: #ffffff;
+  border: 1px solid #0d0e12;
+  border-top: 3px solid var(--f1-red);
+  cursor: pointer;
+}
+
+/* Modular Motorsport Option Tiles */
+.option-card {
+  padding: 9px 11px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  border-left: 2px solid transparent;
+  background: var(--f1-well);
+  color: var(--f1-ink);
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.option-card:hover {
+  background: #232630;
+  border-color: var(--f1-line-hi);
+}
+.option-card.active {
+  background: #20222b;
+  border-color: rgba(255, 255, 255, 0.22);
+  border-left: 3px solid var(--f1-red);
+}
+.opt-title {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+.opt-sub {
+  font-size: 10.5px;
+  color: var(--f1-muted);
+  margin-top: 2px;
+}
+
+.ai-status-line {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 0;
+  background: rgba(0, 210, 190, 0.08);
+  border: 1px solid rgba(0, 210, 190, 0.26);
+  border-left: 2px solid var(--f1-teal);
+  color: #b5f5ee;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+#btn-pit-preview {
+  border-radius: 0;
+  background: #171a22;
+  color: var(--f1-teal);
+  border: 1px solid rgba(0, 210, 190, 0.35);
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+}
+.pit-options button[aria-pressed="true"] {
+  background: var(--f1-teal);
+  color: #0d0e12;
+}
+
+/* Primary & Secondary Action Blades (F1 Start-Light Red, Zero Fuzzy Shadow!) */
+.btn-primary,
+.btn-secondary {
+  border-radius: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  padding: 11px 14px;
+  transition: background-color 0.14s cubic-bezier(0.16, 1, 0.3, 1), color 0.14s, border-color 0.14s;
+}
+.btn-primary {
+  background: var(--f1-red);
+  color: #ffffff;
+  box-shadow: none;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+.btn-primary:hover {
+  background: var(--f1-red-hi);
+}
+.btn-primary:active {
+  transform: translateY(1px);
+}
+.btn-secondary {
+  background: transparent;
+  color: #d6d9e2;
+  border: 1px solid var(--f1-line-hi);
+}
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+/* --- 3. CoM Blueprint Telemetry Instrument (Stark Carbon Frame, Keeps Golden Orb!) --- */
+.com-mode-pill {
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  background: #1b1d25;
+  color: var(--f1-muted);
+  border: 1px solid var(--f1-line);
+}
+.com-mode-pill.live {
+  background: var(--f1-red);
+  color: #ffffff;
+  border-color: var(--f1-red);
+}
+.com-mode-pill.ai {
+  background: rgba(0, 210, 190, 0.14);
+  color: var(--f1-teal);
+  border-color: rgba(0, 210, 190, 0.42);
+}
+.com-instrument {
+  border-radius: 0;
+  background: #090a0e;
+  border: 1px solid var(--f1-line);
+  box-shadow: none;
+  padding: 10px;
+}
+.com-pad {
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.12);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    #0a0c10;
+  background-size: 16px 16px, 16px 16px, 100% 100%;
+}
+.com-pad.live-active {
+  border-color: var(--f1-red);
+  box-shadow: none;
+}
+.com-guide-h,
+.com-guide-v {
+  background: rgba(255, 255, 255, 0.24);
+}
+.com-y-pad {
+  border-radius: 0;
+  background: #0d0f14;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.com-y-key {
+  font-family: var(--font-mono);
+  color: var(--f1-muted);
+}
+.com-y-fill {
+  background: var(--f1-red);
+}
+.com-y-knob {
+  border-radius: 1px;
+  background: #ffffff;
+  border: 1px solid #0d0e12;
+  box-shadow: none;
+}
+.com-y-val {
+  font-family: var(--font-mono);
+  color: #ffffff;
+}
+.com-readout-bar {
+  border-radius: 0;
+  background: #0b0c10;
+  border: 1px solid var(--f1-line);
+  color: var(--f1-muted);
+  font-family: var(--font-mono);
+}
+.com-coord strong {
+  color: #ffffff;
+}
+.com-reset-btn {
+  border-radius: 0;
+  background: var(--f1-well);
+  border: 1px solid var(--f1-line-hi);
+  color: #f4f5f7;
+  font-family: var(--font-display);
+}
+.com-reset-btn:hover {
+  background: #ffffff;
+  color: #0d0e12;
+  border-color: #ffffff;
+}
+.com-live-btn {
+  border-radius: 0;
+  background: var(--f1-well);
+  border: 1px solid var(--f1-line-hi);
+  border-left: 3px solid #ffffff;
+  color: #ffffff;
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+  box-shadow: none;
+}
+.com-live-btn:hover {
+  background: #252834;
+  border-color: #ffffff;
+  box-shadow: none;
+}
+.com-live-btn.active {
+  background: var(--f1-red);
+  border-color: var(--f1-red);
+  color: #ffffff;
+  box-shadow: none;
+}
+.com-live-btn.active .com-live-dot,
+.com-live-dot.on {
+  background: #ffffff;
+  box-shadow: none;
+}
+.com-ai-status {
+  color: var(--f1-muted);
+}
+
+/* Floating Compact Real-Time CoM Mini HUD */
+.live-com-hud {
+  border-radius: 0;
+  background: rgba(13, 14, 18, 0.94);
+  border: 1px solid var(--f1-line);
+  border-top: 2px solid var(--f1-red);
+  box-shadow: none;
+}
+.live-com-hud-title {
+  font-family: var(--font-display);
+  color: #ffffff;
+  letter-spacing: 0.08em;
+}
+.live-com-exit {
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+}
+.live-com-keys span {
+  border-radius: 0;
+  font-family: var(--font-mono);
+}
+.live-com-keys span.pressed {
+  background: var(--f1-red);
+  border-color: var(--f1-red);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+/* --- 4. Update Announcement Modal (F1 Race Control Bulletin) --- */
+.notice-modal {
+  background: rgba(8, 9, 12, 0.72);
+  backdrop-filter: blur(8px);
+}
+.notice-card {
+  background: #121318;
+  border: 1px solid var(--f1-line-hi);
+  border-top: 3px solid var(--f1-red);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  color: var(--f1-ink);
+  box-shadow: none;
+}
+.notice-ver {
+  background: var(--f1-red);
+  border-radius: 0;
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+  padding: 2px 9px;
+}
+.notice-time {
+  font-family: var(--font-mono);
+  color: var(--f1-muted);
+}
+.notice-card h2 {
+  font-family: var(--font-display);
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+.notice-list {
+  color: #cfd3de;
+}
+.notice-list li::before {
+  width: 6px;
+  height: 2px;
+  top: 9px;
+  border-radius: 0;
+  background: var(--f1-red);
+}
+
+/* --- 5. PADDOCK LINK 3D SPATIAL SHOWROOM (Authentic F1 Pitwall — Zero Gold/Glow!) --- */
 body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #side-panel, #live-com-hud) {
   opacity: 0 !important;
   pointer-events: none !important;
-  transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Full-Viewport Transparent Spatial Stage */
 .pdk-stage {
   position: fixed;
   inset: 0;
   z-index: 92;
   pointer-events: none;
   overflow: hidden;
-  color: #f4f6f9;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "PingFang SC", sans-serif;
-  animation: pdkStageIn 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--f1-ink);
+  font-family: var(--font-display);
+  animation: pdkStageIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.pdk-stage.hidden {
-  display: none;
-}
+.pdk-stage.hidden { display: none; }
 @keyframes pdkStageIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-/* Subtle Optical Cinema Vignette (keeps center 3D supercars crystal clear!) */
+/* Subtle Broadcast Edge Framing (center 3D supercars 100% crisp & sunlit!) */
 .pdk-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 64% 64% at 42% 52%, transparent 32%, rgba(6, 9, 14, 0.42) 86%, rgba(4, 6, 10, 0.72) 100%),
-    linear-gradient(90deg, rgba(6, 9, 14, 0.48) 0%, transparent 26%, transparent 62%, rgba(6, 9, 14, 0.62) 100%);
+    linear-gradient(90deg, rgba(10, 11, 15, 0.42) 0%, transparent 24%, transparent 64%, rgba(10, 11, 15, 0.56) 100%);
 }
 
-/* Precision Cinema Viewfinder Fiducials */
 .pdk-fiducials {
   position: absolute;
-  inset: 18px;
+  inset: 14px;
   pointer-events: none;
 }
 .pdk-fiducials .fid {
   position: absolute;
-  width: 14px;
-  height: 14px;
-  border-color: rgba(255, 255, 255, 0.26);
+  width: 12px;
+  height: 12px;
+  border-color: rgba(255, 255, 255, 0.34);
   border-style: solid;
   border-width: 0;
 }
-.pdk-fiducials .fid.tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.pdk-fiducials .fid.tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; border-color: var(--f1-red); }
 .pdk-fiducials .fid.tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
 .pdk-fiducials .fid.bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
 .pdk-fiducials .fid.br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
 
-/* Real-Time 3D-Projected AR Car Callout Pins */
+/* Real-Time 3D-Projected F1 Broadcast AR Chyrons */
 .pdk-ar-layer {
   position: absolute;
   inset: 0;
@@ -2133,140 +2702,129 @@ body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #si
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform-origin: bottom center;
-  margin-left: -68px;
+  margin-left: -72px;
   margin-top: -54px;
-  width: 136px;
+  width: 144px;
   will-change: transform;
-  transition: opacity 0.2s ease;
 }
-.pdk-ar-pin.hidden {
-  display: none;
-}
+.pdk-ar-pin.hidden { display: none; }
 .pdk-ar-card {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px 5px 7px;
-  border-radius: 999px;
-  background: rgba(8, 11, 17, 0.72);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  padding: 4px 10px 4px 6px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  background: rgba(13, 14, 18, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  color: #f8fafc;
+  color: #ffffff;
   white-space: nowrap;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s, background 0.2s;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.14s, background-color 0.14s;
 }
 .pdk-ar-pin:hover .pdk-ar-card,
 .pdk-ar-pin.is-focused .pdk-ar-card {
-  transform: translateY(-3px) scale(1.04);
-  border-color: rgba(236, 200, 120, 0.72);
-  background: rgba(12, 16, 25, 0.88);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52), 0 0 22px rgba(236, 200, 120, 0.22);
+  transform: translateY(-2px);
+  border-color: var(--f1-red);
+  background: #0d0e12;
 }
 .pdk-ar-pin.is-me .pdk-ar-card {
-  border-color: rgba(16, 185, 129, 0.72);
+  border-color: var(--f1-teal);
 }
 .pdk-ar-swatch {
-  width: 4px;
+  width: 3px;
   height: 14px;
-  border-radius: 99px;
+  border-radius: 0;
   display: inline-block;
   flex-shrink: 0;
 }
 .pdk-ar-idx {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 700;
-  color: rgba(236, 200, 120, 0.92);
-}
-.pdk-ar-code {
-  font-size: 11px;
   font-weight: 800;
+  color: var(--f1-muted);
+}
+.pdk-ar-pin.is-focused .pdk-ar-idx { color: var(--f1-red); }
+.pdk-ar-code {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 900;
   letter-spacing: 0.08em;
 }
 .pdk-ar-role {
-  font-size: 10px;
-  font-weight: 600;
-  color: #94a3b8;
-  padding-left: 5px;
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--f1-muted);
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
 }
-.pdk-ar-pin.is-human .pdk-ar-role {
-  color: #a7f3d0;
-}
-.pdk-ar-pin.is-me .pdk-ar-role {
-  color: #fde68a;
-}
+.pdk-ar-pin.is-human .pdk-ar-role { color: #ffffff; }
+.pdk-ar-pin.is-me .pdk-ar-role { color: var(--f1-teal); }
 .pdk-ar-stem {
   width: 1px;
   height: 20px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.55);
 }
 .pdk-ar-pin.is-focused .pdk-ar-stem {
-  background: linear-gradient(180deg, #f3cd7a, rgba(243, 205, 122, 0.12));
+  background: var(--f1-red);
 }
 .pdk-ar-anchor {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
   background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18), 0 0 12px rgba(255, 255, 255, 0.7);
+  border: 1px solid #0d0e12;
 }
 .pdk-ar-pin.is-focused .pdk-ar-anchor {
-  background: #f6dc9b;
-  box-shadow: 0 0 0 5px rgba(246, 220, 155, 0.26), 0 0 16px rgba(246, 220, 155, 0.9);
+  background: var(--f1-red);
 }
 
-/* Top-Left Editorial Masthead + Kinetic Mesh Radar */
+/* Top-Left F1 Editorial Masthead + Technical Mesh Radar */
 .pdk-masthead {
   position: absolute;
-  top: 28px;
-  left: 30px;
+  top: 24px;
+  left: 26px;
   z-index: 4;
-  width: 300px;
+  width: 288px;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  transform-style: preserve-3d;
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  gap: 8px;
 }
 .pdk-mast-top {
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: linear-gradient(155deg, rgba(10, 13, 20, 0.68), rgba(6, 9, 14, 0.52));
-  backdrop-filter: blur(22px) saturate(1.35);
-  -webkit-backdrop-filter: blur(22px) saturate(1.35);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  padding: 14px 16px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  background: rgba(13, 14, 18, 0.90);
+  border: 1px solid var(--f1-line);
+  border-top: 3px solid var(--f1-red);
 }
 .pdk-brand-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .pdk-index {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  color: rgba(232, 198, 118, 0.88);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--f1-red);
 }
 .pdk-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  color: #cbd5e1;
+  padding: 2px 8px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  background: var(--f1-well);
+  border: 1px solid var(--f1-line);
+  color: #d6d9e2;
   max-width: 175px;
 }
 .pdk-status-pill span {
@@ -2277,485 +2835,423 @@ body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #si
 .pdk-status-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #64748b;
+  border-radius: 0;
+  background: var(--f1-muted);
   flex-shrink: 0;
 }
-.pdk-status-pill.connecting { color: #fde68a; border-color: rgba(245, 185, 66, 0.42); }
-.pdk-status-pill.connecting .pdk-status-dot { background: #f5b942; box-shadow: 0 0 8px #f5b942; }
-.pdk-status-pill.live { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); }
-.pdk-status-pill.live .pdk-status-dot { background: #10b981; box-shadow: 0 0 8px #10b981; }
-.pdk-status-pill.error { color: #fecaca; border-color: rgba(239, 68, 68, 0.45); }
-.pdk-status-pill.error .pdk-status-dot { background: #ef4444; }
+.pdk-status-pill.connecting { color: #ffffff; border-color: var(--f1-red); }
+.pdk-status-pill.connecting .pdk-status-dot { background: var(--f1-red); }
+.pdk-status-pill.live { color: var(--f1-teal); border-color: rgba(0, 210, 190, 0.55); background: rgba(0, 210, 190, 0.10); }
+.pdk-status-pill.live .pdk-status-dot { background: var(--f1-teal); }
+.pdk-status-pill.error { color: #ff8a86; border-color: var(--f1-red); }
+.pdk-status-pill.error .pdk-status-dot { background: var(--f1-red); }
 
 .pdk-display-title {
   margin: 0;
-  font-size: 31px;
-  font-weight: 200;
-  letter-spacing: 0.16em;
-  line-height: 1.02;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  line-height: 0.96;
   color: #ffffff;
+  text-transform: uppercase;
 }
 .pdk-display-title span {
-  font-weight: 800;
-  background: linear-gradient(135deg, #ffffff 0%, #e7c67b 55%, #b98b34 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--f1-red);
   margin-left: 5px;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
 }
 .pdk-display-sub {
   margin-top: 8px;
   font-size: 10.5px;
-  letter-spacing: 0.06em;
-  color: rgba(203, 213, 225, 0.78);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--f1-muted);
 }
 
-/* Live Canvas2D Mesh Topology Radar */
 .pdk-radar-shell {
-  padding: 11px 14px 10px;
-  border-radius: 15px;
-  background: linear-gradient(165deg, rgba(9, 12, 18, 0.72), rgba(5, 8, 13, 0.56));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  padding: 10px 12px 8px;
+  border-radius: 0;
+  background: rgba(13, 14, 18, 0.88);
+  border: 1px solid var(--f1-line);
 }
 .pdk-radar-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  color: rgba(148, 163, 184, 0.82);
-  margin-bottom: 6px;
+  letter-spacing: 0.14em;
+  color: var(--f1-muted);
+  margin-bottom: 5px;
 }
 .pdk-mesh-canvas {
   display: block;
   width: 100%;
-  height: 104px;
+  height: 98px;
 }
 
-/* Bottom-Left Live 3D Hero Car Spec Plaque */
+/* Bottom-Left F1 Broadcast Car Chyron */
 .pdk-hero-plaque {
   position: absolute;
-  left: 30px;
-  bottom: 28px;
+  left: 26px;
+  bottom: 24px;
   z-index: 4;
-  width: 300px;
+  width: 288px;
   pointer-events: auto;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: linear-gradient(155deg, rgba(10, 13, 20, 0.70), rgba(6, 9, 14, 0.54));
-  backdrop-filter: blur(22px) saturate(1.3);
-  -webkit-backdrop-filter: blur(22px) saturate(1.3);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  padding: 12px 14px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  background: rgba(13, 14, 18, 0.90);
+  border: 1px solid var(--f1-line);
+  border-bottom: 2px solid var(--f1-red);
 }
 .pdk-hero-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .pdk-hero-kicker {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  color: rgba(232, 198, 118, 0.85);
+  letter-spacing: 0.16em;
+  color: var(--f1-muted);
 }
-.pdk-hero-nav {
-  display: flex;
-  gap: 5px;
-}
+.pdk-hero-nav { display: flex; gap: 4px; }
 .pdk-nav-btn {
   width: 26px;
   height: 22px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #f8fafc;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: var(--f1-well);
+  color: #ffffff;
   font-size: 14px;
-  line-height: 1;
   cursor: pointer;
   display: inline-grid;
   place-items: center;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background-color 0.12s, border-color 0.12s;
 }
 .pdk-nav-btn:hover {
-  background: rgba(232, 198, 118, 0.20);
-  border-color: rgba(232, 198, 118, 0.55);
+  background: var(--f1-red);
+  border-color: var(--f1-red);
 }
 .pdk-hero-main {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
 }
 .pdk-hero-bar {
-  width: 5px;
-  height: 32px;
-  border-radius: 99px;
-  background: #e10600;
+  width: 4px;
+  height: 30px;
+  border-radius: 0;
+  background: var(--f1-red);
   display: block;
-  box-shadow: 0 0 14px rgba(255, 255, 255, 0.22);
 }
-.pdk-hero-id {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+.pdk-hero-id { display: flex; flex-direction: column; gap: 1px; }
 .pdk-hero-id strong {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: 0.10em;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
   color: #ffffff;
+  line-height: 1.05;
 }
-.pdk-hero-id span {
-  font-size: 11.5px;
-  color: #cbd5e1;
-}
+.pdk-hero-id span { font-size: 11px; color: #c5c9d4; }
 .pdk-hero-specs {
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--f1-line);
+  font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.10em;
-  color: rgba(148, 163, 184, 0.88);
+  letter-spacing: 0.08em;
+  color: var(--f1-muted);
 }
 
-/* Right Floating Kinetic Liquid-Glass Control Console */
+/* Right Pitwall Telemetry Console */
 .pdk-console {
   position: absolute;
-  top: 28px;
-  right: 30px;
-  bottom: 28px;
+  top: 24px;
+  right: 26px;
+  bottom: 24px;
   z-index: 5;
-  width: min(378px, calc(100vw - 40px));
+  width: min(366px, calc(100vw - 36px));
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  padding: 20px 22px 18px;
-  border-radius: 22px;
-  background: linear-gradient(162deg, rgba(11, 14, 22, 0.78) 0%, rgba(6, 9, 14, 0.86) 100%);
-  backdrop-filter: blur(28px) saturate(1.45);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow:
-    0 32px 84px rgba(0, 0, 0, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  padding: 18px 18px 16px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  background: rgba(14, 15, 20, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--f1-line);
+  border-top: 3px solid var(--f1-red);
+  box-shadow: none;
   overflow-y: auto;
-  transform-style: preserve-3d;
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  --mx: 50%;
-  --my: 20%;
 }
-.pdk-console-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    340px circle at var(--mx) var(--my),
-    rgba(246, 220, 155, 0.13) 0%,
-    rgba(255, 255, 255, 0.03) 42%,
-    transparent 74%
-  );
-  mix-blend-mode: screen;
-}
+.pdk-console-sheen { display: none; }
 
 .pdk-console-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-  position: relative;
-  z-index: 1;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--f1-line);
 }
 .pdk-console-kicker {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  color: rgba(203, 213, 225, 0.78);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #ffffff;
 }
 .pdk-close-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: var(--f1-well);
+  color: #d6d9e2;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
 }
 .pdk-close-btn span {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.12em;
-  opacity: 0.72;
 }
-.pdk-close-btn i {
-  font-style: normal;
-  font-size: 15px;
-  line-height: 1;
-}
+.pdk-close-btn i { font-style: normal; font-size: 15px; line-height: 1; }
 .pdk-close-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.30);
-  color: #ffffff;
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0d0e12;
 }
 
 .pdk-entry-view,
 .pdk-lobby-view {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   flex: 1;
 }
 .pdk-entry-view.hidden,
-.pdk-lobby-view.hidden {
-  display: none;
-}
+.pdk-lobby-view.hidden { display: none; }
 
-/* Callsign Strip */
 .pdk-callsign-box {
-  margin-top: 16px;
-  padding: 12px 14px;
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-radius: 0;
+  background: #0a0b0f;
+  border: 1px solid var(--f1-line);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 .pdk-field-label {
   display: flex;
   justify-content: space-between;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  color: rgba(232, 198, 118, 0.88);
+  letter-spacing: 0.14em;
+  color: var(--f1-muted);
 }
-.pdk-field-label span {
-  font-family: inherit;
-  color: rgba(148, 163, 184, 0.78);
-  letter-spacing: 0.04em;
-}
+.pdk-field-label span { letter-spacing: 0.04em; color: #cfd3de; }
 .pdk-name-input {
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(3, 5, 9, 0.65);
+  padding: 8px 10px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: var(--f1-surface);
   color: #ffffff;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.12em;
   outline: none;
-  transition: border-color 0.16s, box-shadow 0.16s;
 }
 .pdk-name-input:focus {
-  border-color: rgba(232, 198, 118, 0.75);
-  box-shadow: 0 0 0 3px rgba(232, 198, 118, 0.14);
+  border-color: #ffffff;
 }
 
-/* Modules */
 .pdk-module {
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: 16px;
-  background: linear-gradient(170deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015));
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 0;
+  background: var(--f1-well);
+  border: 1px solid var(--f1-line);
 }
 .pdk-mod-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 .pdk-mod-num {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 800;
   padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(232, 198, 118, 0.16);
-  border: 1px solid rgba(232, 198, 118, 0.35);
-  color: #f6dc9b;
+  border-radius: 0;
+  background: var(--f1-red);
+  color: #ffffff;
 }
 .pdk-mod-label {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: #e2e8f0;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #ffffff;
 }
 .pdk-mod-desc {
-  margin: 0 0 14px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: rgba(148, 163, 184, 0.92);
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--f1-muted);
 }
-
 .pdk-divider {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 14px 0 0;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  margin: 12px 0 0;
+  font-family: var(--font-mono);
   font-size: 9px;
-  letter-spacing: 0.20em;
-  color: rgba(148, 163, 184, 0.52);
+  letter-spacing: 0.18em;
+  color: var(--f1-muted);
 }
 .pdk-divider::before,
 .pdk-divider::after {
   content: '';
   flex: 1;
   height: 1px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--f1-line);
 }
 
-/* Liquid-Chrome & Brushed-Brass Magnetic Buttons */
+/* Sharp F1 Racing Red & Stark Monochrome Action Blades */
 .pdk-cta-chrome,
 .pdk-cta-brass,
 .pdk-cta-ghost {
-  position: relative;
-  overflow: hidden;
-  height: 44px;
-  padding: 0 18px;
-  border-radius: 11px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 0;
+  font-family: var(--font-display);
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s, border-color 0.2s, background 0.2s;
+  transition: background-color 0.14s cubic-bezier(0.16, 1, 0.3, 1), color 0.14s, border-color 0.14s;
 }
 .pdk-cta-chrome {
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  background: linear-gradient(118deg, #ffffff 0%, #dce4ef 45%, #f8fafc 60%, #c6d0de 100%);
-  background-size: 220% 100%;
-  color: #080b12;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 #ffffff;
+  border: none;
+  background: var(--f1-red);
+  color: #ffffff;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  box-shadow: none;
 }
 .pdk-cta-chrome:hover {
-  background-position: 100% 0;
-  box-shadow: 0 14px 36px rgba(255, 255, 255, 0.20), inset 0 1px 0 #ffffff;
+  background: var(--f1-red-hi);
 }
-.pdk-cta-arrow {
-  font-style: normal;
-  transition: transform 0.2s ease;
-}
-.pdk-cta-chrome:hover .pdk-cta-arrow {
-  transform: translateX(4px);
-}
+.pdk-cta-arrow { font-style: normal; transition: transform 0.16s ease; }
+.pdk-cta-chrome:hover .pdk-cta-arrow { transform: translateX(4px); }
+
 .pdk-cta-brass {
-  border: 1px solid rgba(232, 198, 118, 0.52);
-  background: linear-gradient(155deg, rgba(232, 198, 118, 0.22), rgba(180, 132, 42, 0.14));
-  color: #fae5aa;
-  box-shadow: inset 0 1px 0 rgba(255, 245, 214, 0.22);
+  border: 1px solid #ffffff;
+  background: #ffffff;
+  color: #0d0e12;
+  box-shadow: none;
 }
 .pdk-cta-brass:hover {
-  background: linear-gradient(155deg, rgba(232, 198, 118, 0.34), rgba(180, 132, 42, 0.22));
-  border-color: rgba(246, 220, 155, 0.85);
+  background: #e4e7ef;
 }
 .pdk-cta-brass.ready-on {
-  border-color: rgba(16, 185, 129, 0.72);
-  background: rgba(16, 185, 129, 0.20);
-  color: #a7f3d0;
+  border-color: var(--f1-teal);
+  background: var(--f1-teal);
+  color: #0d0e12;
 }
 .pdk-cta-ghost {
-  height: 40px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
-  color: #cbd5e1;
+  height: 42px;
+  border: 1px solid var(--f1-line-hi);
+  background: transparent;
+  color: #e6e8ee;
   font-size: 12px;
 }
 .pdk-cta-ghost:hover {
-  background: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #ffffff;
   color: #ffffff;
 }
 .pdk-cta-chrome.hidden,
-.pdk-cta-brass.hidden {
-  display: none;
-}
+.pdk-cta-brass.hidden { display: none; }
 
-.pdk-join-row {
-  display: flex;
-  gap: 8px;
-}
+.pdk-join-row { display: flex; gap: 6px; }
 .pdk-code-input {
   flex: 1;
   min-width: 0;
-  height: 44px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(3, 5, 9, 0.78);
+  height: 42px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line-hi);
+  background: #0a0b0f;
   color: #ffffff;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 800;
   letter-spacing: 0.34em;
   text-transform: uppercase;
   text-align: center;
   outline: none;
-  transition: border-color 0.16s, box-shadow 0.16s;
 }
 .pdk-code-input:focus {
-  border-color: rgba(232, 198, 118, 0.78);
-  box-shadow: 0 0 0 3px rgba(232, 198, 118, 0.14);
+  border-color: var(--f1-red);
 }
 .pdk-entry-foot {
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 12px;
   font-size: 10.5px;
-  line-height: 1.5;
-  color: rgba(148, 163, 184, 0.72);
+  line-height: 1.45;
+  color: var(--f1-muted);
   text-align: center;
 }
 
-/* Mechanical Split-Flap 4-Digit Room Code Board */
+/* Flat Architectural 4-Digit Room Telemetry Board (Zero Casino Bevels!) */
 .pdk-flap-board {
-  margin-top: 14px;
-  padding: 13px 14px;
-  border-radius: 15px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(3, 5, 9, 0.45));
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 0;
+  background: #0a0b0f;
+  border: 1px solid var(--f1-line);
 }
 .pdk-flap-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
 }
 .pdk-flap-cap {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  color: rgba(232, 198, 118, 0.88);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--f1-red);
 }
 .pdk-room-meta {
   font-size: 10.5px;
-  color: #94a3b8;
+  color: var(--f1-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2764,373 +3260,229 @@ body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #si
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
-.pdk-flaps {
-  display: flex;
-  gap: 6px;
-}
+.pdk-flaps { display: flex; gap: 5px; }
 .pdk-flap {
   position: relative;
-  width: 42px;
-  height: 50px;
-  border-radius: 9px;
-  background: linear-gradient(180deg, #1b2230 0%, #10151f 49%, #090d14 51%, #141a26 100%);
+  width: 40px;
+  height: 46px;
+  border-radius: 0;
+  background: #171921;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  border-bottom: 2px solid var(--f1-red);
+  box-shadow: none;
   display: inline-grid;
   place-items: center;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 23px;
+  font-family: var(--font-mono);
+  font-size: 22px;
   font-weight: 800;
   color: #ffffff;
 }
-.pdk-flap::after {
-  content: '';
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  top: 50%;
-  height: 1px;
-  background: rgba(0, 0, 0, 0.65);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07);
-}
+.pdk-flap::after { display: none; }
 .pdk-flap.flipping {
-  animation: pdkFlapTick 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pdkFlapTick 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes pdkFlapTick {
-  0% { transform: perspective(260px) rotateX(-55deg); opacity: 0.5; }
-  100% { transform: perspective(260px) rotateX(0deg); opacity: 1; }
+  0% { transform: translateY(-4px); opacity: 0.4; }
+  100% { transform: translateY(0); opacity: 1; }
 }
 .pdk-flap-tools {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   flex: 1;
 }
 .pdk-micro-btn {
-  height: 22px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: #e2e8f0;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: var(--f1-well);
+  color: #e6e8ee;
+  font-family: var(--font-display);
   font-size: 10.5px;
   font-weight: 700;
+  letter-spacing: 0.05em;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .pdk-micro-btn.gold {
-  border-color: rgba(232, 198, 118, 0.45);
-  background: rgba(232, 198, 118, 0.14);
-  color: #fae5aa;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: #ffffff;
+  color: #0d0e12;
 }
-.pdk-micro-btn.gold:hover { background: rgba(232, 198, 118, 0.25); }
+.pdk-micro-btn.gold:hover { background: #e2e5ee; }
 .pdk-micro-btn.danger:hover {
-  border-color: rgba(239, 68, 68, 0.52);
-  background: rgba(239, 68, 68, 0.18);
-  color: #fecaca;
+  border-color: var(--f1-red);
+  background: var(--f1-red);
+  color: #ffffff;
 }
 
-/* 5-Slot Sculptural Starting Grid */
+/* 5-Slot Authentic F1 Starting Grid Rows */
 .pdk-grid-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 14px 0 8px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  margin: 12px 0 7px;
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: rgba(148, 163, 184, 0.78);
+  color: var(--f1-muted);
 }
 .pdk-grid-slots {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .pdk-slot-row {
   display: grid;
-  grid-template-columns: 24px 4px 60px minmax(0, 1fr) auto;
+  grid-template-columns: 24px 3px 58px minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
-  padding: 9px 11px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px 10px;
+  border-radius: 0;
+  background: #171921;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 2px solid transparent;
   cursor: pointer;
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.16s, background 0.16s;
+  transition: background-color 0.12s, border-color 0.12s;
 }
 .pdk-slot-row:hover {
-  transform: translateX(-3px);
-  background: rgba(255, 255, 255, 0.075);
-  border-color: rgba(255, 255, 255, 0.24);
+  background: #222530;
+  border-color: var(--f1-line-hi);
 }
 .pdk-slot-row.is-me {
-  background: linear-gradient(90deg, rgba(232, 198, 118, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%);
-  border-color: rgba(232, 198, 118, 0.55);
+  background: #1b2227;
+  border-color: rgba(0, 210, 190, 0.45);
+  border-left: 3px solid var(--f1-teal);
 }
 .pdk-slot-row.is-preview {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  border-right: 2px solid var(--f1-red);
 }
 .pdk-slot-num {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 700;
-  color: rgba(148, 163, 184, 0.72);
-}
-.pdk-slot-row.is-me .pdk-slot-num { color: #fae5aa; }
-.pdk-slot-bar {
-  width: 4px;
-  height: 22px;
-  border-radius: 99px;
-}
-.pdk-slot-car {
-  display: flex;
-  flex-direction: column;
-}
-.pdk-slot-code {
-  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.07em;
+  color: var(--f1-muted);
+}
+.pdk-slot-row.is-me .pdk-slot-num { color: var(--f1-teal); }
+.pdk-slot-bar { width: 3px; height: 22px; border-radius: 0; }
+.pdk-slot-car { display: flex; flex-direction: column; }
+.pdk-slot-code {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
   color: #ffffff;
 }
-.pdk-slot-tire {
-  font-size: 9.5px;
-  color: #94a3b8;
-}
+.pdk-slot-tire { font-size: 9.5px; color: var(--f1-muted); }
 .pdk-slot-driver {
   font-size: 12px;
-  font-weight: 600;
-  color: #f8fafc;
+  font-weight: 700;
+  color: #ffffff;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pdk-slot-driver.ai {
-  color: rgba(148, 163, 184, 0.72);
-  font-weight: 500;
-}
-.pdk-slot-badges {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
+.pdk-slot-driver.ai { color: var(--f1-muted); font-weight: 600; }
+.pdk-slot-badges { display: flex; align-items: center; gap: 4px; }
 .pdk-tag {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 9px;
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
   letter-spacing: 0.08em;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+  padding: 2px 6px;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: #0d0e12;
+  color: #d6d9e2;
 }
-.pdk-tag.host { border-color: rgba(232, 198, 118, 0.55); background: rgba(232, 198, 118, 0.16); color: #fae5aa; }
-.pdk-tag.you { border-color: rgba(255, 255, 255, 0.42); background: rgba(255, 255, 255, 0.16); color: #ffffff; }
-.pdk-tag.ready { border-color: rgba(16, 185, 129, 0.55); background: rgba(16, 185, 129, 0.16); color: #a7f3d0; }
-.pdk-tag.claim { border-color: rgba(255, 255, 255, 0.14); color: #94a3b8; }
-.pdk-slot-row.is-ai:hover .pdk-tag.claim { border-color: rgba(232, 198, 118, 0.65); color: #fae5aa; }
+.pdk-tag.host { border-color: var(--f1-red); background: var(--f1-red); color: #ffffff; }
+.pdk-tag.you { border-color: #ffffff; background: #ffffff; color: #0d0e12; }
+.pdk-tag.ready { border-color: var(--f1-teal); background: rgba(0, 210, 190, 0.16); color: var(--f1-teal); }
+.pdk-tag.claim { border-color: var(--f1-line); color: var(--f1-muted); }
+.pdk-slot-row.is-ai:hover .pdk-tag.claim { border-color: #ffffff; color: #ffffff; }
 
 .pdk-lobby-foot {
   margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  padding-top: 12px;
+  border-top: 1px solid var(--f1-line);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
-.pdk-lobby-hint {
-  font-size: 10.5px;
-  color: rgba(148, 163, 184, 0.84);
-}
+.pdk-lobby-hint { font-size: 10.5px; color: var(--f1-muted); }
 .pdk-lobby-actions {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
-}
-
-/* Mobile Portrait Spatial Layout: Top 44% Live 3D Showcase + AR Pins, Bottom Floating Glass Sheet */
-@media (max-width: 820px) {
-  .pdk-fiducials { inset: 10px; }
-  .pdk-masthead {
-    top: max(12px, env(safe-area-inset-top));
-    left: 12px;
-    right: 12px;
-    width: auto;
-  }
-  .pdk-mast-top {
-    padding: 11px 14px;
-  }
-  .pdk-display-title {
-    font-size: 22px;
-  }
-  .pdk-display-sub,
-  .pdk-radar-shell,
-  .pdk-hero-plaque {
-    display: none;
-  }
-  .pdk-console {
-    top: auto;
-    left: 12px;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    width: auto;
-    max-height: 58vh;
-    padding: 15px 15px 14px;
-    border-radius: 18px;
-  }
-  .pdk-flap {
-    width: 36px;
-    height: 44px;
-    font-size: 20px;
-  }
-}
-
-/* ==========================================================================
-   MOBILE PORTRAIT WIDESCREEN SPLIT-DECK STUDIO (v1.93)
-   Top: True 16:9 Landscape 3D Viewport (Live WebGL Resize)
-   Bottom: Anodized Obsidian Precision 5-Tab Tuning Deck + Thumb Action Dock
-   ========================================================================== */
-.panel-header-brand {
-  display: flex;
-  align-items: baseline;
   gap: 7px;
 }
-.panel-header-sub {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.panel-header-btns {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.panel-sections-wrap {
-  display: contents;
-}
+
+/* --- 6. Mobile Portrait Widescreen Split-Deck & Authority States (F1 Unified!) --- */
+.panel-header-brand { display: flex; align-items: baseline; gap: 7px; }
+.panel-header-btns { display: flex; align-items: center; gap: 5px; }
+.panel-sections-wrap { display: contents; }
 .mobile-tune-tabs,
 .mobile-only-btn,
-.mobile-only-section {
-  display: none;
-}
+.mobile-only-section { display: none; }
 
-/* --- Mobile Portrait Global Polish (Fullscreen Racing + Split-Deck Tuning) --- */
-body.mobile-portrait {
-  --mobile-stage-h: clamp(214px, 57vw, 39svh);
-}
-body.mobile-portrait.mobile-stage-tall {
-  --mobile-stage-h: clamp(266px, 72vw, 48svh);
-}
-body.mobile-portrait.paddock-open {
-  --mobile-stage-h: clamp(224px, 41svh, 340px);
-}
+body.mobile-portrait { --mobile-stage-h: clamp(214px, 57vw, 39svh); }
+body.mobile-portrait.mobile-stage-tall { --mobile-stage-h: clamp(266px, 72vw, 48svh); }
+body.mobile-portrait.paddock-open { --mobile-stage-h: clamp(224px, 41svh, 340px); }
 
-/* 1) Clean Single-Strip Portrait Top HUD (when Fullscreen Racing) */
 body.mobile-portrait .hud-top {
   top: max(8px, env(safe-area-inset-top));
   left: 8px;
   right: 8px;
-  gap: 6px;
+  gap: 5px;
   flex-direction: column;
   align-items: stretch;
 }
 body.mobile-portrait .hud-top .telemetry {
-  padding: 5px 11px;
-  border-radius: 12px;
-  background: rgba(12, 16, 24, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #f8fafc;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  padding: 5px 10px;
 }
-body.mobile-portrait .hud-top .metric {
-  border-right-color: rgba(255, 255, 255, 0.12);
-}
-body.mobile-portrait .hud-top .metric .label {
-  font-size: 8.5px;
-  color: rgba(148, 163, 184, 0.85);
-}
-body.mobile-portrait .hud-top .metric .value {
-  font-size: 15px;
-  color: #ffffff;
-}
-body.mobile-portrait .hud-top .metric .value.accent {
-  color: #f6c453;
-}
-body.mobile-portrait .hud-top .metric .value small {
-  color: rgba(148, 163, 184, 0.78);
-}
-
+body.mobile-portrait .hud-top .metric .value { font-size: 15px; }
 body.mobile-portrait .cam-controls-wrap {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
 }
 body.mobile-portrait .cam-controls-wrap > .chip-btn {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 6px 9px;
+  padding: 6px 8px;
   font-size: 11px;
-  font-weight: 700;
-  border-radius: 10px;
-  background: rgba(12, 16, 24, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #f1f5f9;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 body.mobile-portrait #btn-toggle-panel {
-  background: linear-gradient(135deg, #f8fafc, #dbe2ec);
-  color: #0b0f17;
-  border-color: rgba(255, 255, 255, 0.65);
+  background: var(--f1-red);
+  color: #ffffff;
+  border-color: var(--f1-red);
 }
 body.mobile-portrait .cam-controls {
   order: 10;
   width: 100%;
-  padding: 6px;
-  border-radius: 12px;
-  background: rgba(10, 14, 22, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  padding: 5px;
+  background: rgba(13, 14, 18, 0.94);
+  border: 1px solid var(--f1-line);
+  border-top: 2px solid var(--f1-red);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
 }
-body.mobile-portrait .cam-controls.collapsed {
-  display: none;
-}
+body.mobile-portrait .cam-controls.collapsed { display: none; }
 body.mobile-portrait .cam-controls .chip-btn {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #e2e8f0;
   padding: 7px 4px;
   font-size: 10.5px;
-  border-radius: 8px;
-}
-body.mobile-portrait .cam-controls .chip-btn.active {
-  background: rgba(232, 198, 118, 0.22);
-  border-color: rgba(232, 198, 118, 0.65);
-  color: #fae5aa;
 }
 
-/* 2) WIDESCREEN SPLIT-DECK ACTIVE (Top 16:9 3D Stage + Bottom Docked Tuning Studio) */
 body.mobile-portrait.mobile-split-open #canvas-container,
 body.mobile-portrait.mobile-split-open #hud-canvas {
   inset: 0 0 auto 0;
   width: 100vw;
   height: var(--mobile-stage-h);
 }
-body.mobile-portrait.mobile-split-open #canvas-container {
-  background: #0b0e15;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-/* Minimalist Overlay inside the Top 16:9 Stage while Tuning is Open */
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top {
   top: max(6px, env(safe-area-inset-top));
   left: 8px;
@@ -3138,53 +3490,29 @@ body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
 }
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .telemetry {
-  padding: 4px 9px;
+  padding: 4px 10px;
   gap: 8px;
-  border-radius: 999px;
-  background: rgba(9, 12, 18, 0.64);
 }
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric {
-  padding-right: 8px;
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(3) {
-  display: none; /* Hide BEST inside compact widescreen viewfinder */
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(2) {
-  border-right: none;
-  padding-right: 0;
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .label {
-  display: none;
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .value {
-  font-size: 13px;
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap {
-  flex-wrap: nowrap;
-  gap: 5px;
-}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(3) { display: none; }
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(2) { border-right: none; padding-right: 0; }
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .label { display: none; }
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .value { font-size: 13px; }
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap { flex-wrap: nowrap; }
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #btn-tunnel,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #btn-toggle-toolbar,
-body.mobile-portrait.mobile-split-open:not(.paddock-open) #toolbar-buttons {
-  display: none !important;
-}
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap > .chip-btn {
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  font-size: 10.5px;
-  border-radius: 999px;
-}
-
-/* Keep the 16:9 3D Viewport 100% unobstructed while tuning! */
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #toolbar-buttons,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #f1-board,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .double-tap-hint,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #live-com-hud {
   display: none !important;
 }
-/* Transform Progress Bar into a razor-thin laser telemetry edge right along the bottom seam of the 16:9 viewport */
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap > .chip-btn {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  font-size: 10.5px;
+}
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-wrap {
   top: calc(var(--mobile-stage-h) - 3px);
   bottom: auto;
@@ -3194,7 +3522,10 @@ body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-wrap {
   padding: 0;
   z-index: 44;
 }
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-hud-top {
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-hud-top,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::before,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::after,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-fill::after {
   display: none;
 }
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track {
@@ -3202,19 +3533,13 @@ body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track {
   border-radius: 0;
   background: rgba(255, 255, 255, 0.14);
 }
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::before,
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::after,
-body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-fill::after {
-  display: none;
-}
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .race-banner {
-  top: calc(var(--mobile-stage-h) - 34px);
+  top: calc(var(--mobile-stage-h) - 32px);
   bottom: auto;
   padding: 4px 12px;
   font-size: 10.5px;
 }
 
-/* 3) Bottom Docked Industrial-Luxury Anodized Obsidian Tuning Deck */
 body.mobile-portrait #side-panel {
   top: var(--mobile-stage-h);
   bottom: 0;
@@ -3223,102 +3548,58 @@ body.mobile-portrait #side-panel {
   width: 100vw;
   height: calc(100svh - var(--mobile-stage-h));
   max-height: none;
-  border-radius: 0;
+  clip-path: none;
   padding: 0;
   gap: 0;
   overflow: hidden;
   border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(180deg, #131824 0%, #0b0e16 100%);
-  color: #f1f5f9;
-  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.45);
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+  border-top: 2px solid var(--f1-red);
+  background: #0f1015;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
 }
 body.mobile-portrait #side-panel.collapsed {
   transform: translateY(104%);
   opacity: 0;
   pointer-events: none;
 }
-
-body.mobile-portrait .mobile-only-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-body.mobile-portrait .mobile-only-section {
-  display: block;
-}
-
-/* Docked Header Strip */
+body.mobile-portrait .mobile-only-btn { display: inline-flex; align-items: center; justify-content: center; }
+body.mobile-portrait .mobile-only-section { display: block; }
 body.mobile-portrait .panel-header-bar {
   flex-shrink: 0;
-  padding: 10px 14px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.02);
+  padding: 9px 14px 8px;
 }
-body.mobile-portrait .panel-header-brand strong {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  color: #e8c676;
-}
-body.mobile-portrait .panel-header-sub {
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.85);
-}
-body.mobile-portrait .panel-header-btns .chip-btn {
-  padding: 4px 10px;
-  font-size: 10.5px;
-  font-weight: 700;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #e2e8f0;
-}
-body.mobile-portrait .panel-header-btns .chip-btn.active {
-  background: rgba(232, 198, 118, 0.20);
-  border-color: rgba(232, 198, 118, 0.62);
-  color: #fae5aa;
-}
-
-/* 5-Tab Precision Category Bar */
 body.mobile-portrait .mobile-tune-tabs {
   flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
+  gap: 2px;
   margin: 8px 12px 6px;
-  padding: 3px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 2px;
+  background: #090a0d;
+  border: 1px solid var(--f1-line);
 }
 body.mobile-portrait .mobile-tune-tabs button {
   height: 31px;
   border: none;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
-  color: #94a3b8;
+  color: var(--f1-muted);
+  font-family: var(--font-display);
   font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   cursor: pointer;
-  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
 }
 body.mobile-portrait .mobile-tune-tabs button.active {
-  background: linear-gradient(135deg, #f8fafc 0%, #dce4ef 100%);
-  color: #090d16;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  background: #ffffff;
+  color: #0d0e12;
 }
-
-/* Middle Scrollable Body with Instant Tab Filtering */
 body.mobile-portrait .panel-sections-wrap {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 6px 14px 14px;
+  padding: 8px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3330,260 +3611,142 @@ body.mobile-portrait #side-panel[data-active-mtab="wheel"] .panel-section:not([d
 body.mobile-portrait #side-panel[data-active-mtab="mod"]   .panel-section:not([data-mtab="mod"]) {
   display: none !important;
 }
+body.mobile-portrait #side-panel .com-pad { height: 160px; }
 
-/* High-Contrast Dark Anodized Controls inside Mobile Tuning Deck */
-body.mobile-portrait #side-panel .panel-section h2 {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: rgba(232, 198, 118, 0.86);
-  margin-bottom: 8px;
-}
-body.mobile-portrait #side-panel .hint {
-  color: #94a3b8;
-  font-size: 11px;
-}
-body.mobile-portrait #side-panel .segmented {
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 3px;
-  gap: 4px;
-}
-body.mobile-portrait #side-panel .segmented button {
-  color: #cbd5e1;
-  padding: 8px 6px;
-  font-size: 11.5px;
-  border-radius: 8px;
-}
-body.mobile-portrait #side-panel .segmented button.active {
-  background: linear-gradient(135deg, #f8fafc 0%, #dde4ee 100%);
-  color: #090d16;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-}
-body.mobile-portrait #side-panel .slider-header {
-  color: #cbd5e1;
-  font-size: 11.5px;
-}
-body.mobile-portrait #side-panel .slider-header strong {
-  color: #f8fafc;
-}
-body.mobile-portrait #side-panel input[type="range"] {
-  accent-color: #e8c676;
-}
-body.mobile-portrait #side-panel .option-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  color: #f8fafc;
-  padding: 10px 11px;
-}
-body.mobile-portrait #side-panel .option-card .opt-title {
-  color: #f8fafc;
-}
-body.mobile-portrait #side-panel .option-card .opt-sub {
-  color: #94a3b8;
-}
-body.mobile-portrait #side-panel .option-card.active {
-  background: linear-gradient(135deg, rgba(232, 198, 118, 0.18), rgba(232, 93, 74, 0.12));
-  border-color: rgba(232, 198, 118, 0.68);
-  box-shadow: inset 0 1px 0 rgba(255, 245, 214, 0.18);
-}
-body.mobile-portrait #side-panel .com-mode-pill {
-  background: rgba(255, 255, 255, 0.07);
-  color: #cbd5e1;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-body.mobile-portrait #side-panel .com-mode-pill.live {
-  color: #fae5aa;
-  border-color: rgba(232, 198, 118, 0.65);
-}
-body.mobile-portrait #side-panel .com-pad {
-  height: 162px;
-}
-body.mobile-portrait #side-panel .com-readout-bar {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.09);
-  color: #94a3b8;
-}
-body.mobile-portrait #side-panel .com-coord strong {
-  color: #fae5aa;
-}
-body.mobile-portrait #side-panel .com-reset-btn {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.16);
-  color: #f1f5f9;
-}
-body.mobile-portrait #side-panel .ai-status-line {
-  background: rgba(59, 130, 246, 0.12);
-  border-color: rgba(96, 165, 250, 0.28);
-  color: #bfdbfe;
-}
-
-/* Mobile Quick 5-Car Grid Selector inside 车阵 Tab */
 .mobile-grid-cars {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 6px;
 }
 .mobile-grid-cars button {
   height: 36px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.045);
-  color: #cbd5e1;
+  border-radius: 0;
+  border: 1px solid var(--f1-line);
+  background: var(--f1-well);
+  color: #cfd3de;
+  font-family: var(--font-display);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .mobile-grid-cars button.active {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: rgba(16, 185, 129, 0.62);
-  color: #a7f3d0;
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0d0e12;
 }
 
-/* Sticky Thumb-Zone Bottom Action Dock */
 body.mobile-portrait #side-panel .panel-actions {
   flex-shrink: 0;
   margin-top: 0;
   display: grid;
-  grid-template-columns: 1.45fr 1fr auto;
-  gap: 8px;
-  padding: 10px 14px max(12px, env(safe-area-inset-bottom));
-  background: rgba(7, 10, 16, 0.96);
-  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  grid-template-columns: 1.5fr 1fr auto;
+  gap: 6px;
+  padding: 9px 14px max(12px, env(safe-area-inset-bottom));
+  background: #090a0d;
+  border-top: 1px solid var(--f1-line);
 }
 body.mobile-portrait #side-panel .panel-actions button {
   height: 42px;
   padding: 0 10px;
-  font-size: 12.5px;
-  border-radius: 11px;
+  font-size: 12px;
   margin: 0;
 }
-body.mobile-portrait #side-panel .btn-secondary {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #e2e8f0;
-}
 .btn-mobile-fs {
-  border: 1px solid rgba(232, 198, 118, 0.42);
-  background: rgba(232, 198, 118, 0.12);
-  color: #fae5aa;
+  border: 1px solid var(--f1-line-hi);
+  background: var(--f1-well);
+  color: #ffffff;
+  font-family: var(--font-display);
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
 }
 
-/* 4) Seamless Paddock Link 3D Showroom Docking on Mobile Portrait */
+/* Mobile Paddock Docking */
+@media (max-width: 820px) {
+  .pdk-fiducials { inset: 8px; }
+  .pdk-masthead {
+    top: max(8px, env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+  .pdk-mast-top { padding: 8px 12px; }
+  .pdk-display-title { font-size: 20px; }
+  .pdk-display-sub,
+  .pdk-radar-shell,
+  .pdk-hero-plaque { display: none; }
+  .pdk-console {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    max-height: 58vh;
+    clip-path: none;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+  }
+  .pdk-flap { width: 35px; height: 42px; font-size: 19px; }
+}
 body.mobile-portrait.paddock-open .pdk-console {
   top: var(--mobile-stage-h);
-  left: 0;
-  right: 0;
-  bottom: 0;
   max-height: none;
-  border-radius: 0;
-  border-left: none;
-  border-right: none;
-  border-bottom: none;
-  padding: 14px 14px max(14px, env(safe-area-inset-bottom));
-}
-body.mobile-portrait.paddock-open .pdk-masthead {
-  top: max(8px, env(safe-area-inset-top));
-  left: 10px;
-  right: 10px;
-}
-body.mobile-portrait.paddock-open .pdk-mast-top {
-  padding: 8px 12px;
-  border-radius: 12px;
-}
-body.mobile-portrait.paddock-open .pdk-display-title {
-  font-size: 19px;
 }
 
-/* ==========================================================================
-   MULTIPLAYER PERMISSION & AUTHORITY UI STATES (v1.94)
-   Cleanly hides solo-only clutter & locks non-authoritative controls
-   ========================================================================== */
+/* --- 7. Multiplayer Permission & Authority UI States --- */
 .mp-seat-plaque {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(16, 22, 34, 0.94), rgba(10, 14, 22, 0.92));
-  border: 1px solid rgba(232, 198, 118, 0.38);
-  color: #f8fafc;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-.mp-seat-plaque.hidden,
-.mp-lock-note.hidden {
-  display: none !important;
-}
-.mp-seat-bar {
-  width: 4px;
-  height: 30px;
-  border-radius: 99px;
-  background: #e10600;
-  flex-shrink: 0;
-}
-.mp-seat-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-.mp-seat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.mp-seat-top strong {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  padding: 9px 11px;
+  border-radius: 0;
+  background: #0a0b0f;
+  border: 1px solid var(--f1-line);
+  border-left: 3px solid var(--f1-teal);
   color: #ffffff;
 }
+.mp-seat-plaque.hidden,
+.mp-lock-note.hidden { display: none !important; }
+.mp-seat-bar { width: 3px; height: 28px; border-radius: 0; background: var(--f1-red); flex-shrink: 0; }
+.mp-seat-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mp-seat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mp-seat-top strong {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
 .mp-seat-role {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.10em;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(232, 198, 118, 0.18);
-  border: 1px solid rgba(232, 198, 118, 0.52);
-  color: #fae5aa;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 0;
+  background: var(--f1-red);
+  color: #ffffff;
 }
 body.mp-client .mp-seat-role {
-  background: rgba(16, 185, 129, 0.16);
-  border-color: rgba(16, 185, 129, 0.48);
-  color: #a7f3d0;
+  background: var(--f1-teal);
+  color: #0d0e12;
 }
-.mp-seat-desc {
-  font-size: 10.5px;
-  color: rgba(148, 163, 184, 0.92);
-  line-height: 1.35;
-}
+.mp-seat-desc { font-size: 10.5px; color: var(--f1-muted); line-height: 1.35; }
 
 .mp-lock-note {
   margin-bottom: 8px;
   padding: 7px 10px;
-  border-radius: 9px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.34);
-  color: #b45309;
+  border-radius: 0;
+  background: #1b1517;
+  border: 1px solid rgba(225, 6, 0, 0.36);
+  border-left: 3px solid var(--f1-red);
+  color: #ffd0ce;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
 }
-body.mobile-portrait .mp-lock-note {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.42);
-  color: #fde68a;
-}
 
-/* 1) Hide solo-only controls in Online Multiplayer (both Host & Client) */
 body.mp-online #btn-ghost,
 body.mp-online #btn-car2,
 body.mp-online #btn-car3,
@@ -3592,62 +3755,39 @@ body.mp-online #btn-car5,
 body.mp-online #mobile-grid-section,
 body.mp-online #car-tune-bar,
 body.mp-online #ai-strategy-section,
-body.mp-online #btn-pit-preview {
-  display: none !important;
-}
+body.mp-online #btn-pit-preview { display: none !important; }
 
-/* 2) Hide Host-only global controls on Client */
 body.mp-client #btn-night,
 body.mp-client #btn-energy-route,
 body.mp-client #btn-reset,
-body.mp-client #double-tap-hint {
-  display: none !important;
-}
+body.mp-client #double-tap-hint { display: none !important; }
 
-/* 3) Hide Wind Tunnel & accidental double-tap abort during live online race */
 body.mp-online.mp-racing #btn-tunnel,
 body.mp-online.mp-racing #btn-energy-route,
-body.mp-online.mp-racing #double-tap-hint {
-  display: none !important;
-}
+body.mp-online.mp-racing #double-tap-hint { display: none !important; }
 
-/* 4) Visually & interactively lock Track / Rules controls when Client or mid-race */
 body.mp-track-locked #track-selector,
 body.mp-track-locked #f1-laps-ctrl,
 body.mp-track-locked #energy-width-row,
 body.mp-track-locked #rail-h-row {
-  opacity: 0.42;
+  opacity: 0.36;
   pointer-events: none;
-  filter: grayscale(0.35);
 }
 
-/* 5) Lock Garage Setup (Ballast / Wheels / Mods) mid-race in Online Mode, while keeping Live CoM Pad 100% LIVE! */
 body.mp-setup-locked .com-mass-row,
 body.mp-setup-locked #wheel-selector,
 body.mp-setup-locked #mod-selector {
-  opacity: 0.42;
+  opacity: 0.36;
   pointer-events: none;
-  filter: grayscale(0.3);
 }
 
-/* 6) Client Ready button visual state in Garage */
 body.mp-client #btn-launch.mp-ready-on {
-  background: linear-gradient(135deg, #10b981, #059669);
-  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35);
+  background: var(--f1-teal);
+  color: #0d0e12;
 }
 body.mp-client.mp-racing #btn-launch {
-  opacity: 0.55;
+  opacity: 0.5;
   pointer-events: none;
 }
-
-/* 7) Lock mid-race seat switching in Paddock Link */
-body.mp-online.mp-racing .pdk-slot-row.is-ai {
-  cursor: default;
-}
-body.mp-online.mp-racing .pdk-slot-row.is-ai:hover {
-  transform: none;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-body.mp-online.mp-racing .pdk-tag.claim {
-  opacity: 0.45;
-}
+body.mp-online.mp-racing .pdk-slot-row.is-ai { cursor: default; }
+body.mp-online.mp-racing .pdk-tag.claim { opacity: 0.45; }
