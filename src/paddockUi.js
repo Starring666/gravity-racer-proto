@@ -332,10 +332,12 @@ export function createArCarPins(containerEl, carMeta, onPinClick) {
     return rec;
   }
 
-  function update(camera, carEntities, activeIndices, mpState, focusedSlot) {
+  function update(camera, carEntities, activeIndices, mpState, focusedSlot, viewportRect = null) {
     if (!containerEl) return;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const vw = viewportRect ? viewportRect.width : window.innerWidth;
+    const vh = viewportRect ? viewportRect.height : window.innerHeight;
+    const ox = viewportRect ? viewportRect.left : 0;
+    const oy = viewportRect ? viewportRect.top : 0;
     const online = mpState && mpState.role !== 'solo';
 
     for (const [idx, rec] of pins.entries()) {
@@ -360,8 +362,8 @@ export function createArCarPins(containerEl, carMeta, onPinClick) {
         continue;
       }
 
-      const sx = (_projPos.x * 0.5 + 0.5) * w;
-      const sy = (-_projPos.y * 0.5 + 0.5) * h;
+      const sx = ox + (_projPos.x * 0.5 + 0.5) * vw;
+      const sy = oy + (-_projPos.y * 0.5 + 0.5) * vh;
 
       rec.el.classList.remove('hidden');
       rec.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;

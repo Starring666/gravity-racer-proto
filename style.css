@@ -33,6 +33,11 @@ html, body {
   z-index: 0;
   touch-action: none;
 }
+#canvas-container canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
 
 .double-tap-hint {
   position: fixed;
@@ -2981,4 +2986,514 @@ body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #si
     height: 44px;
     font-size: 20px;
   }
+}
+
+/* ==========================================================================
+   MOBILE PORTRAIT WIDESCREEN SPLIT-DECK STUDIO (v1.93)
+   Top: True 16:9 Landscape 3D Viewport (Live WebGL Resize)
+   Bottom: Anodized Obsidian Precision 5-Tab Tuning Deck + Thumb Action Dock
+   ========================================================================== */
+.panel-header-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.panel-header-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.panel-header-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-sections-wrap {
+  display: contents;
+}
+.mobile-tune-tabs,
+.mobile-only-btn,
+.mobile-only-section {
+  display: none;
+}
+
+/* --- Mobile Portrait Global Polish (Fullscreen Racing + Split-Deck Tuning) --- */
+body.mobile-portrait {
+  --mobile-stage-h: clamp(214px, 57vw, 39svh);
+}
+body.mobile-portrait.mobile-stage-tall {
+  --mobile-stage-h: clamp(266px, 72vw, 48svh);
+}
+body.mobile-portrait.paddock-open {
+  --mobile-stage-h: clamp(224px, 41svh, 340px);
+}
+
+/* 1) Clean Single-Strip Portrait Top HUD (when Fullscreen Racing) */
+body.mobile-portrait .hud-top {
+  top: max(8px, env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+}
+body.mobile-portrait .hud-top .telemetry {
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: rgba(12, 16, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+body.mobile-portrait .hud-top .metric {
+  border-right-color: rgba(255, 255, 255, 0.12);
+}
+body.mobile-portrait .hud-top .metric .label {
+  font-size: 8.5px;
+  color: rgba(148, 163, 184, 0.85);
+}
+body.mobile-portrait .hud-top .metric .value {
+  font-size: 15px;
+  color: #ffffff;
+}
+body.mobile-portrait .hud-top .metric .value.accent {
+  color: #f6c453;
+}
+body.mobile-portrait .hud-top .metric .value small {
+  color: rgba(148, 163, 184, 0.78);
+}
+
+body.mobile-portrait .cam-controls-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+body.mobile-portrait .cam-controls-wrap > .chip-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  background: rgba(12, 16, 24, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #f1f5f9;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+body.mobile-portrait #btn-toggle-panel {
+  background: linear-gradient(135deg, #f8fafc, #dbe2ec);
+  color: #0b0f17;
+  border-color: rgba(255, 255, 255, 0.65);
+}
+body.mobile-portrait .cam-controls {
+  order: 10;
+  width: 100%;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(10, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+body.mobile-portrait .cam-controls.collapsed {
+  display: none;
+}
+body.mobile-portrait .cam-controls .chip-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  padding: 7px 4px;
+  font-size: 10.5px;
+  border-radius: 8px;
+}
+body.mobile-portrait .cam-controls .chip-btn.active {
+  background: rgba(232, 198, 118, 0.22);
+  border-color: rgba(232, 198, 118, 0.65);
+  color: #fae5aa;
+}
+
+/* 2) WIDESCREEN SPLIT-DECK ACTIVE (Top 16:9 3D Stage + Bottom Docked Tuning Studio) */
+body.mobile-portrait.mobile-split-open #canvas-container,
+body.mobile-portrait.mobile-split-open #hud-canvas {
+  inset: 0 0 auto 0;
+  width: 100vw;
+  height: var(--mobile-stage-h);
+}
+body.mobile-portrait.mobile-split-open #canvas-container {
+  background: #0b0e15;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Minimalist Overlay inside the Top 16:9 Stage while Tuning is Open */
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top {
+  top: max(6px, env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .telemetry {
+  padding: 4px 9px;
+  gap: 8px;
+  border-radius: 999px;
+  background: rgba(9, 12, 18, 0.64);
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric {
+  padding-right: 8px;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(3) {
+  display: none; /* Hide BEST inside compact widescreen viewfinder */
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric:nth-child(2) {
+  border-right: none;
+  padding-right: 0;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .label {
+  display: none;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .hud-top .metric .value {
+  font-size: 13px;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #btn-tunnel,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #btn-toggle-toolbar,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #toolbar-buttons {
+  display: none !important;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap > .chip-btn {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 10.5px;
+  border-radius: 999px;
+}
+
+/* Keep the 16:9 3D Viewport 100% unobstructed while tuning! */
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #f1-board,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .double-tap-hint,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) #live-com-hud {
+  display: none !important;
+}
+/* Transform Progress Bar into a razor-thin laser telemetry edge right along the bottom seam of the 16:9 viewport */
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-wrap {
+  top: calc(var(--mobile-stage-h) - 3px);
+  bottom: auto;
+  left: 0;
+  transform: none;
+  width: 100vw;
+  padding: 0;
+  z-index: 44;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-hud-top {
+  display: none;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track {
+  height: 3px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.14);
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::before,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-track::after,
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-fill::after {
+  display: none;
+}
+body.mobile-portrait.mobile-split-open:not(.paddock-open) .race-banner {
+  top: calc(var(--mobile-stage-h) - 34px);
+  bottom: auto;
+  padding: 4px 12px;
+  font-size: 10.5px;
+}
+
+/* 3) Bottom Docked Industrial-Luxury Anodized Obsidian Tuning Deck */
+body.mobile-portrait #side-panel {
+  top: var(--mobile-stage-h);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100vw;
+  height: calc(100svh - var(--mobile-stage-h));
+  max-height: none;
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #131824 0%, #0b0e16 100%);
+  color: #f1f5f9;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.45);
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+body.mobile-portrait #side-panel.collapsed {
+  transform: translateY(104%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.mobile-portrait .mobile-only-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+body.mobile-portrait .mobile-only-section {
+  display: block;
+}
+
+/* Docked Header Strip */
+body.mobile-portrait .panel-header-bar {
+  flex-shrink: 0;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+body.mobile-portrait .panel-header-brand strong {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #e8c676;
+}
+body.mobile-portrait .panel-header-sub {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.85);
+}
+body.mobile-portrait .panel-header-btns .chip-btn {
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+body.mobile-portrait .panel-header-btns .chip-btn.active {
+  background: rgba(232, 198, 118, 0.20);
+  border-color: rgba(232, 198, 118, 0.62);
+  color: #fae5aa;
+}
+
+/* 5-Tab Precision Category Bar */
+body.mobile-portrait .mobile-tune-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 12px 6px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+body.mobile-portrait .mobile-tune-tabs button {
+  height: 31px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+}
+body.mobile-portrait .mobile-tune-tabs button.active {
+  background: linear-gradient(135deg, #f8fafc 0%, #dce4ef 100%);
+  color: #090d16;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Middle Scrollable Body with Instant Tab Filtering */
+body.mobile-portrait .panel-sections-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+body.mobile-portrait #side-panel[data-active-mtab="track"] .panel-section:not([data-mtab="track"]),
+body.mobile-portrait #side-panel[data-active-mtab="car"]   .panel-section:not([data-mtab="car"]),
+body.mobile-portrait #side-panel[data-active-mtab="com"]   .panel-section:not([data-mtab="com"]),
+body.mobile-portrait #side-panel[data-active-mtab="wheel"] .panel-section:not([data-mtab="wheel"]),
+body.mobile-portrait #side-panel[data-active-mtab="mod"]   .panel-section:not([data-mtab="mod"]) {
+  display: none !important;
+}
+
+/* High-Contrast Dark Anodized Controls inside Mobile Tuning Deck */
+body.mobile-portrait #side-panel .panel-section h2 {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: rgba(232, 198, 118, 0.86);
+  margin-bottom: 8px;
+}
+body.mobile-portrait #side-panel .hint {
+  color: #94a3b8;
+  font-size: 11px;
+}
+body.mobile-portrait #side-panel .segmented {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 3px;
+  gap: 4px;
+}
+body.mobile-portrait #side-panel .segmented button {
+  color: #cbd5e1;
+  padding: 8px 6px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+body.mobile-portrait #side-panel .segmented button.active {
+  background: linear-gradient(135deg, #f8fafc 0%, #dde4ee 100%);
+  color: #090d16;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+body.mobile-portrait #side-panel .slider-header {
+  color: #cbd5e1;
+  font-size: 11.5px;
+}
+body.mobile-portrait #side-panel .slider-header strong {
+  color: #f8fafc;
+}
+body.mobile-portrait #side-panel input[type="range"] {
+  accent-color: #e8c676;
+}
+body.mobile-portrait #side-panel .option-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #f8fafc;
+  padding: 10px 11px;
+}
+body.mobile-portrait #side-panel .option-card .opt-title {
+  color: #f8fafc;
+}
+body.mobile-portrait #side-panel .option-card .opt-sub {
+  color: #94a3b8;
+}
+body.mobile-portrait #side-panel .option-card.active {
+  background: linear-gradient(135deg, rgba(232, 198, 118, 0.18), rgba(232, 93, 74, 0.12));
+  border-color: rgba(232, 198, 118, 0.68);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 214, 0.18);
+}
+body.mobile-portrait #side-panel .com-mode-pill {
+  background: rgba(255, 255, 255, 0.07);
+  color: #cbd5e1;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+body.mobile-portrait #side-panel .com-mode-pill.live {
+  color: #fae5aa;
+  border-color: rgba(232, 198, 118, 0.65);
+}
+body.mobile-portrait #side-panel .com-pad {
+  height: 162px;
+}
+body.mobile-portrait #side-panel .com-readout-bar {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #94a3b8;
+}
+body.mobile-portrait #side-panel .com-coord strong {
+  color: #fae5aa;
+}
+body.mobile-portrait #side-panel .com-reset-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f1f5f9;
+}
+body.mobile-portrait #side-panel .ai-status-line {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(96, 165, 250, 0.28);
+  color: #bfdbfe;
+}
+
+/* Mobile Quick 5-Car Grid Selector inside 车阵 Tab */
+.mobile-grid-cars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.mobile-grid-cars button {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.mobile-grid-cars button.active {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.62);
+  color: #a7f3d0;
+}
+
+/* Sticky Thumb-Zone Bottom Action Dock */
+body.mobile-portrait #side-panel .panel-actions {
+  flex-shrink: 0;
+  margin-top: 0;
+  display: grid;
+  grid-template-columns: 1.45fr 1fr auto;
+  gap: 8px;
+  padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+  background: rgba(7, 10, 16, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+body.mobile-portrait #side-panel .panel-actions button {
+  height: 42px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 11px;
+  margin: 0;
+}
+body.mobile-portrait #side-panel .btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e2e8f0;
+}
+.btn-mobile-fs {
+  border: 1px solid rgba(232, 198, 118, 0.42);
+  background: rgba(232, 198, 118, 0.12);
+  color: #fae5aa;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* 4) Seamless Paddock Link 3D Showroom Docking on Mobile Portrait */
+body.mobile-portrait.paddock-open .pdk-console {
+  top: var(--mobile-stage-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: none;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+}
+body.mobile-portrait.paddock-open .pdk-masthead {
+  top: max(8px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+}
+body.mobile-portrait.paddock-open .pdk-mast-top {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+body.mobile-portrait.paddock-open .pdk-display-title {
+  font-size: 19px;
 }

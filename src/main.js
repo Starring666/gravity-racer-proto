@@ -9,7 +9,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=192';
+import { LATEST_BUILD } from './changelog.js?v=193';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -21,7 +21,7 @@ import {
   createArCarPins,
   scrambleDecode,
   playTactileClick,
-} from './paddockUi.js?v=192';
+} from './paddockUi.js?v=193';
 
 const f1Strategist = createF1Strategist();
 const dynamicCom = createDynamicComController();
@@ -61,6 +61,7 @@ const state = {
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
   nightMode: false,   // 手动切换日间 / 夜间模式（夜间启用高空隐藏固定光源与 P 房夜灯）
   liveComMode: false, // 进入实时重心调整模式（WASD 控制前后左右，OL 控制上下，无需重置比赛）
+  paddockOpen: false, // 3D 空间联机展厅是否打开
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -112,16 +113,43 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   }
 });
 
-// The attitude overlay depends only on vehicle orientation and canvas size.
+// The attitude overlay & Three.js WebGL renderer dynamically track #canvas-container's real rect
+// (fullscreen normally, OR crisp top 16:9 widescreen landscape stage when mobile portrait tuning/paddock is open!)
 const hudOrientation = new THREE.Quaternion();
 let hudVisible = false;
+let _lastVpW = 0;
+let _lastVpH = 0;
+function getViewportRect() {
+  const r = container.getBoundingClientRect();
+  return {
+    left: r.left,
+    top: r.top,
+    width: Math.max(1, Math.round(r.width || window.innerWidth)),
+    height: Math.max(1, Math.round(r.height || window.innerHeight)),
+  };
+}
 function resizeHud() {
   hudVisible = false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  hudCanvas.width = Math.floor(window.innerWidth * dpr);
-  hudCanvas.height = Math.floor(window.innerHeight * dpr);
+  const { width, height } = getViewportRect();
+  hudCanvas.width = Math.floor(width * dpr);
+  hudCanvas.height = Math.floor(height * dpr);
 }
-resizeHud();
+function syncViewportSize(force = false) {
+  const { width, height } = getViewportRect();
+  if (!force && width === _lastVpW && height === _lastVpH) return;
+  _lastVpW = width;
+  _lastVpH = height;
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  resizeHud();
+  if (!force) requestFrame();
+}
+syncViewportSize(true);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => syncViewportSize(false)).observe(container);
+}
 
 // --- Photorealistic Sunlit Modern Architectural Collector's Hall (CC0 Poly Haven HDRI + PBR Oak/Plaster!) ---
 const sunlitGallery = createSunlitGalleryEnvironment(scene, renderer, isMobileDevice);
@@ -572,7 +600,7 @@ function rebuildCar() {
   camSmoothLat = 0;
   camSmoothUp = 0;
   camOffTrackBlend = 0;
-  camSmoothFov = (window.innerHeight > window.innerWidth ? 69 : 54);
+  camSmoothFov = (camera.aspect < 1.0 ? 69 : 54);
   camera.position.copy(pos).addScaledVector(focusFr.T, -5.8).addScaledVector(focusFr.U, 2.5).addScaledVector(focusFr.R, 1.2);
   camLookSmooth.copy(pos).addScaledVector(focusFr.T, 10.0);
   camUpSmooth.copy(focusFr.U);
@@ -1122,7 +1150,7 @@ function updateCamera(dt, carPos, speedKmh, trackS = state.currentS, spline = cu
     camAnchor.lerp(carPos, camOffTrackBlend);
   }
 
-  const isPortrait = window.innerHeight > window.innerWidth;
+  const isPortrait = camera.aspect < 1.0;
   const portraitFovBoost = isPortrait ? 15 : 0;
   let targetFov = 54 + portraitFovBoost + Math.min(18, speedKmh * 0.075);
 
@@ -1651,7 +1679,7 @@ function animate(now) {
       updateBoxBtnUI();
     }
   } else {
-    if (paddockOpen && state.mode !== 'racing') {
+    if (state.paddockOpen && state.mode !== 'racing') {
       cameraMoving = updatePaddockShowroomCamera(dt);
       updateAttitude(_zeroQuat);
     } else {
@@ -1672,7 +1700,7 @@ function animate(now) {
 
   crystalFX.update(dt);
   pitDirector.begin(dt, state, carEntities);
-  const moving = state.mode === 'racing' || pitDirector.previewCar !== null || paddockOpen;
+  const moving = state.mode === 'racing' || pitDirector.previewCar !== null || state.paddockOpen;
   // The light is fixed in world space. Camera motion and UV animation
   // do not invalidate its depth map. Restore parked shadows after service.
   if (moving || wasMoving) renderer.shadowMap.needsUpdate = true;
@@ -1682,9 +1710,9 @@ function animate(now) {
     currentTrack.updateDynamics(visualDt, carEntities, state.nightMode, pitDirector);
     const activeCam = pitDirector.camera(camera);
     renderer.render(scene, activeCam);
-    if (paddockOpen) {
+    if (state.paddockOpen) {
       paddockRadar.render(now * 0.001, lastMpState, paddockPreviewSlot);
-      paddockArPins.update(activeCam, carEntities, activeIndicesNow, lastMpState, paddockPreviewSlot);
+      paddockArPins.update(activeCam, carEntities, activeIndicesNow, lastMpState, paddockPreviewSlot, getViewportRect());
     }
   } finally {
     currentTrack.restoreServicePoses();
@@ -2475,12 +2503,12 @@ window.addEventListener('keydown', (e) => {
   if (tunnel.open) return;
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
-    if (e.code === 'Escape' && paddockOpen) {
+    if (e.code === 'Escape' && state.paddockOpen) {
       setPaddockOpen(false);
     }
     return;
   }
-  if (paddockOpen) {
+  if (state.paddockOpen) {
     if (e.code === 'Escape') {
       e.preventDefault();
       setPaddockOpen(false);
@@ -2531,36 +2559,82 @@ window.addEventListener('keyup', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  resizeHud();
+  syncMobileLayoutMode();
+  syncViewportSize(false);
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    syncMobileLayoutMode();
+    syncViewportSize(false);
+  }, 80);
 });
 
 // Collapsible Top Toolbar Buttons (视角 / 影子车 / 加车 / 跟拍 / 光源 一键收起)
 if (btnToggleToolbar && toolbarButtons) {
+  const isInitMobilePortrait = window.innerWidth <= 900 && window.innerHeight > window.innerWidth;
+  if (isInitMobilePortrait) {
+    toolbarButtons.classList.add('collapsed');
+    btnToggleToolbar.textContent = '工具 ▾';
+  }
   btnToggleToolbar.addEventListener('click', () => {
     const collapsed = toolbarButtons.classList.toggle('collapsed');
-    btnToggleToolbar.textContent = collapsed ? '展开工具 ▾' : '收起工具 ▴';
+    btnToggleToolbar.textContent = collapsed ? '工具 ▾' : '收起 ▴';
   });
 }
 
-// Collapsible Right Tuning Panel (works on BOTH desktop and mobile!)
+// Collapsible Right Tuning Panel (Desktop Sidebar / Mobile Portrait Widescreen Split-Deck Studio!)
 const btnTogglePanel = document.getElementById('btn-toggle-panel');
 const btnClosePanel = document.getElementById('btn-close-panel');
 const sidePanel = document.getElementById('side-panel');
+const panelSectionsWrap = document.getElementById('panel-sections-wrap');
+const mobileTuneTabs = document.getElementById('mobile-tune-tabs');
+const btnMobileStageRatio = document.getElementById('btn-mobile-stage-ratio');
+const btnMobileFullscreen = document.getElementById('btn-mobile-fullscreen');
+const mobileGridCarsEl = document.getElementById('mobile-grid-cars');
+
+function isMobilePortraitViewport() {
+  return window.innerWidth <= 900 && window.innerHeight > window.innerWidth;
+}
+
+function syncMobileGridCarChips() {
+  if (!mobileGridCarsEl) return;
+  const map = { 2: state.car2Enabled, 3: state.car3Enabled, 4: state.car4Enabled, 5: state.car5Enabled };
+  mobileGridCarsEl.querySelectorAll('button[data-mcar]').forEach((b) => {
+    b.classList.toggle('active', !!map[Number(b.dataset.mcar)]);
+  });
+}
+
+function syncMobileLayoutMode() {
+  const portrait = isMobilePortraitViewport();
+  document.body.classList.toggle('mobile-portrait', portrait);
+  const panelOpen = !!(sidePanel && !sidePanel.classList.contains('collapsed'));
+  const splitOpen = portrait && (panelOpen || state.paddockOpen);
+  document.body.classList.toggle('mobile-split-open', splitOpen);
+  if (btnTogglePanel) {
+    if (portrait) {
+      btnTogglePanel.textContent = panelOpen ? '收起 ▾' : '调校 ▴';
+    } else {
+      btnTogglePanel.textContent = panelOpen ? '收起调校 ▸' : '◂ 展开调校';
+    }
+  }
+  if (btnClosePanel) {
+    btnClosePanel.textContent = portrait ? '全屏 ⤢' : '折叠 ▸';
+  }
+  syncMobileGridCarChips();
+  requestAnimationFrame(() => syncViewportSize(false));
+}
 
 function setPanelCollapsed(collapsed) {
   if (!sidePanel) return;
   sidePanel.classList.toggle('collapsed', collapsed);
   document.body.classList.toggle('panel-collapsed', collapsed);
-  if (btnTogglePanel) {
-    btnTogglePanel.textContent = collapsed ? '◂ 展开调校' : '收起调校 ▸';
-  }
+  syncMobileLayoutMode();
 }
 
 if (sidePanel && window.innerWidth <= 900) {
   setPanelCollapsed(true);
+} else {
+  syncMobileLayoutMode();
 }
 if (btnTogglePanel && sidePanel) {
   btnTogglePanel.addEventListener('click', () => {
@@ -2572,13 +2646,53 @@ if (btnClosePanel && sidePanel) {
     setPanelCollapsed(true);
   });
 }
+if (btnMobileFullscreen && sidePanel) {
+  btnMobileFullscreen.addEventListener('click', () => {
+    playTactileClick('tick');
+    setPanelCollapsed(true);
+  });
+}
+if (btnMobileStageRatio) {
+  btnMobileStageRatio.addEventListener('click', () => {
+    playTactileClick('tick');
+    const isTall = document.body.classList.toggle('mobile-stage-tall');
+    btnMobileStageRatio.textContent = isTall ? '4:3' : '16:9';
+    btnMobileStageRatio.classList.toggle('active', isTall);
+    requestAnimationFrame(() => syncViewportSize(false));
+  });
+}
+if (mobileTuneTabs && sidePanel) {
+  mobileTuneTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mtab-btn]');
+    if (!btn) return;
+    const tab = btn.dataset.mtabBtn;
+    sidePanel.dataset.activeMtab = tab;
+    mobileTuneTabs.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+    if (panelSectionsWrap) panelSectionsWrap.scrollTop = 0;
+    playTactileClick('tick');
+  });
+}
+if (mobileGridCarsEl) {
+  const btnMap = { 2: btnCar2, 3: btnCar3, 4: btnCar4, 5: btnCar5 };
+  mobileGridCarsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mcar]');
+    if (!b) return;
+    const targetBtn = btnMap[Number(b.dataset.mcar)];
+    if (targetBtn) {
+      playTactileClick('tick');
+      targetBtn.click();
+      syncMobileGridCarChips();
+    }
+  });
+}
 
 // Double-tap (mobile) & Double-click (desktop) on 3D canvas to Launch / Reset!
 function handleDoubleTapLaunch() {
   if (pitDirector.previewCar !== null) return;
   if (noticeModal && !noticeModal.classList.contains('hidden')) return;
   if (mpModal && !mpModal.classList.contains('hidden')) return;
-  if (sidePanel && window.innerWidth <= 900 && !sidePanel.classList.contains('collapsed')) {
+  // In mobile portrait split-deck studio mode, keep the split screen open so the car launches live right inside the top 16:9 viewport!
+  if (sidePanel && window.innerWidth <= 900 && !isMobilePortraitViewport() && !sidePanel.classList.contains('collapsed')) {
     setPanelCollapsed(true);
   }
   if (raceComplete || state.mode === 'finished') resetToGarage();
@@ -2786,7 +2900,6 @@ const btnPdkPrevCar = document.getElementById('btn-pdk-prev-car');
 const btnPdkNextCar = document.getElementById('btn-pdk-next-car');
 
 // --- Spatial 3D Showroom State, Camera Choreography & FX Engines ---
-let paddockOpen = false;
 let paddockPreviewSlot = 0;
 let pdkOrbitYaw = 0.62;
 let pdkOrbitPitch = 0.24;
@@ -2856,11 +2969,11 @@ function setPaddockPreviewSlot(idx, withSfx = false) {
 
 function setPaddockOpen(open) {
   const next = !!open;
-  if (next === paddockOpen) return;
-  paddockOpen = next;
-  if (mpModal) mpModal.classList.toggle('hidden', !paddockOpen);
-  document.body.classList.toggle('paddock-open', paddockOpen);
-  if (paddockOpen) {
+  if (next === state.paddockOpen) return;
+  state.paddockOpen = next;
+  if (mpModal) mpModal.classList.toggle('hidden', !state.paddockOpen);
+  document.body.classList.toggle('paddock-open', state.paddockOpen);
+  if (state.paddockOpen) {
     pitDirector.stop();
     const active = getActiveCarIndices();
     paddockPreviewSlot = mp && mp.isOnline ? mp.mySlot : (active.includes(state.focusCar) ? state.focusCar : 0);
@@ -2873,10 +2986,12 @@ function setPaddockOpen(open) {
     if (lastMpState) renderMpUi(lastMpState);
     updatePaddockHeroPlaque(true);
     playTactileClick('tick');
+    syncMobileLayoutMode();
     requestFrame();
   } else {
     pdkDragging = false;
     paddockArPins.hideAll();
+    syncMobileLayoutMode();
     requestFrame();
   }
 }
@@ -2935,14 +3050,14 @@ function updatePaddockShowroomCamera(dt) {
 
 // Drag anywhere on the open 3D canvas while Paddock Showroom is open to physically orbit the hero supercar!
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (!paddockOpen || state.mode === 'racing') return;
+  if (!state.paddockOpen || state.mode === 'racing') return;
   pdkDragging = true;
   pdkDragX = e.clientX;
   pdkDragY = e.clientY;
   pdkOrbitYawVel = 0;
 });
 window.addEventListener('pointermove', (e) => {
-  if (!paddockOpen || !pdkDragging) return;
+  if (!state.paddockOpen || !pdkDragging) return;
   const dx = e.clientX - pdkDragX;
   const dy = e.clientY - pdkDragY;
   pdkDragX = e.clientX;
@@ -3000,6 +3115,7 @@ function ensureFullFiveCarGridForMp() {
   if (btnCar3) { btnCar3.textContent = '3白:开'; btnCar3.classList.add('active'); }
   if (btnCar4) { btnCar4.textContent = '4黑:开'; btnCar4.classList.add('active'); }
   if (btnCar5) { btnCar5.textContent = '5W17:开'; btnCar5.classList.add('active'); }
+  syncMobileGridCarChips();
   if (state.config.trackWidthMult < 2.55) {
     state.config.trackWidthMult = 2.64;
     if (slWidth) slWidth.value = '2.64';
@@ -3395,7 +3511,7 @@ const mp = createMultiplayerManager({
 
 if (btnMp && mpModal) {
   btnMp.addEventListener('click', () => {
-    setPaddockOpen(!paddockOpen);
+    setPaddockOpen(!state.paddockOpen);
   });
 }
 if (btnMpClose && mpModal) {
