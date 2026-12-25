@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=189" />
+  <link rel="stylesheet" href="./style.css?v=190" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -105,6 +105,51 @@
     <div class="mc-vert" aria-label="垂直升降键">
       <button class="mc-btn" data-mc-key="KeyQ" type="button" aria-label="上升">▲<span>升</span></button>
       <button class="mc-btn" data-mc-key="KeyE" type="button" aria-label="下降">▼<span>降</span></button>
+    </div>
+  </div>
+
+  <!-- Floating Compact Live Active-Ballast HUD (shown automatically during Real-Time CoM Mode!) -->
+  <div id="live-com-hud" class="live-com-hud hidden" aria-label="实时重心控制仪">
+    <div class="live-com-hud-top">
+      <span class="live-com-hud-title"><i class="com-live-dot on"></i>实时重心</span>
+      <button id="btn-live-com-exit" type="button" class="live-com-exit">退出</button>
+    </div>
+    <div class="live-com-hud-body">
+      <div id="hud-com-pad" class="com-pad mini" title="拖动金球或按 WASD 实时调重心">
+        <svg class="com-car-svg" viewBox="0 0 120 220" aria-hidden="true">
+          <line x1="60" y1="10" x2="60" y2="210" stroke="rgba(147,197,253,0.16)" stroke-width="0.9" stroke-dasharray="3 3" />
+          <line x1="14" y1="110" x2="106" y2="110" stroke="rgba(147,197,253,0.16)" stroke-width="0.9" stroke-dasharray="3 3" />
+          <rect x="14" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
+          <rect x="95" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
+          <rect x="13" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
+          <rect x="95" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
+          <path d="M60 14 L84 20 L95 36 L97 82 L94 114 L98 148 L96 188 L88 202 L32 202 L24 188 L22 148 L26 114 L23 82 L25 36 L36 20 Z"
+                fill="rgba(59,130,246,0.18)" stroke="#60a5fa" stroke-width="1.5" />
+          <path d="M42 74 L78 74 L84 114 L75 144 L45 144 L36 114 Z"
+                fill="rgba(147,197,253,0.22)" stroke="rgba(191,219,254,0.68)" stroke-width="1.1" />
+          <rect x="20" y="191" width="80" height="10" rx="2.5" fill="rgba(96,165,250,0.26)" stroke="#93c5fd" stroke-width="1.1" />
+        </svg>
+        <div id="hud-com-line-x" class="com-guide-h"></div>
+        <div id="hud-com-line-z" class="com-guide-v"></div>
+        <div id="hud-com-orb" class="com-orb mini"></div>
+      </div>
+      <div id="hud-com-y-pad" class="com-y-pad mini" title="拖动或按 O/L 调上下">
+        <span class="com-y-key top">O</span>
+        <div class="com-y-track">
+          <div id="hud-com-y-fill" class="com-y-fill"></div>
+          <div id="hud-com-y-knob" class="com-y-knob"></div>
+        </div>
+        <span class="com-y-key bot">L</span>
+      </div>
+    </div>
+    <div class="live-com-keys">
+      <span data-ckey="KeyW">W</span>
+      <span data-ckey="KeyA">A</span>
+      <span data-ckey="KeyS">S</span>
+      <span data-ckey="KeyD">D</span>
+      <i class="live-com-sep"></i>
+      <span data-ckey="KeyO">O</span>
+      <span data-ckey="KeyL">L</span>
     </div>
   </div>
 
@@ -227,39 +272,103 @@
       </div>
     </div>
 
-    <div class="panel-section">
-      <h2>2. 真实 3D 配重与质心 (X / Y / Z)</h2>
-      <div class="slider-row">
+    <div class="panel-section com-section">
+      <div class="com-header-row">
+        <h2>2. 真实 3D 配重与质心 (X / Y / Z)</h2>
+        <span id="com-mode-pill" class="com-mode-pill">静态预设</span>
+      </div>
+
+      <div class="slider-row com-mass-row">
         <div class="slider-header">
-          <span>金色配重块重量</span>
+          <span>配重质量 BALLAST</span>
           <strong id="val-weight">3.0 kg</strong>
         </div>
         <input type="range" id="slider-weight" min="0" max="6" step="0.5" value="3.0" />
       </div>
 
-      <div class="slider-row">
-        <div class="slider-header">
-          <span>X 轴 (前后重心)</span>
-          <strong id="val-com-x">居中 (0.00)</strong>
+      <!-- Luxury Top-Down Ghost-Car CoM Telemetry Instrument (drag golden orb or use WASD/OL in Live Mode!) -->
+      <div class="com-instrument">
+        <div id="com-pad" class="com-pad" title="拖动金色圆点调整前后/左右重心（双击归中）">
+          <span class="com-axis-lbl top">FRONT</span>
+          <span class="com-axis-lbl bot">REAR</span>
+          <span class="com-axis-lbl left">L</span>
+          <span class="com-axis-lbl right">R</span>
+          <svg class="com-car-svg" viewBox="0 0 120 220" aria-hidden="true">
+            <defs>
+              <linearGradient id="ghostBodyFill" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.28" />
+                <stop offset="50%" stop-color="#3b82f6" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.22" />
+              </linearGradient>
+              <linearGradient id="ghostGlassFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.20" />
+              </linearGradient>
+              <filter id="ghostGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="1.8" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+            </defs>
+            <!-- Subtle architectural centerline & wheelbase ticks -->
+            <line x1="60" y1="8" x2="60" y2="212" stroke="rgba(147,197,253,0.16)" stroke-width="0.7" stroke-dasharray="3 3" />
+            <line x1="12" y1="110" x2="108" y2="110" stroke="rgba(147,197,253,0.16)" stroke-width="0.7" stroke-dasharray="3 3" />
+            <!-- 4 Wheel Silhouettes -->
+            <rect x="14" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="0.9" />
+            <rect x="95" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="0.9" />
+            <rect x="13" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="0.9" />
+            <rect x="95" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="0.9" />
+            <!-- Faceted Ghost Supercar Outer Silhouette -->
+            <path d="M60 14 L84 20 L95 36 L97 82 L94 114 L98 148 L96 188 L88 202 L32 202 L24 188 L22 148 L26 114 L23 82 L25 36 L36 20 Z"
+                  fill="url(#ghostBodyFill)" stroke="#60a5fa" stroke-width="1.3" filter="url(#ghostGlow)" />
+            <!-- Hood Aero Ducts & Front Facet Lines -->
+            <path d="M40 24 L36 62 M80 24 L84 62 M48 36 L54 54 L66 54 L72 36" fill="none" stroke="rgba(147,197,253,0.45)" stroke-width="0.85" />
+            <!-- Swept Cockpit Canopy Glass -->
+            <path d="M42 74 L78 74 L84 114 L75 144 L45 144 L36 114 Z"
+                  fill="url(#ghostGlassFill)" stroke="rgba(191,219,254,0.68)" stroke-width="1.0" />
+            <!-- Engine Deck Louvres & Rear GT Wing -->
+            <path d="M46 152 L74 152 M48 160 L72 160 M50 168 L70 168" stroke="rgba(147,197,253,0.36)" stroke-width="0.9" />
+            <rect x="20" y="191" width="80" height="10" rx="2.5" fill="rgba(96,165,250,0.26)" stroke="#93c5fd" stroke-width="1.0" />
+          </svg>
+          <!-- Orthogonal dynamic guide hairlines -->
+          <div id="com-line-x" class="com-guide-h"></div>
+          <div id="com-line-z" class="com-guide-v"></div>
+          <!-- 24K Machined Golden Center-of-Mass Orb -->
+          <div id="com-orb" class="com-orb" aria-label="重心金球"></div>
         </div>
-        <input type="range" id="slider-com-x" min="-1.0" max="1.0" step="0.1" value="0" />
+
+        <!-- Sleek Vertical Y-Axis Elevation Gauge (O = Up / L = Down) -->
+        <div class="com-y-wrap">
+          <span class="com-y-tag">Y 高低</span>
+          <div id="com-y-pad" class="com-y-pad" title="拖动或按 O/L 调整高低重心">
+            <span class="com-y-key top">O</span>
+            <div class="com-y-track">
+              <div id="com-y-fill" class="com-y-fill"></div>
+              <div id="com-y-knob" class="com-y-knob"></div>
+            </div>
+            <span class="com-y-key bot">L</span>
+          </div>
+          <strong id="val-com-y" class="com-y-val">+0.05</strong>
+        </div>
       </div>
 
-      <div class="slider-row">
-        <div class="slider-header">
-          <span>Y 轴 (高低重心)</span>
-          <strong id="val-com-y">标准 (+0.05)</strong>
-        </div>
-        <input type="range" id="slider-com-y" min="-0.10" max="0.55" step="0.05" value="0.05" />
+      <!-- Precision Coordinate Telemetry Strip + Recenter -->
+      <div class="com-readout-bar">
+        <span class="com-coord">X <strong id="val-com-x">0.00</strong></span>
+        <span class="com-coord">Z <strong id="val-com-z">0.00</strong></span>
+        <button id="btn-com-reset" type="button" class="com-reset-btn" title="重心归中 (0, 0.05, 0)">归中</button>
       </div>
 
-      <div class="slider-row">
-        <div class="slider-header">
-          <span>Z 轴 (左右偏心)</span>
-          <strong id="val-com-z">居中 (0.00)</strong>
-        </div>
-        <input type="range" id="slider-com-z" min="-0.55" max="0.55" step="0.05" value="0" />
-      </div>
+      <!-- Enter / Exit Real-Time Dynamic CoM Adjustment Mode (WASD + OL) -->
+      <button id="btn-live-com" type="button" class="com-live-btn">
+        <span class="com-live-dot"></span>
+        <span id="btn-live-com-label">进入实时重心调整 (WASD / OL)</span>
+      </button>
+      <div id="com-ai-status" class="com-ai-status">W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球</div>
+
+      <!-- Hidden range inputs kept solely for Wind Tunnel (src/tunnel.js) compatibility -->
+      <input type="range" id="slider-com-x" min="-1.0" max="1.0" step="0.05" value="0" hidden />
+      <input type="range" id="slider-com-y" min="-0.10" max="0.55" step="0.05" value="0.05" hidden />
+      <input type="range" id="slider-com-z" min="-0.55" max="0.55" step="0.05" value="0" hidden />
     </div>
 
     <div class="panel-section">
@@ -373,7 +482,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.89</span>
+        <span class="notice-ver" id="notice-ver">v1.90</span>
         <span class="notice-time" id="notice-time">2026-12-24</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -382,6 +491,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=189"></script>
+  <script type="module" src="./src/main.js?v=190"></script>
 </body>
 </html>

@@ -2,19 +2,21 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=188';
+import { createTunnel } from './tunnel.js?v=190';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=188';
-import { GhostSystem } from './ghost.js?v=188';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=190';
+import { GhostSystem } from './ghost.js?v=190';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=189';
+import { LATEST_BUILD } from './changelog.js?v=190';
 import { createF1Strategist } from './ai_strategist.js?v=180';
+import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
 
 const f1Strategist = createF1Strategist();
+const dynamicCom = createDynamicComController();
 
 function makeDefaultCarConfig() {
   return {
@@ -50,6 +52,7 @@ const state = {
   tuneCar: 0,
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
   nightMode: false,   // 手动切换日间 / 夜间模式（夜间启用高空隐藏固定光源与 P 房夜灯）
+  liveComMode: false, // 进入实时重心调整模式（WASD 控制前后左右，OL 控制上下，无需重置比赛）
   prevTrackWidthMult: 1.32,
   config: {
     trackWidthMult: 1.32,
@@ -265,6 +268,110 @@ const slComY = document.getElementById('slider-com-y');
 const valComY = document.getElementById('val-com-y');
 const slComZ = document.getElementById('slider-com-z');
 const valComZ = document.getElementById('val-com-z');
+
+const comPad = document.getElementById('com-pad');
+const comOrb = document.getElementById('com-orb');
+const comLineX = document.getElementById('com-line-x');
+const comLineZ = document.getElementById('com-line-z');
+const comYPad = document.getElementById('com-y-pad');
+const comYFill = document.getElementById('com-y-fill');
+const comYKnob = document.getElementById('com-y-knob');
+const comModePill = document.getElementById('com-mode-pill');
+const comAiStatus = document.getElementById('com-ai-status');
+const btnComReset = document.getElementById('btn-com-reset');
+const btnLiveCom = document.getElementById('btn-live-com');
+const btnLiveComLabel = document.getElementById('btn-live-com-label');
+const liveComHud = document.getElementById('live-com-hud');
+const btnLiveComExit = document.getElementById('btn-live-com-exit');
+const hudComPad = document.getElementById('hud-com-pad');
+const hudComOrb = document.getElementById('hud-com-orb');
+const hudComLineX = document.getElementById('hud-com-line-x');
+const hudComLineZ = document.getElementById('hud-com-line-z');
+const hudComYPad = document.getElementById('hud-com-y-pad');
+const hudComYFill = document.getElementById('hud-com-y-fill');
+const hudComYKnob = document.getElementById('hud-com-y-knob');
+const liveComKeyEls = Array.from(document.querySelectorAll('#live-com-hud [data-ckey]'));
+
+const COM_X_MIN = -1.0, COM_X_MAX = 1.0;
+const COM_Y_MIN = -0.10, COM_Y_MAX = 0.55;
+const COM_Z_MIN = -0.55, COM_Z_MAX = 0.55;
+
+function renderComInstrument(x, y, z, pillText = null, pillKind = '', statusText = null) {
+  const cx = THREE.MathUtils.clamp(x, COM_X_MIN, COM_X_MAX);
+  const cy = THREE.MathUtils.clamp(y, COM_Y_MIN, COM_Y_MAX);
+  const cz = THREE.MathUtils.clamp(z, COM_Z_MIN, COM_Z_MAX);
+
+  // Map Z (-0.55..+0.55) -> horizontal 16%..84% inside car silhouette, X (+1.0 front..-1.0 rear) -> vertical 14%..86%
+  const uPct = 50 + (cz / COM_Z_MAX) * 34;
+  const vPct = 50 - (cx / COM_X_MAX) * 36;
+  const yNorm = THREE.MathUtils.clamp((cy - COM_Y_MIN) / (COM_Y_MAX - COM_Y_MIN), 0, 1);
+  const yPct = yNorm * 100;
+  const orbScale = (0.86 + yNorm * 0.34).toFixed(3);
+
+  if (comOrb) {
+    comOrb.style.left = `${uPct.toFixed(2)}%`;
+    comOrb.style.top = `${vPct.toFixed(2)}%`;
+    comOrb.style.transform = `translate(-50%, -50%) scale(${orbScale})`;
+  }
+  if (comLineX) comLineX.style.top = `${vPct.toFixed(2)}%`;
+  if (comLineZ) comLineZ.style.left = `${uPct.toFixed(2)}%`;
+  if (comYFill) comYFill.style.height = `${yPct.toFixed(1)}%`;
+  if (comYKnob) comYKnob.style.bottom = `${yPct.toFixed(1)}%`;
+
+  if (hudComOrb) {
+    hudComOrb.style.left = `${uPct.toFixed(2)}%`;
+    hudComOrb.style.top = `${vPct.toFixed(2)}%`;
+    hudComOrb.style.transform = `translate(-50%, -50%) scale(${orbScale})`;
+  }
+  if (hudComLineX) hudComLineX.style.top = `${vPct.toFixed(2)}%`;
+  if (hudComLineZ) hudComLineZ.style.left = `${uPct.toFixed(2)}%`;
+  if (hudComYFill) hudComYFill.style.height = `${yPct.toFixed(1)}%`;
+  if (hudComYKnob) hudComYKnob.style.bottom = `${yPct.toFixed(1)}%`;
+
+  if (slComX) slComX.value = cx.toFixed(2);
+  if (slComY) slComY.value = cy.toFixed(2);
+  if (slComZ) slComZ.value = cz.toFixed(2);
+  if (valComX) valComX.textContent = cx > 0.01 ? `+${cx.toFixed(2)}` : cx.toFixed(2);
+  if (valComZ) valComZ.textContent = cz > 0.01 ? `+${cz.toFixed(2)}` : cz.toFixed(2);
+  if (valComY) valComY.textContent = cy >= 0 ? `+${cy.toFixed(2)}` : cy.toFixed(2);
+
+  if (comModePill && pillText !== null) {
+    comModePill.textContent = pillText;
+    comModePill.classList.toggle('live', pillKind === 'live');
+    comModePill.classList.toggle('ai', pillKind === 'ai');
+  }
+  if (comAiStatus && statusText !== null) {
+    comAiStatus.textContent = statusText;
+  }
+}
+
+function setLiveComMode(enabled) {
+  state.liveComMode = !!enabled;
+  if (btnLiveCom) btnLiveCom.classList.toggle('active', state.liveComMode);
+  if (btnLiveComLabel) {
+    btnLiveComLabel.textContent = state.liveComMode
+      ? '退出实时重心调整 (WASD / OL)'
+      : '进入实时重心调整 (WASD / OL)';
+  }
+  if (comPad) comPad.classList.toggle('live-active', state.liveComMode);
+  if (liveComHud) liveComHud.classList.toggle('hidden', !state.liveComMode);
+  if (!state.liveComMode) {
+    for (let i = 0; i < liveComKeyEls.length; i++) liveComKeyEls[i].classList.remove('pressed');
+  }
+  const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const focusEnt = carEntities[focusIdx];
+  const live = focusEnt && focusEnt.getLiveCom ? focusEnt.getLiveCom() : null;
+  const cfg = getActiveTuneTarget();
+  renderComInstrument(
+    live ? live.x : cfg.comX,
+    live ? live.y : cfg.comY,
+    live ? live.z : cfg.comZ,
+    state.liveComMode ? '⚡ 实时操控' : (state.mode === 'racing' && state.carConfigs[focusIdx]?.aiEnabled ? '🤖 AI 控重' : '静态预设'),
+    state.liveComMode ? 'live' : (state.mode === 'racing' && state.carConfigs[focusIdx]?.aiEnabled ? 'ai' : ''),
+    state.liveComMode ? 'WASD 前后左右 · OL 上下 · 实时生效不重置比赛' : 'W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球'
+  );
+  requestFrame();
+}
 
 const pitDirector = createPitDirector();
 const rolling = createRollingSound(
@@ -754,6 +861,7 @@ function resetToGarage() {
   ghost.hide();
   crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
+  dynamicCom.reset();
   rebuildCar();
   updateEnergyResults();
   invalidateShadows();
@@ -900,10 +1008,12 @@ function updateFreeCam(dt) {
   const fwdH = new THREE.Vector3(cy, 0, sy);
   const rightH = new THREE.Vector3(-sy, 0, cy);
 
-  if (state.keys['KeyW'] || state.keys['ArrowUp']) { fc.x += fwdH.x * spd; fc.z += fwdH.z * spd; }
-  if (state.keys['KeyS'] || state.keys['ArrowDown']) { fc.x -= fwdH.x * spd; fc.z -= fwdH.z * spd; }
-  if (state.keys['KeyD'] || state.keys['ArrowRight']) { fc.x += rightH.x * spd; fc.z += rightH.z * spd; }
-  if (state.keys['KeyA'] || state.keys['ArrowLeft']) { fc.x -= rightH.x * spd; fc.z -= rightH.z * spd; }
+  // 实时重心模式开启时，WASD 专用于调整重心，方向键与 Q/E 仍可微调自由镜头
+  const useWasdCam = !state.liveComMode;
+  if ((useWasdCam && state.keys['KeyW']) || state.keys['ArrowUp']) { fc.x += fwdH.x * spd; fc.z += fwdH.z * spd; }
+  if ((useWasdCam && state.keys['KeyS']) || state.keys['ArrowDown']) { fc.x -= fwdH.x * spd; fc.z -= fwdH.z * spd; }
+  if ((useWasdCam && state.keys['KeyD']) || state.keys['ArrowRight']) { fc.x += rightH.x * spd; fc.z += rightH.z * spd; }
+  if ((useWasdCam && state.keys['KeyA']) || state.keys['ArrowLeft']) { fc.x -= rightH.x * spd; fc.z -= rightH.z * spd; }
   if (state.keys['KeyQ']) fc.y += spd;
   if (state.keys['KeyE']) fc.y -= spd;
 
@@ -1016,7 +1126,7 @@ const FIXED_DT = 1 / 120;
 let accumulator = 0;
 let f1BoardAccum = 0;
 let stoppedTime = 0;
-const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyO','KeyL','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
 // Snapshot every car before applying forces so the tow never depends on update order.
 const carMotion = CAR_META.map(() => ({ position: new THREE.Vector3(), velocity: new THREE.Vector3() }));
@@ -1090,7 +1200,59 @@ function animate(now) {
   let cameraMoving = false;
 
   const activeIndicesNow = getActiveCarIndices();
+  let comMoving = false;
+  // 1) 手动实时重心控制 (WASD 前后左右 + OL 上下)：不重置比赛，随时丝滑滑动实体重心！
+  if (state.liveComMode) {
+    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+    const focusEnt = carEntities[focusIdx];
+    const kW = !!state.keys['KeyW'], kS = !!state.keys['KeyS'];
+    const kA = !!state.keys['KeyA'], kD = !!state.keys['KeyD'];
+    const kO = !!state.keys['KeyO'], kL = !!state.keys['KeyL'];
+    for (let ki = 0; ki < liveComKeyEls.length; ki++) {
+      const el = liveComKeyEls[ki];
+      el.classList.toggle('pressed', !!state.keys[el.dataset.ckey]);
+    }
+    const dx = (kW ? 1 : 0) - (kS ? 1 : 0);
+    const dz = (kD ? 1 : 0) - (kA ? 1 : 0);
+    const dy = (kO ? 1 : 0) - (kL ? 1 : 0);
+    if ((dx !== 0 || dy !== 0 || dz !== 0) && focusEnt && focusEnt.getLiveCom && focusEnt.setLiveCom) {
+      comMoving = true;
+      const cur = focusEnt.getLiveCom();
+      const nx = THREE.MathUtils.clamp(cur.x + dx * dt * 2.4, COM_X_MIN, COM_X_MAX);
+      const ny = THREE.MathUtils.clamp(cur.y + dy * dt * 1.25, COM_Y_MIN, COM_Y_MAX);
+      const nz = THREE.MathUtils.clamp(cur.z + dz * dt * 1.85, COM_Z_MIN, COM_Z_MAX);
+      focusEnt.setLiveCom(nx, ny, nz);
+      if (state.mode !== 'racing' && state.carConfigs[focusIdx]) {
+        state.carConfigs[focusIdx].comX = Number(nx.toFixed(2));
+        state.carConfigs[focusIdx].comY = Number(ny.toFixed(2));
+        state.carConfigs[focusIdx].comZ = Number(nz.toFixed(2));
+      }
+      renderComInstrument(nx, ny, nz, '⚡ 实时操控', 'live', 'WASD 前后左右 · OL 上下 · 实时物理生效');
+    }
+  }
+
   if (state.mode === 'racing' && !worldPoisoned) {
+    // 2) AI 实时动态重心控制：每辆开启 AI 的车辆根据弯道/飞跃/360°回环/贴墙/邻车实时智能移动配重！
+    const manualFocusIdx = state.liveComMode ? (carEntities[state.focusCar] ? state.focusCar : 0) : -1;
+    for (let i = 0; i < activeIndicesNow.length; i++) {
+      const idx = activeIndicesNow[i];
+      if (idx === manualFocusIdx) continue;
+      if (!state.carConfigs[idx]?.aiEnabled) continue;
+      const ent = carEntities[idx];
+      const rs = carRaceStates[idx];
+      if (!ent || !rs || rs.status !== 'racing' || !rs.telemetry) continue;
+      dynamicCom.updateCar({
+        idx,
+        dt,
+        ent,
+        tel: rs.telemetry,
+        sCur: carS[idx] || 0,
+        spline: carSpline(idx),
+        trackId: state.trackId,
+        activeIndices: activeIndicesNow,
+        carEntities,
+      });
+    }
     accumulator += dt;
     let steps = 0;
     try {
@@ -1339,6 +1501,24 @@ function animate(now) {
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = String(Math.round(viewSpeed));
 
+      // 实时刷新俯视重心仪表盘金球位置（手动 WASD/OL 或 AI 智能控重轨迹一览无余！）
+      if (viewCar.getLiveCom) {
+        const liveC = viewCar.getLiveCom();
+        const isManualNow = state.liveComMode && viewIdx === (carEntities[state.focusCar] ? state.focusCar : 0);
+        const isAiNow = !isManualNow && !!state.carConfigs[viewIdx]?.aiEnabled;
+        const aiComSt = isAiNow ? dynamicCom.getStatus(viewIdx) : null;
+        renderComInstrument(
+          liveC.x,
+          liveC.y,
+          liveC.z,
+          isManualNow ? '⚡ 实时操控' : (isAiNow ? '🤖 AI 控重' : '固定配重'),
+          isManualNow ? 'live' : (isAiNow ? 'ai' : ''),
+          isManualNow
+            ? 'WASD 前后左右 · OL 上下 · 手动实时接管中'
+            : (aiComSt ? `🤖 AI 动态重心：${aiComSt.mode}` : '点击上方按钮进入实时重心操控')
+        );
+      }
+
       const goalTotal = isLoop ? totalLaps * lapLen : finS;
       const startOffset = isLoop ? 0 : currentTrack.spline.startS;
       const totalD = Math.max(1, goalTotal - startOffset);
@@ -1426,7 +1606,7 @@ function animate(now) {
   } finally {
     currentTrack.restoreServicePoses();
   }
-  if (moving || cameraMoving) requestFrame();
+  if (moving || cameraMoving || comMoving) requestFrame();
   else if (currentTrack.hasIdleAnimation(camera, carEntities)) {
     pulseTimer = setTimeout(requestFrame, 1000 / 12);
   }
@@ -1653,12 +1833,15 @@ function syncTuningUIFromCar() {
   const mods = cfg.mods || [];
   slWeight.value = String(cfg.weightMass);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
-  slComX.value = String(cfg.comX);
-  valComX.textContent = cfg.comX < -0.05 ? `偏尾 (${cfg.comX.toFixed(2)})` : cfg.comX > 0.05 ? `偏头 (+${cfg.comX.toFixed(2)})` : '居中 (0.00)';
-  slComY.value = String(cfg.comY);
-  valComY.textContent = cfg.comY < 0 ? `超低 (${cfg.comY.toFixed(2)})` : cfg.comY > 0.25 ? `偏高 (+${cfg.comY.toFixed(2)})` : `标准 (+${cfg.comY.toFixed(2)})`;
-  slComZ.value = String(cfg.comZ);
-  valComZ.textContent = cfg.comZ < -0.05 ? `偏左 (${cfg.comZ.toFixed(2)})` : cfg.comZ > 0.05 ? `偏右 (+${cfg.comZ.toFixed(2)})` : '居中 (0.00)';
+  const isPitTab = state.tuneMode === 'pit' && currentTrack?.spline?.isLoop;
+  renderComInstrument(
+    cfg.comX,
+    cfg.comY,
+    cfg.comZ,
+    state.liveComMode ? '⚡ 实时操控' : (isPitTab ? '进站预配' : '静态预设'),
+    state.liveComMode ? 'live' : '',
+    state.liveComMode ? 'WASD 前后左右 · OL 上下 · 实时生效' : 'W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球'
+  );
   document.querySelectorAll('#wheel-selector button').forEach((b) => {
     b.classList.toggle('active', b.dataset.wheel === cfg.wheel);
   });
@@ -1696,29 +1879,119 @@ slWeight.addEventListener('input', () => {
   applyTuneChange();
 });
 
-slComX.addEventListener('input', () => {
-  const cfg = getActiveTuneTarget();
-  const v = parseFloat(slComX.value);
-  cfg.comX = v;
-  valComX.textContent = v < -0.05 ? `偏尾 (${v.toFixed(2)})` : v > 0.05 ? `偏头 (+${v.toFixed(2)})` : '居中 (0.00)';
-  applyTuneChange();
-});
+function applyComValues(nx, ny, nz, liveOnly = false) {
+  const cx = Number(THREE.MathUtils.clamp(nx, COM_X_MIN, COM_X_MAX).toFixed(2));
+  const cy = Number(THREE.MathUtils.clamp(ny, COM_Y_MIN, COM_Y_MAX).toFixed(2));
+  const cz = Number(THREE.MathUtils.clamp(nz, COM_Z_MIN, COM_Z_MAX).toFixed(2));
+  const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+  const focusEnt = carEntities[focusIdx];
+  const isLiveNow = liveOnly || state.liveComMode || state.mode === 'racing';
 
-slComY.addEventListener('input', () => {
-  const cfg = getActiveTuneTarget();
-  const v = parseFloat(slComY.value);
-  cfg.comY = v;
-  valComY.textContent = v < 0 ? `超低 (${v.toFixed(2)})` : v > 0.25 ? `偏高 (+${v.toFixed(2)})` : `标准 (+${v.toFixed(2)})`;
-  applyTuneChange();
-});
+  if (isLiveNow && focusEnt && focusEnt.setLiveCom) {
+    focusEnt.setLiveCom(cx, cy, cz);
+    if (state.mode !== 'racing' && state.carConfigs[focusIdx]) {
+      state.carConfigs[focusIdx].comX = cx;
+      state.carConfigs[focusIdx].comY = cy;
+      state.carConfigs[focusIdx].comZ = cz;
+    }
+    renderComInstrument(cx, cy, cz, state.liveComMode ? '⚡ 实时操控' : '即时微调', 'live', 'WASD 前后左右 · OL 上下 · 实时生效');
+    requestFrame();
+  } else {
+    const cfg = getActiveTuneTarget();
+    cfg.comX = cx;
+    cfg.comY = cy;
+    cfg.comZ = cz;
+    renderComInstrument(cx, cy, cz);
+    applyTuneChange();
+  }
+}
 
-slComZ.addEventListener('input', () => {
-  const cfg = getActiveTuneTarget();
-  const v = parseFloat(slComZ.value);
-  cfg.comZ = v;
-  valComZ.textContent = v < -0.05 ? `偏左 (${v.toFixed(2)})` : v > 0.05 ? `偏右 (+${v.toFixed(2)})` : '居中 (0.00)';
-  applyTuneChange();
-});
+function bindTopDownComPad(padEl, forceLive = false) {
+  if (!padEl) return;
+  let dragging = false;
+  const updateFromEvent = (e) => {
+    const rect = padEl.getBoundingClientRect();
+    const uNorm = THREE.MathUtils.clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    const vNorm = THREE.MathUtils.clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+    // Map inner silhouette region (16%..84% width -> -0.55..+0.55 Z; 14%..86% height -> +1.0..-1.0 X)
+    const nz = THREE.MathUtils.clamp(((uNorm - 0.5) / 0.34) * COM_Z_MAX, COM_Z_MIN, COM_Z_MAX);
+    const nx = THREE.MathUtils.clamp(((0.5 - vNorm) / 0.36) * COM_X_MAX, COM_X_MIN, COM_X_MAX);
+    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+    const curY = (forceLive || state.liveComMode || state.mode === 'racing') && carEntities[focusIdx]?.getLiveCom
+      ? carEntities[focusIdx].getLiveCom().y
+      : getActiveTuneTarget().comY;
+    applyComValues(nx, curY, nz, forceLive);
+  };
+  padEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    dragging = true;
+    padEl.setPointerCapture?.(e.pointerId);
+    updateFromEvent(e);
+  });
+  padEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    e.stopPropagation();
+    updateFromEvent(e);
+  });
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { padEl.releasePointerCapture?.(e.pointerId); } catch {}
+  };
+  padEl.addEventListener('pointerup', stop);
+  padEl.addEventListener('pointercancel', stop);
+  padEl.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    applyComValues(0, 0.05, 0, forceLive);
+  });
+}
+
+function bindComYPad(yPadEl, forceLive = false) {
+  if (!yPadEl) return;
+  let dragging = false;
+  const updateFromEvent = (e) => {
+    const rect = yPadEl.getBoundingClientRect();
+    const t = THREE.MathUtils.clamp(1.0 - (e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+    const ny = COM_Y_MIN + t * (COM_Y_MAX - COM_Y_MIN);
+    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
+    const isLive = (forceLive || state.liveComMode || state.mode === 'racing') && carEntities[focusIdx]?.getLiveCom;
+    const cur = isLive ? carEntities[focusIdx].getLiveCom() : { x: getActiveTuneTarget().comX, z: getActiveTuneTarget().comZ };
+    applyComValues(cur.x, ny, cur.z, forceLive);
+  };
+  yPadEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    dragging = true;
+    yPadEl.setPointerCapture?.(e.pointerId);
+    updateFromEvent(e);
+  });
+  yPadEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    e.stopPropagation();
+    updateFromEvent(e);
+  });
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { yPadEl.releasePointerCapture?.(e.pointerId); } catch {}
+  };
+  yPadEl.addEventListener('pointerup', stop);
+  yPadEl.addEventListener('pointercancel', stop);
+}
+
+bindTopDownComPad(comPad, false);
+bindTopDownComPad(hudComPad, true);
+bindComYPad(comYPad, false);
+bindComYPad(hudComYPad, true);
+
+if (btnComReset) {
+  btnComReset.addEventListener('click', () => applyComValues(0, 0.05, 0, state.liveComMode));
+}
+if (btnLiveCom) {
+  btnLiveCom.addEventListener('click', () => setLiveComMode(!state.liveComMode));
+}
+if (btnLiveComExit) {
+  btnLiveComExit.addEventListener('click', () => setLiveComMode(false));
+}
 
 const slBrightness = document.getElementById('slider-brightness');
 const valBrightness = document.getElementById('val-brightness');
@@ -2072,6 +2345,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   state.keys[e.code] = true;
+  if (state.liveComMode && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyO', 'KeyL'].includes(e.code)) {
+    requestFrame();
+  }
+  if (state.liveComMode && e.code === 'Escape') {
+    e.preventDefault();
+    setLiveComMode(false);
+    return;
+  }
   if (noticeModal && !noticeModal.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
@@ -2092,7 +2373,14 @@ window.addEventListener('keydown', (e) => {
     btnFocusCar.click();
   }
 });
-window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
+window.addEventListener('keyup', (e) => {
+  state.keys[e.code] = false;
+  if (state.liveComMode) {
+    for (let ki = 0; ki < liveComKeyEls.length; ki++) {
+      if (liveComKeyEls[ki].dataset.ckey === e.code) liveComKeyEls[ki].classList.remove('pressed');
+    }
+  }
+});
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

@@ -1605,16 +1605,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     return geo;
   }
 
-  // Visible Machined C-Bevel Gold Weight Ingot at exact 3D (comX, comY, comZ) — pre-created for live pit-stop swaps!
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xe8b93c,
-    roughness: 0.22,
-    metalness: 0.90,
-    envMapIntensity: 1.5,
-  });
-  const ingot = new THREE.Mesh(makeBeveledBox(0.46, 0.24, 0.36, 0.032), goldMat);
-  ingot.castShadow = true;
-  rootGroup.add(ingot);
+  // Visible Machined Gold Weight Ingot removed from car body (CoM is now shown on the Top-Down Telemetry UI!)
+  const ingot = new THREE.Object3D();
+  ingot.visible = false;
   modVisuals.ingot = ingot;
 
   // Pre-build all 6 Special Mod Visuals (toggled cleanly by .visible so mid-race Pit-Stop Mod Swaps have ZERO GPU allocs!)
@@ -1699,12 +1692,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   modVisuals.doorPivots = doorPivots;
 
   function syncModVisualsVisibility() {
-    if (modVisuals.ingot) {
-      modVisuals.ingot.visible = curWeightMass > 0.05;
-      const s = 0.55 + (curWeightMass / 6.0) * 0.65;
-      modVisuals.ingot.scale.set(s, s, s);
-      modVisuals.ingot.position.set(curComX, Math.max(0.22, curComY + 0.36), curComZ);
-    }
+    // 重心不再以实体金色方块出现在车身上，改由俯视重心仪表实时呈现
+    if (modVisuals.ingot) modVisuals.ingot.visible = false;
     if (modVisuals.spoilerGroup) modVisuals.spoilerGroup.visible = hasMod('spoiler');
     if (modVisuals.iceMesh) {
       modVisuals.iceMesh.visible = hasMod('ice');
@@ -2001,6 +1990,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     return false;
   }
 
+  function setLiveCom(x, y, z) {
+    const nx = THREE.MathUtils.clamp(Number.isFinite(x) ? x : curComX, -1.0, 1.0);
+    const ny = THREE.MathUtils.clamp(Number.isFinite(y) ? y : curComY, -0.10, 0.55);
+    const nz = THREE.MathUtils.clamp(Number.isFinite(z) ? z : curComZ, -0.55, 0.55);
+    if (Math.abs(nx - curComX) < 1e-4 && Math.abs(ny - curComY) < 1e-4 && Math.abs(nz - curComZ) < 1e-4) return;
+    curComX = nx;
+    curComY = ny;
+    curComZ = nz;
+    try {
+      weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+    } catch {}
+  }
+
   function applyLiveSetup(setup, curRaceTime, springRefObj) {
     if (!setup) return;
     if (setup.weightMass !== undefined) curWeightMass = setup.weightMass;
@@ -2262,7 +2264,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
         // 强化轮胎损耗物理衰减：磨耗越大，侧向抓地力大幅下降（车身明显更滑更不稳），滚阻大幅上升（极速明显下降）！
         const wearLoss = 1.0 - tireWear;
-        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76);
+        // 压低重心 (comY -> -0.10) 降低侧倾力矩，提升轮胎贴地抓地与抗侧滑稳定性（与配重质量成正比）
+        const ballastRatio = Math.min(1.0, curWeightMass / 6.0);
+        const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus;
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
@@ -2326,7 +2331,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       // 仅当车身质心真正处于赛道通道内部（未飞出赛道外）且在护栏高度范围内，才执行护栏与护板接触！
       if (heightAboveDeck > -0.05 && heightAboveDeck < trackRailH + 0.35 && latCenter > -(effTrackHW + 0.35) && latCenter < (effTrackHW + carExtraPitW + 0.35)) {
         const invMass = 1.0 / Math.max(0.5, mass);
-        const trueIy = baseIy + config.weightMass * (config.comX * config.comX + config.comZ * config.comZ);
+        const trueIy = baseIy + curWeightMass * (curComX * curComX + curComZ * curComZ);
         const invInertiaY = 1.0 / Math.max(1.2, trueIy);
         let contactCount = 0;
         let maxPen = 0;
@@ -2477,7 +2482,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy，零分配！）---
         if (trackSpline) {
           const skidInvMass = 1.0 / Math.max(0.5, mass);
-          const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + config.weightMass * config.comX * config.comX);
+          const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + curWeightMass * curComX * curComX);
           const skidMu = isSoap ? 0.002 : 0.015;
           let maxSkidPen = 0;
           let hasMaxSkidUp = false;
@@ -3176,8 +3181,38 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    // 实时动态配重体态耦合（主动配重滑轨的真实物理反馈：接地侧向倾压微调弯道走线与贴墙脱困，空中调姿平稳落地！）
+    if (curWeightMass > 0.15 && pitState === 'none' && !isFinished) {
+      const bScale = Math.min(1.0, curWeightMass / 6.0);
+      if (groundedCount >= 2 && speed > 4.0) {
+        const speedFac = Math.min(1.0, speed / 26.0);
+        const latCarve = curComZ * bScale * speedFac * mass * 6.8;
+        if (Math.abs(latCarve) > 0.01) {
+          body.addForce({ x: rightW.x * latCarve, y: rightW.y * latCarve, z: rightW.z * latCarve }, true);
+        }
+        const pitchTrim = -curComX * bScale * speedFac * mass * 2.2;
+        if (Math.abs(pitchTrim) > 0.01) {
+          body.addTorque({ x: rightW.x * pitchTrim, y: rightW.y * pitchTrim, z: rightW.z * pitchTrim }, true);
+        }
+      } else if (groundedCount === 0) {
+        const airPitchT = -curComX * bScale * mass * 3.8;
+        const airRollT = -curComZ * bScale * mass * 2.6;
+        body.addTorque(
+          {
+            x: rightW.x * airPitchT + fwdW.x * airRollT,
+            y: rightW.y * airPitchT + fwdW.y * airRollT,
+            z: rightW.z * airPitchT + fwdW.z * airRollT,
+          },
+          true
+        );
+      }
+    }
+
     // 相对当前赛道法线判断是否真正翻车（360° 过山车倒立过环时 upW 与 trackFrame.U 同向，不算翻车！）
     _telOut.groundedCount = groundedCount;
+    _telOut.comX = curComX;
+    _telOut.comY = curComY;
+    _telOut.comZ = curComZ;
     _telOut.isFlipped = trackFrame ? upW.dot(trackFrame.U) < 0.2 : upW.y < 0.2;
     _telOut.rubbingWall = rubbingWall;
     _telOut.wallPressNorm = rubbingWall !== 0
@@ -3236,6 +3271,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       weightMass: curWeightMass, comX: curComX, comY: curComY, comZ: curComZ,
       wheel: curWheelId, mods: activeMods.slice(),
     }),
+    setLiveCom,
+    getLiveCom: () => ({ x: curComX, y: curComY, z: curComZ, mass: curWeightMass }),
     setNextPitSetup(setup) {
       if (!setup) {
         nextPitSetup = null;
