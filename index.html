@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GRAVITY LAB 3D — Three.js + Rapier3D 真物理重力赛车</title>
-  <link rel="stylesheet" href="./style.css?v=193" />
+  <link rel="stylesheet" href="./style.css?v=194" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -193,8 +193,21 @@
     </nav>
 
     <div id="panel-sections-wrap" class="panel-sections-wrap">
+    <!-- Online Multiplayer Seat Authority Plaque (Visible ONLY in Online Mode) -->
+    <div id="mp-seat-plaque" class="mp-seat-plaque hidden">
+      <i id="mp-seat-bar" class="mp-seat-bar"></i>
+      <div class="mp-seat-info">
+        <div class="mp-seat-top">
+          <strong id="mp-seat-code">01 · F40</strong>
+          <span id="mp-seat-role" class="mp-seat-role">HOST</span>
+        </div>
+        <span id="mp-seat-desc" class="mp-seat-desc">联机模式仅可调校本席位赛车 · 空位由 AI 自动补齐</span>
+      </div>
+    </div>
+
     <div class="panel-section" data-mtab="track">
       <h2>1. 风火轮 3D 赛道 TRACK</h2>
+      <div id="mp-track-lock-note" class="mp-lock-note hidden">🔒 赛道与规则由房主统一设定（亮度与音效可自行调节）</div>
       <div class="segmented" id="track-selector">
         <button data-track="hotwheels" class="active">立体U弯盘山</button>
         <button data-track="coaster">过山车360°环</button>
@@ -218,11 +231,13 @@
           <button id="pit-cam" type="button">换胎镜头</button>
           <button id="pit-sound" type="button">机械音效</button>
         </div>
-        <div class="slider-header">
-          <span>F1 正赛圈数 (自定义)</span>
-          <strong id="val-f1-laps">5 圈</strong>
+        <div id="f1-laps-ctrl" class="f1-laps-ctrl">
+          <div class="slider-header">
+            <span>F1 正赛圈数 (自定义)</span>
+            <strong id="val-f1-laps">5 圈</strong>
+          </div>
+          <input type="range" id="slider-f1-laps" min="1" max="50" step="1" value="5" />
         </div>
-        <input type="range" id="slider-f1-laps" min="1" max="50" step="1" value="5" />
       </div>
 
       <div class="slider-row" id="energy-width-row" style="margin-top: 8px;">
@@ -233,7 +248,7 @@
         <input type="range" id="slider-width" min="1.15" max="4.0" step="0.05" value="1.32" />
       </div>
 
-      <div class="slider-row">
+      <div class="slider-row" id="rail-h-row">
         <div class="slider-header">
           <span>围栏高度</span>
           <strong id="val-rail-h">0.58 m</strong>
@@ -304,6 +319,7 @@
     </div>
 
     <div class="panel-section com-section" data-mtab="com">
+      <div id="mp-setup-lock-note" class="mp-lock-note hidden">🔒 比赛中发车配重与改装已锁定 · 可直接拖动下方金球或按 WASD/OL 实时控重，或切至「进站预配」</div>
       <div class="com-header-row">
         <h2>2. 真实 3D 配重与质心 (X / Y / Z)</h2>
         <span id="com-mode-pill" class="com-mode-pill">静态预设</span>
@@ -659,7 +675,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.93</span>
+        <span class="notice-ver" id="notice-ver">v1.94</span>
         <span class="notice-time" id="notice-time">2026-12-25</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -668,6 +684,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=193"></script>
+  <script type="module" src="./src/main.js?v=194"></script>
 </body>
 </html>

@@ -283,6 +283,7 @@ export function createMultiplayerManager(callbacks) {
     if (curSlot < 0) return;
 
     if (msg.type === 'claim') {
+      if (callbacks.canChangeSeat && !callbacks.canChangeSeat()) return;
       const target = Number(msg.slot);
       if (!Number.isInteger(target) || target < 0 || target >= 5) return;
       if (target === curSlot || slots[target].peerId) return;
@@ -409,6 +410,7 @@ export function createMultiplayerManager(callbacks) {
 
   function claimSlot(targetIdx) {
     if (role === 'solo') return;
+    if (callbacks.canChangeSeat && !callbacks.canChangeSeat()) return;
     if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= 5) return;
     if (slots[targetIdx].peerId) return;
     if (role === 'host') {

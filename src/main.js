@@ -2,19 +2,19 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=191';
+import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=193';
+import { LATEST_BUILD } from './changelog.js?v=194';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
-import { createMultiplayerManager } from './multiplayer.js?v=191';
+import { createMultiplayerManager } from './multiplayer.js?v=194';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -456,8 +456,10 @@ function updateEnergyResults() {
 
 energyRouteButton.addEventListener('click', () => {
   if (!currentTrack?.lanes || state.mode === 'racing') return;
+  if (mp && mp.isClient) return;
   startingLane = startingLane === 'low' ? 'high' : 'low';
   resetToGarage();
+  if (mp && mp.isHost) mp.broadcastLobby();
 });
 
 function loadTrack(trackId) {
@@ -916,6 +918,7 @@ function resetToGarage(fromNetwork = false) {
   invalidateShadows();
   updateF1Leaderboard();
   updateAiStrategyUI();
+  syncMpPermissions();
   if (mp && mp.isHost && !fromNetwork) {
     mp.broadcastEvent('reset', {});
   }
@@ -925,21 +928,26 @@ function startClientRace() {
   resetToGarage(true);
   lastTime = performance.now();
   state.mode = 'racing';
+  if (currentTrack?.spline?.isLoop) state.tuneMode = 'pit';
   updateEnergyResults();
   rolling.unlock();
   if (currentTrack?.spline?.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
     carRaceStates[idx].status = 'racing';
   }
-  btnLaunch.textContent = '联机比赛中';
   setPaddockOpen(false);
+  syncTuningUIFromCar();
   updateF1Leaderboard();
+  syncMpPermissions();
   requestFrame();
 }
 
 function launchRace() {
   if (mp && mp.isClient) {
-    showPitBanner('联机中由房主统一发车 · 你可在右侧调校本车或按准备');
+    if (state.mode === 'garage') {
+      playTactileClick('lock');
+      mp.toggleReady();
+    }
     return;
   }
   if (state.mode === 'racing') {
@@ -949,20 +957,22 @@ function launchRace() {
   resetToGarage(true);
   lastTime = performance.now(); // Do not count time spent parked as racing time.
   state.mode = 'racing';
+  if (mp && mp.isOnline && currentTrack?.spline?.isLoop) state.tuneMode = 'pit';
   updateEnergyResults();
   rolling.unlock();
   if (currentTrack.spline.pitZone) pitDirector.unlock();
   for (const idx of getActiveCarIndices()) {
     carRaceStates[idx].status = 'racing';
   }
-  btnLaunch.textContent = '中止并重置 (Space)';
   ghost.startRecording();
   if (mp && mp.isHost) {
     playTactileClick('launch');
     setPaddockOpen(false);
     mp.broadcastEvent('launch', {});
   }
+  syncTuningUIFromCar();
   updateF1Leaderboard();
+  syncMpPermissions();
 }
 
 function recordFastestLap(idx, lapTime) {
@@ -1031,8 +1041,8 @@ function checkAllCarsResolved() {
   if (!allDone || raceComplete) return;
 
   raceComplete = true;
-  btnLaunch.textContent = '再跑一次 (Space)';
   updateF1Leaderboard();
+  syncMpPermissions();
 }
 
 // --- Camera System (5 Modes: 3D追尾 / 贴地追尾 / 高空俯瞰 / 车头前上 / 自由视角) ---
@@ -1463,6 +1473,7 @@ function animate(now) {
       const swapKind = ent.consumePitSwapFlag ? ent.consumePitSwapFlag() : null;
       if (swapKind) {
         if (state.carConfigs[idx]?.pitSetup) state.carConfigs[idx].pitSetup.enabled = false;
+        if (mp && mp.isHost) mp.broadcastEvent('pitSwapDone', { slot: idx });
         const wNow = ent.getWheelType ? ent.getWheelType() : 'standard';
         const wName = wNow === 'ceramic' ? '软胎S' : wNow === 'monster' ? '硬胎H' : '中性M';
         if (swapKind === 'setup') {
@@ -1726,10 +1737,7 @@ function animate(now) {
 // --- UI Bindings ---
 document.querySelectorAll('#track-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    if (mp && mp.isClient) {
-      showPitBanner('联机中赛道由房主统一选择');
-      return;
-    }
+    if (isMpTrackLocked()) return;
     document.querySelectorAll('#track-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     loadTrack(btn.dataset.track);
@@ -1743,7 +1751,7 @@ function updateWidthLabel(v) {
 }
 
 slWidth.addEventListener('input', () => {
-  if (mp && mp.isClient) return;
+  if (isMpTrackLocked()) return;
   const v = parseFloat(slWidth.value);
   state.config.trackWidthMult = v;
   if (!state.car2Enabled) state.prevTrackWidthMult = v;
@@ -1754,7 +1762,7 @@ slWidth.addEventListener('input', () => {
 
 if (slF1Laps && valF1Laps) {
   slF1Laps.addEventListener('input', () => {
-    if (mp && mp.isClient) return;
+    if (isMpTrackLocked()) return;
     const laps = Math.max(1, Math.min(50, parseInt(slF1Laps.value, 10) || 5));
     state.config.f1Laps = laps;
     valF1Laps.textContent = `${laps} 圈`;
@@ -1770,7 +1778,7 @@ const slRailH = document.getElementById('slider-rail-h');
 const valRailH = document.getElementById('val-rail-h');
 if (slRailH && valRailH) {
   slRailH.addEventListener('input', () => {
-    if (mp && mp.isClient) return;
+    if (isMpTrackLocked()) return;
     const v = parseFloat(slRailH.value);
     state.config.railHeight = v;
     valRailH.textContent = `${v.toFixed(2)} m`;
@@ -1789,7 +1797,7 @@ function getActiveCarIndices() {
 }
 
 function getTuneCfg() {
-  if (mp && mp.isClient) {
+  if (mp && mp.isOnline) {
     state.tuneCar = mp.mySlot;
     return state.carConfigs[mp.mySlot];
   }
@@ -1849,13 +1857,14 @@ document.querySelectorAll('#tune-mode-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.tuneMode = btn.dataset.tuneMode || 'garage';
     syncTuningUIFromCar();
+    syncMpPermissions();
   });
 });
 
 if (btnPitSetupEnable) {
   btnPitSetupEnable.addEventListener('click', () => {
     const active = getActiveCarIndices();
-    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const idx = (mp && mp.isOnline) ? mp.mySlot : (active.includes(state.tuneCar) ? state.tuneCar : 0);
     const ps = state.carConfigs[idx]?.pitSetup;
     if (!ps) return;
     ps.enabled = !ps.enabled;
@@ -1867,7 +1876,7 @@ if (btnPitSetupEnable) {
 if (btnPitSetupCopy) {
   btnPitSetupCopy.addEventListener('click', () => {
     const active = getActiveCarIndices();
-    const idx = active.includes(state.tuneCar) ? state.tuneCar : 0;
+    const idx = (mp && mp.isOnline) ? mp.mySlot : (active.includes(state.tuneCar) ? state.tuneCar : 0);
     const cfg = state.carConfigs[idx];
     if (!cfg || !cfg.pitSetup) return;
     cfg.pitSetup.weightMass = cfg.weightMass;
@@ -1928,6 +1937,7 @@ function updateAiStrategyUI() {
 
 if (btnAiToggle) {
   btnAiToggle.addEventListener('click', () => {
+    if (mp && mp.isOnline) return;
     const active = getActiveCarIndices();
     const tuneIdx = active.includes(state.tuneCar) ? state.tuneCar : 0;
     const cfg = state.carConfigs[tuneIdx];
@@ -1944,13 +1954,16 @@ function applyTuneChange() {
   const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
   if (isLoop && state.tuneMode === 'pit') {
     const active = getActiveCarIndices();
-    const idx = (mp && mp.isClient) ? mp.mySlot : (active.includes(state.tuneCar) ? state.tuneCar : 0);
+    const idx = (mp && mp.isOnline) ? mp.mySlot : (active.includes(state.tuneCar) ? state.tuneCar : 0);
     const ps = state.carConfigs[idx]?.pitSetup;
     if (ps) {
       ps.enabled = true;
       pushPitSetupToLiveCar(idx);
       updatePitSetupUI();
     }
+  } else if (mp && mp.isOnline && state.mode === 'racing') {
+    // Strictly never reset a live online race from garage setup controls!
+    return;
   } else if (mp && mp.isClient) {
     if (state.mode !== 'garage') return;
     const myCfg = state.carConfigs[mp.mySlot];
@@ -2019,6 +2032,7 @@ document.querySelectorAll('#car-tune-selector button').forEach((btn) => {
 });
 
 slWeight.addEventListener('input', () => {
+  if (isMpSetupLocked()) return;
   const cfg = getActiveTuneTarget();
   cfg.weightMass = parseFloat(slWeight.value);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
@@ -2134,7 +2148,7 @@ bindComYPad(comYPad, false);
 bindComYPad(hudComYPad, true);
 
 if (btnComReset) {
-  btnComReset.addEventListener('click', () => applyComValues(0, 0.05, 0, state.liveComMode));
+  btnComReset.addEventListener('click', () => applyComValues(0, 0.05, 0, state.liveComMode || state.mode === 'racing'));
 }
 if (btnLiveCom) {
   btnLiveCom.addEventListener('click', () => setLiveComMode(!state.liveComMode));
@@ -2155,6 +2169,7 @@ if (slBrightness && valBrightness) {
 
 document.querySelectorAll('#wheel-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (isMpSetupLocked()) return;
     document.querySelectorAll('#wheel-selector button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     getActiveTuneTarget().wheel = btn.dataset.wheel;
@@ -2164,6 +2179,7 @@ document.querySelectorAll('#wheel-selector button').forEach((btn) => {
 
 document.querySelectorAll('#mod-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (isMpSetupLocked()) return;
     const cfg = getActiveTuneTarget();
     const id = btn.dataset.mod;
     if (id === 'none') {
@@ -2246,6 +2262,7 @@ function viewPit(upper) {
   setPanelCollapsed(true);
 }
 document.getElementById('btn-pit-preview').onclick = () => {
+  if (mp && mp.isOnline) return;
   if (state.mode === 'garage' && carEntities[state.focusCar]) pitDirector.preview(state.focusCar);
 };
 document.getElementById('btn-pit-view').onclick = () => viewPit(false);
@@ -2352,10 +2369,11 @@ function updateBoxBtnUI() {
   const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
   btnBox.classList.toggle('hidden', !isLoop);
   if (!isLoop) return;
-  const idx = carEntities[state.focusCar] ? state.focusCar : 0;
+  // In online mode, BOX ALWAYS controls YOUR own car (mp.mySlot), never someone you are spectating!
+  const idx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
   const ent = carEntities[idx];
-  const cName = carLabels[idx] || '红车';
-  const isAi = !!(state.carConfigs[idx] && state.carConfigs[idx].aiEnabled);
+  const cName = (mp && mp.isOnline) ? `本车 ${CAR_META[idx]?.code || ''}` : (carLabels[idx] || '红车');
+  const isAi = !(mp && mp.isOnline) && !!(state.carConfigs[idx] && state.carConfigs[idx].aiEnabled);
   const pState = ent && ent.getPitState ? ent.getPitState() : 'none';
   const pReq = ent && ent.isPitRequested ? ent.isPitRequested() : false;
   if (pState !== 'none') {
@@ -2372,7 +2390,8 @@ function updateBoxBtnUI() {
 
 function toggleFocusedCarBox() {
   if (!currentTrack || !currentTrack.spline || !currentTrack.spline.isLoop) return;
-  const idx = (mp && mp.isClient) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
+  // In online mode, BOTH Host and Client can ONLY pit their OWN claimed car!
+  const idx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
   const ent = carEntities[idx];
   if (!ent || !ent.requestPit) return;
   if (ent.getPitState() !== 'none') return;
@@ -2456,6 +2475,7 @@ bindExtraCarToggle(btnCar5, 'car5Enabled', '5W17:开', '+5W17');
 const btnNight = document.getElementById('btn-night');
 if (btnNight) {
   btnNight.addEventListener('click', () => {
+    if (mp && mp.isClient) return;
     state.nightMode = !state.nightMode;
     btnNight.textContent = state.nightMode ? '🌙 夜间' : '☀️ 日间';
     btnNight.classList.toggle('active', state.nightMode);
@@ -2538,12 +2558,21 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Space') {
     e.preventDefault();
+    if (mp && mp.isClient) {
+      if (state.mode === 'garage') {
+        playTactileClick('lock');
+        mp.toggleReady();
+      }
+      return;
+    }
     if (raceComplete || state.mode === 'finished') resetToGarage();
     else launchRace();
   } else if (e.code === 'KeyB') {
     toggleFocusedCarBox();
-  } else if (e.code === 'KeyR') resetToGarage();
-  else if (e.code === 'KeyC') btnCam.click();
+  } else if (e.code === 'KeyR') {
+    if (mp && mp.isClient) return;
+    resetToGarage();
+  } else if (e.code === 'KeyC') btnCam.click();
   else if ((e.code === 'Tab' || e.code === 'KeyV') && getActiveCarIndices().length > 1) {
     e.preventDefault();
     btnFocusCar.click();
@@ -2691,6 +2720,9 @@ function handleDoubleTapLaunch() {
   if (pitDirector.previewCar !== null) return;
   if (noticeModal && !noticeModal.classList.contains('hidden')) return;
   if (mpModal && !mpModal.classList.contains('hidden')) return;
+  // In online mode: Clients cannot launch/reset, and Host cannot accidentally abort a live race by double-tapping!
+  if (mp && mp.isClient) return;
+  if (mp && mp.isHost && state.mode === 'racing' && !raceComplete) return;
   // In mobile portrait split-deck studio mode, keep the split screen open so the car launches live right inside the top 16:9 viewport!
   if (sidePanel && window.innerWidth <= 900 && !isMobilePortraitViewport() && !sidePanel.classList.contains('collapsed')) {
     setPanelCollapsed(true);
@@ -2830,6 +2862,23 @@ const lab = createTunnel({
   model: i => garage.get(i),
   finish(i, changed) {
     if (state.mode !== 'garage') return;
+    if (mp && mp.isOnline) {
+      const myS = mp.mySlot;
+      state.focusCar = state.tuneCar = myS;
+      updateFocusCarBtn();
+      if (changed.has(myS)) {
+        state.tuneMode = 'garage';
+        if (mp.isClient) {
+          mp.syncMySetup(state.carConfigs[myS]);
+          rebuildCar();
+          invalidateShadows();
+        } else if (mp.isHost) {
+          resetToGarage();
+          mp.broadcastLobby();
+        }
+      }
+      return;
+    }
     const active = getActiveCarIndices();
     if (active.includes(i)) state.focusCar = state.tuneCar = i;
     const rebuild = active.some(idx => changed.has(idx));
@@ -2840,10 +2889,13 @@ const lab = createTunnel({
 });
 document.getElementById('btn-tunnel').onclick = () => {
   if (!currentTrack || tunnel.open) return;
+  if (mp && mp.isOnline && state.mode === 'racing') return;
   pitDirector.stop();
   state.keys = {};
   suspendFrames();
-  lab.open(state.focusCar, state.mode !== 'garage', carEntities);
+  const targetSlot = (mp && mp.isOnline) ? mp.mySlot : state.focusCar;
+  const onlySlot = (mp && mp.isOnline) ? mp.mySlot : null;
+  lab.open(targetSlot, state.mode !== 'garage', carEntities, onlySlot);
 };
 
 // Capture also covers the mobile pad, whose handlers stop propagation.
@@ -2898,6 +2950,100 @@ const pdkHeroDriver = document.getElementById('pdk-hero-driver');
 const pdkHeroSpecs = document.getElementById('pdk-hero-specs');
 const btnPdkPrevCar = document.getElementById('btn-pdk-prev-car');
 const btnPdkNextCar = document.getElementById('btn-pdk-next-car');
+const mpSeatPlaque = document.getElementById('mp-seat-plaque');
+const mpSeatBar = document.getElementById('mp-seat-bar');
+const mpSeatCode = document.getElementById('mp-seat-code');
+const mpSeatRole = document.getElementById('mp-seat-role');
+const mpSeatDesc = document.getElementById('mp-seat-desc');
+const mpTrackLockNote = document.getElementById('mp-track-lock-note');
+const mpSetupLockNote = document.getElementById('mp-setup-lock-note');
+
+function isMpTrackLocked() {
+  if (!mp || !mp.isOnline) return false;
+  if (mp.isClient) return true;
+  return state.mode === 'racing' && !raceComplete;
+}
+
+function isMpSetupLocked() {
+  if (!mp || !mp.isOnline) return false;
+  if (state.mode !== 'racing' || raceComplete) return false;
+  const isLoop = !!(currentTrack && currentTrack.spline && currentTrack.spline.isLoop);
+  return !(isLoop && state.tuneMode === 'pit');
+}
+
+function syncMpPermissions() {
+  const online = !!(mp && mp.isOnline);
+  const isHost = !!(mp && mp.isHost);
+  const isClient = !!(mp && mp.isClient);
+  const racing = state.mode === 'racing' && !raceComplete;
+  const trackLocked = isMpTrackLocked();
+  const setupLocked = isMpSetupLocked();
+
+  document.body.classList.toggle('mp-online', online);
+  document.body.classList.toggle('mp-host', isHost);
+  document.body.classList.toggle('mp-client', isClient);
+  document.body.classList.toggle('mp-racing', online && racing);
+  document.body.classList.toggle('mp-track-locked', trackLocked);
+  document.body.classList.toggle('mp-setup-locked', setupLocked);
+
+  if (slF1Laps) slF1Laps.disabled = trackLocked;
+  if (slWidth) slWidth.disabled = trackLocked;
+  if (slRailH) slRailH.disabled = trackLocked;
+  if (slWeight) slWeight.disabled = setupLocked;
+
+  if (mpTrackLockNote) {
+    mpTrackLockNote.classList.toggle('hidden', !trackLocked);
+    if (trackLocked) {
+      mpTrackLockNote.textContent = isClient
+        ? '🔒 赛道与规则由房主统一控制（亮度与音效可自行调节）'
+        : '🔒 比赛进行中，赛道与规则参数已锁定';
+    }
+  }
+  if (mpSetupLockNote) {
+    mpSetupLockNote.classList.toggle('hidden', !setupLocked);
+  }
+
+  if (mpSeatPlaque) {
+    mpSeatPlaque.classList.toggle('hidden', !online);
+    if (online) {
+      state.tuneCar = mp.mySlot;
+      const meta = CAR_META[mp.mySlot];
+      if (meta && mpSeatBar) mpSeatBar.style.background = meta.colorCss;
+      if (meta && mpSeatCode) mpSeatCode.textContent = `0${mp.mySlot + 1} · ${meta.code} (${meta.name})`;
+      if (mpSeatRole) mpSeatRole.textContent = isHost ? 'HOST 房主' : 'DRIVER 车手';
+      if (mpSeatDesc) {
+        mpSeatDesc.textContent = racing
+          ? '赛中仅操控本车实时重心 (WASD/OL) 与 BOX 进站 · 发车改装已锁定'
+          : '仅可调校本席位赛车 · 其他空位由 AI 自动补齐';
+      }
+    }
+  }
+
+  if (btnLaunch) {
+    btnLaunch.classList.remove('mp-ready-on');
+    if (isClient) {
+      if (racing) {
+        btnLaunch.textContent = '联机比赛中';
+      } else if (raceComplete || state.mode === 'finished') {
+        btnLaunch.textContent = '等待房主重开';
+      } else {
+        const isMeReady = !!mp.slots?.[mp.mySlot]?.ready;
+        btnLaunch.textContent = isMeReady ? '已就绪 ✓（取消准备）' : '准备就绪 (Space)';
+        btnLaunch.classList.toggle('mp-ready-on', isMeReady);
+      }
+    } else if (isHost) {
+      if (racing) btnLaunch.textContent = '中止并重置赛局';
+      else if (raceComplete || state.mode === 'finished') btnLaunch.textContent = '再跑一局 (Space)';
+      else btnLaunch.textContent = '同步发车 (Space)';
+    } else {
+      if (racing) btnLaunch.textContent = '中止并重置 (Space)';
+      else if (raceComplete || state.mode === 'finished') btnLaunch.textContent = '再跑一次 (Space)';
+      else btnLaunch.textContent = '释放赛车 (Space)';
+    }
+  }
+
+  updateBoxBtnUI();
+}
 
 // --- Spatial 3D Showroom State, Camera Choreography & FX Engines ---
 let paddockPreviewSlot = 0;
@@ -2921,7 +3067,7 @@ attachSpatialInteractions(mpModal);
 const paddockRadar = createMeshTopologyRadar(mpMeshCanvas, ['#e10600', '#7c9473', '#f0f2f5', '#64748b', '#00d2be']);
 const paddockArPins = createArCarPins(paddockArLayer, CAR_META, (slotIdx) => {
   setPaddockPreviewSlot(slotIdx);
-  if (mp && mp.isOnline && !mp.isHumanSlot(slotIdx)) {
+  if (mp && mp.isOnline && state.mode !== 'racing' && !mp.isHumanSlot(slotIdx)) {
     mp.claimSlot(slotIdx);
   }
 });
@@ -3238,17 +3384,30 @@ function renderMpUi(st) {
     const aiCnt = Math.max(0, 5 - st.humanCount);
     mpGridCountEl.textContent = `${st.humanCount}/5 真人 · ${aiCnt} AI`;
   }
-  if (btnMpStart) btnMpStart.classList.toggle('hidden', st.role !== 'host');
+  const isRacingNow = state.mode === 'racing' && !raceComplete;
+  const readyHumans = st.slots.filter((s) => s.peerId && (s.isHost || s.ready)).length;
+
+  if (btnMpStart) {
+    btnMpStart.classList.toggle('hidden', st.role !== 'host');
+    const lbl = btnMpStart.querySelector('span');
+    if (lbl) lbl.textContent = isRacingNow ? '中止并重置' : '同步发车';
+  }
   if (btnMpReady) {
-    btnMpReady.classList.toggle('hidden', st.role !== 'client');
+    btnMpReady.classList.toggle('hidden', st.role !== 'client' || isRacingNow);
     const isMeReady = !!st.slots[st.mySlot]?.ready;
     btnMpReady.textContent = isMeReady ? '已就绪 ✓' : '准备就绪';
     btnMpReady.classList.toggle('ready-on', isMeReady);
   }
   if (mpLobbyHintEl) {
-    mpLobbyHintEl.textContent = st.role === 'host'
-      ? '拖曳空白画面可环绕赏车 · 随时同步发车'
-      : '悬停车位环绕赏车 · 点击任意 AI 空位换座';
+    if (isRacingNow) {
+      mpLobbyHintEl.textContent = '比赛进行中 · 席位已锁定，关闭此窗即可继续观赛或实时调重心';
+    } else if (st.role === 'host') {
+      mpLobbyHintEl.textContent = st.humanCount > 1
+        ? `已就绪 ${readyHumans}/${st.humanCount} 名真人 · 拖曳空白画面赏车，房主可随时发车`
+        : '拖曳空白画面可环绕赏车 · 随时同步发车（空位 AI 补齐）';
+    } else {
+      mpLobbyHintEl.textContent = '悬停车位环绕赏车 · 点击任意 AI 空位换座 · 点「调校本车」改装';
+    }
   }
 
   if (mpGridSlotsEl) {
@@ -3263,7 +3422,7 @@ function renderMpUi(st) {
       if (isHuman && s.isHost) badges.push('<span class="pdk-tag host">HOST</span>');
       if (isMe) badges.push('<span class="pdk-tag you">YOU</span>');
       if (isHuman && !s.isHost && s.ready) badges.push('<span class="pdk-tag ready">READY</span>');
-      if (!isHuman) badges.push('<span class="pdk-tag claim">入座</span>');
+      if (!isHuman) badges.push(isRacingNow ? '<span class="pdk-tag claim">AI 驾驶</span>' : '<span class="pdk-tag claim">入座</span>');
 
       return `
         <div class="pdk-slot-row ${isMe ? 'is-me' : ''} ${!isHuman ? 'is-ai' : ''} ${isPrev ? 'is-preview' : ''}" data-mp-slot="${s.idx}">
@@ -3288,9 +3447,11 @@ function escapeMpHtml(str) {
 }
 
 const mp = createMultiplayerManager({
+  canChangeSeat: () => state.mode !== 'racing' || raceComplete,
   onStateChange: (st) => {
     renderMpUi(st);
     updateF1Leaderboard();
+    syncMpPermissions();
   },
   onHostReady: () => {
     ensureFullFiveCarGridForMp();
@@ -3300,6 +3461,7 @@ const mp = createMultiplayerManager({
     loadTrack(state.trackId);
     updateFocusCarBtn();
     updatePaddockHeroPlaque(true);
+    syncMpPermissions();
     mp.broadcastLobby();
   },
   onClientWelcome: (slot) => {
@@ -3309,13 +3471,14 @@ const mp = createMultiplayerManager({
     syncMpAiSlots();
     updateFocusCarBtn();
     updatePaddockHeroPlaque(true);
+    syncMpPermissions();
     if (state.carConfigs[slot]) mp.syncMySetup(state.carConfigs[slot]);
   },
   onLeave: (reason) => {
-    if (btnLaunch) btnLaunch.textContent = '释放赛车 (Space)';
     if (state.mode === 'racing') resetToGarage(true);
     updateFocusCarBtn();
     updateF1Leaderboard();
+    syncMpPermissions();
     if (reason) showPitBanner(reason);
   },
   getHostLobbyPayload: () => ({
@@ -3324,6 +3487,7 @@ const mp = createMultiplayerManager({
     trackWidthMult: state.config.trackWidthMult,
     railHeight: state.config.railHeight,
     nightMode: state.nightMode,
+    startingLane,
     mode: state.mode,
     carConfigs: state.carConfigs.map((c) => ({
       weightMass: c.weightMass,
@@ -3351,10 +3515,14 @@ const mp = createMultiplayerManager({
   onHostMovedSlot: (_oldS, newS) => {
     syncMpAiSlots();
     state.focusCar = state.tuneCar = newS;
+    paddockPreviewSlot = newS;
     updateFocusCarBtn();
     updateF1Leaderboard();
+    syncMpPermissions();
   },
   onRemoteCarSetup: (slot, cfg) => {
+    // Authoritative guard: never allow garage setup mutations during a live race!
+    if (state.mode === 'racing' && !raceComplete) return;
     const dst = state.carConfigs[slot];
     if (!dst || !cfg) return;
     if (typeof cfg.weightMass === 'number') dst.weightMass = THREE.MathUtils.clamp(cfg.weightMass, 0, 6);
@@ -3431,6 +3599,9 @@ const mp = createMultiplayerManager({
       }
       applyDayNightMode();
     }
+    if ((msg.startingLane === 'low' || msg.startingLane === 'high') && msg.startingLane !== startingLane) {
+      startingLane = msg.startingLane;
+    }
     if (Array.isArray(msg.carConfigs)) {
       for (let i = 0; i < 5; i++) {
         const src = msg.carConfigs[i];
@@ -3469,7 +3640,9 @@ const mp = createMultiplayerManager({
   onClientSnapshot: (msg) => {
     if (!msg || !Array.isArray(msg.cars)) return;
     if (typeof msg.t === 'number') state.raceTime = msg.t;
+    const prevRc = raceComplete;
     raceComplete = !!msg.rc;
+    if (raceComplete !== prevRc) syncMpPermissions();
     if (msg.fl && typeof msg.fl.carIdx === 'number') {
       fastestLap = { carIdx: msg.fl.carIdx, time: msg.fl.time };
     }
@@ -3503,6 +3676,11 @@ const mp = createMultiplayerManager({
       startClientRace();
     } else if (msg.kind === 'reset') {
       resetToGarage(true);
+    } else if (msg.kind === 'pitSwapDone' && typeof msg.slot === 'number') {
+      if (state.carConfigs[msg.slot]?.pitSetup) {
+        state.carConfigs[msg.slot].pitSetup.enabled = false;
+        updatePitSetupUI();
+      }
     } else if (msg.kind === 'banner' && msg.text) {
       showPitBanner(msg.text);
     }
@@ -3602,7 +3780,7 @@ if (mpGridSlotsEl) {
     const targetIdx = Number(row.dataset.mpSlot);
     if (!Number.isInteger(targetIdx)) return;
     setPaddockPreviewSlot(targetIdx, false);
-    if (row.classList.contains('is-ai')) {
+    if (row.classList.contains('is-ai') && (state.mode !== 'racing' || raceComplete)) {
       playTactileClick('lock');
       mp.claimSlot(targetIdx);
     } else {

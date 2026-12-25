@@ -216,7 +216,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     view=flow=test=baseline=null;
     finish(slot,changed);
   };
-  function open(focus,readOnly,entities) {
+  function open(focus,readOnly,entities,onlySlot = null) {
     if (!shell.src) shell.src='./assets/tunnel.webp';
     changed.clear();
     locked=readOnly;
@@ -224,8 +224,12 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     tab='base';
     $('delta').hidden=true;
     $('compare').setAttribute('aria-checked',false);
-    $('select').replaceChildren(...cars.map((car,i)=>new Option((i+1)+' 号 · '+car.name,i)));
-    $('select').value=String(focus);
+    const opts = onlySlot !== null
+      ? [new Option((onlySlot+1)+' 号 · '+cars[onlySlot].name+'（你的席位）', onlySlot)]
+      : cars.map((car,i)=>new Option((i+1)+' 号 · '+car.name,i));
+    $('select').replaceChildren(...opts);
+    $('select').disabled = onlySlot !== null;
+    $('select').value=String(onlySlot !== null ? onlySlot : focus);
     dialog.showModal();
     view=createView(renderer);
     select();

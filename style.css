@@ -3497,3 +3497,157 @@ body.mobile-portrait.paddock-open .pdk-mast-top {
 body.mobile-portrait.paddock-open .pdk-display-title {
   font-size: 19px;
 }
+
+/* ==========================================================================
+   MULTIPLAYER PERMISSION & AUTHORITY UI STATES (v1.94)
+   Cleanly hides solo-only clutter & locks non-authoritative controls
+   ========================================================================== */
+.mp-seat-plaque {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 22, 34, 0.94), rgba(10, 14, 22, 0.92));
+  border: 1px solid rgba(232, 198, 118, 0.38);
+  color: #f8fafc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.mp-seat-plaque.hidden,
+.mp-lock-note.hidden {
+  display: none !important;
+}
+.mp-seat-bar {
+  width: 4px;
+  height: 30px;
+  border-radius: 99px;
+  background: #e10600;
+  flex-shrink: 0;
+}
+.mp-seat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.mp-seat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mp-seat-top strong {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+.mp-seat-role {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(232, 198, 118, 0.18);
+  border: 1px solid rgba(232, 198, 118, 0.52);
+  color: #fae5aa;
+}
+body.mp-client .mp-seat-role {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.48);
+  color: #a7f3d0;
+}
+.mp-seat-desc {
+  font-size: 10.5px;
+  color: rgba(148, 163, 184, 0.92);
+  line-height: 1.35;
+}
+
+.mp-lock-note {
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+body.mobile-portrait .mp-lock-note {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+}
+
+/* 1) Hide solo-only controls in Online Multiplayer (both Host & Client) */
+body.mp-online #btn-ghost,
+body.mp-online #btn-car2,
+body.mp-online #btn-car3,
+body.mp-online #btn-car4,
+body.mp-online #btn-car5,
+body.mp-online #mobile-grid-section,
+body.mp-online #car-tune-bar,
+body.mp-online #ai-strategy-section,
+body.mp-online #btn-pit-preview {
+  display: none !important;
+}
+
+/* 2) Hide Host-only global controls on Client */
+body.mp-client #btn-night,
+body.mp-client #btn-energy-route,
+body.mp-client #btn-reset,
+body.mp-client #double-tap-hint {
+  display: none !important;
+}
+
+/* 3) Hide Wind Tunnel & accidental double-tap abort during live online race */
+body.mp-online.mp-racing #btn-tunnel,
+body.mp-online.mp-racing #btn-energy-route,
+body.mp-online.mp-racing #double-tap-hint {
+  display: none !important;
+}
+
+/* 4) Visually & interactively lock Track / Rules controls when Client or mid-race */
+body.mp-track-locked #track-selector,
+body.mp-track-locked #f1-laps-ctrl,
+body.mp-track-locked #energy-width-row,
+body.mp-track-locked #rail-h-row {
+  opacity: 0.42;
+  pointer-events: none;
+  filter: grayscale(0.35);
+}
+
+/* 5) Lock Garage Setup (Ballast / Wheels / Mods) mid-race in Online Mode, while keeping Live CoM Pad 100% LIVE! */
+body.mp-setup-locked .com-mass-row,
+body.mp-setup-locked #wheel-selector,
+body.mp-setup-locked #mod-selector {
+  opacity: 0.42;
+  pointer-events: none;
+  filter: grayscale(0.3);
+}
+
+/* 6) Client Ready button visual state in Garage */
+body.mp-client #btn-launch.mp-ready-on {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35);
+}
+body.mp-client.mp-racing #btn-launch {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* 7) Lock mid-race seat switching in Paddock Link */
+body.mp-online.mp-racing .pdk-slot-row.is-ai {
+  cursor: default;
+}
+body.mp-online.mp-racing .pdk-slot-row.is-ai:hover {
+  transform: none;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+body.mp-online.mp-racing .pdk-tag.claim {
+  opacity: 0.45;
+}
