@@ -6,17 +6,17 @@ import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=198';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=199';
+import { LATEST_BUILD } from './changelog.js?v=200';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
-import { createWorkbench } from './workbench.js?v=198';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=198';
+import { createWorkbench } from './workbench.js?v=200';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=200';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,

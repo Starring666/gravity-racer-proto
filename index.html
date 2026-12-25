@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=199" />
+  <link rel="stylesheet" href="./style.css?v=200" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -628,7 +628,7 @@
     </aside>
   </div>
 
-  <!-- Full-Screen 3D Architectural Engineering Workbench (Phase 1: Internal Bay + Mass Dampers + 15cm Drop-Test Rig) -->
+  <!-- Full-Screen 3D Architectural Engineering Workbench v2.0 (Phases 1 + 2 + 3 Complete) -->
   <div id="wb-overlay" class="wb-overlay hidden" role="dialog" aria-label="实景手工改装工坊">
     <div id="wb-stage" class="wb-stage"></div>
 
@@ -639,7 +639,13 @@
         <div id="wb-car-tabs" class="wb-car-tabs"></div>
       </div>
 
-      <div id="wb-view-seg" class="wb-seg" role="tablist" aria-label="工坊视角">
+      <div id="wb-studio-tabs" class="wb-seg primary" role="tablist" aria-label="改装工序">
+        <button type="button" data-tab="bay" class="active">1 · 内舱配重</button>
+        <button type="button" data-tab="axles">2 · 车轴轮组</button>
+        <button type="button" data-tab="externals">3 · 外挂制造</button>
+      </div>
+
+      <div id="wb-view-seg" class="wb-seg subtle" role="tablist" aria-label="工坊视角">
         <button type="button" data-view="assembled">整车</button>
         <button type="button" data-view="open" class="active">掀壳</button>
         <button type="button" data-view="flipped">翻车</button>
@@ -652,7 +658,7 @@
       </div>
     </div>
 
-    <!-- Left Compact Precision Scale & Drop-Test Telemetry Card -->
+    <!-- Left Compact Precision Scale & 3-in-1 Bench Test Telemetry Card -->
     <aside class="wb-telemetry-card">
       <div class="wb-scale-head">
         <span class="wb-sec-label">电子精密秤</span>
@@ -671,7 +677,8 @@
         <div class="wb-m-row"><span>左右平衡</span><b id="wb-com-lr">左 50% : 右 50%</b></div>
         <div class="wb-m-row"><span>重心高度</span><b id="wb-com-h">6.9 mm</b></div>
         <div class="wb-m-row"><span>内舱占用</span><b id="wb-bay-fill">0 / 54 格</b></div>
-        <div class="wb-m-row"><span>机构配置</span><b id="wb-damper-stat">纯静态配重</b></div>
+        <div class="wb-m-row"><span>底盘走线</span><b id="wb-craft-stat">四轮着地 · 直行</b></div>
+        <div class="wb-m-row"><span>机构配置</span><b id="wb-damper-stat">纯静态底盘</b></div>
       </div>
 
       <div class="wb-inertia-block">
@@ -682,29 +689,34 @@
         <div class="wb-axis-ends"><span>灵巧变道</span><span>高速稳重</span></div>
       </div>
 
-      <!-- 15cm Live Drop-Test Rig -->
+      <!-- 3-in-1 Instant Bench Test Rig: Drop / Wheel Spin / Rail Alignment -->
       <div class="wb-drop-section">
         <div class="wb-drop-head">
-          <span class="wb-sec-label">台架跌落实测</span>
-          <button id="wb-btn-drop" type="button" class="wb-drop-btn">15cm 跌落测试</button>
+          <div id="wb-test-seg" class="wb-mini-seg">
+            <button type="button" data-test="drop" class="active">跌落</button>
+            <button type="button" data-test="spin">空转</button>
+            <button type="button" data-test="rail">贴轨</button>
+          </div>
+          <button id="wb-btn-drop" type="button" class="wb-drop-btn">15cm 跌落</button>
         </div>
         <canvas id="wb-scope-canvas" class="wb-scope-canvas" width="220" height="58"></canvas>
-        <div id="wb-drop-stat" class="wb-drop-stat">点击测试，直观对比制震块落地吸震效果</div>
+        <div id="wb-drop-stat" class="wb-drop-stat">点击实测：直观对比制震块落地吸震曲线</div>
       </div>
     </aside>
 
     <!-- Toast Feedback -->
     <div id="wb-toast" class="wb-toast"></div>
 
-    <!-- Bottom Tactile Parts & Tools Dock -->
+    <!-- Bottom Tactile Studio Dock (Switches cleanly across Phase 1 / 2 / 3) -->
     <div class="wb-bottom-dock">
       <div class="wb-tools-strip">
         <select id="wb-preset-select" class="wb-select" aria-label="载入工程蓝图预设">
-          <option value="">工程蓝图预设…</option>
+          <option value="">冠军工程蓝图预设…</option>
           <option value="stock_light">原厂轻量底盘 (38g)</option>
-          <option value="rear_tungsten">后置钨块极速流 (114g)</option>
-          <option value="damper_jump">四驱制震飞坡流 (115g)</option>
-          <option value="dry_ice_launch">干冰弹射轻量化 (111.5g)</option>
+          <option value="rail_rider_3w">三轮贴轨极速神车 (112g)</option>
+          <option value="damper_mini4wd">四驱导轮制震飞坡王 (113g)</option>
+          <option value="paddle_assassin">弹簧超车门弯道刺客 (112g)</option>
+          <option value="dry_ice_launch">干冰弹射轻量化 (108g)</option>
         </select>
 
         <div id="wb-layer-seg" class="wb-mini-seg" title="选择装填舱层">
@@ -714,58 +726,95 @@
         </div>
 
         <button id="wb-btn-rotate" type="button" class="wb-mini-btn" title="旋转长条零件 90° (快捷键 R)">旋转 R</button>
-        <button id="wb-btn-sym" type="button" class="wb-mini-btn active" title="左右对称同步装填">对称</button>
+        <button id="wb-btn-sym" type="button" class="wb-mini-btn active" title="左右对称同步装填/调校">对称</button>
         <button id="wb-btn-undo" type="button" class="wb-mini-btn" title="撤销上一步 (Ctrl+Z)">撤销</button>
-        <button id="wb-btn-clear" type="button" class="wb-mini-btn" title="清空所有内舱零件">清空</button>
-        <button id="wb-btn-share" type="button" class="wb-mini-btn" title="复制蓝图分享码">分享</button>
+        <button id="wb-btn-clear" type="button" class="wb-mini-btn" title="清空内舱与外挂件">清空</button>
+        <button id="wb-btn-share" type="button" class="wb-mini-btn" title="复制 GL2 蓝图分享码">分享</button>
         <button id="wb-btn-import" type="button" class="wb-mini-btn" title="导入蓝图分享码">导入</button>
       </div>
 
-      <div id="wb-parts-tray" class="wb-parts-tray">
-        <button type="button" class="wb-part-tile active" data-part="tungsten">
-          <i class="wb-swatch" style="background:#4b5263"></i>
-          <div class="wb-pt-info">
-            <strong>钨合金块</strong>
-            <span>14g · 1×1 超密</span>
-          </div>
-        </button>
-        <button type="button" class="wb-part-tile" data-part="lead">
-          <i class="wb-swatch" style="background:#7c8490"></i>
-          <div class="wb-pt-info">
-            <strong>铅配重条</strong>
-            <span>16g · 2×1 长条</span>
-          </div>
-        </button>
-        <button type="button" class="wb-part-tile" data-part="brass">
-          <i class="wb-swatch" style="background:#c99a3e"></i>
-          <div class="wb-pt-info">
-            <strong>黄铜精调块</strong>
-            <span>6g · 1×1 微调</span>
-          </div>
-        </button>
-        <button type="button" class="wb-part-tile" data-part="dry_ice">
-          <i class="wb-swatch" style="background:#38bdf8"></i>
-          <div class="wb-pt-info">
-            <strong>干冰配重</strong>
-            <span>18g · 6.5s 升华</span>
-          </div>
-        </button>
-        <button type="button" class="wb-part-tile" data-part="damper">
-          <i class="wb-swatch" style="background:linear-gradient(180deg,#e5e7eb,#d97706)"></i>
-          <div class="wb-pt-info">
-            <strong>活动制震块</strong>
-            <span>9.5g · 2层吸震</span>
-          </div>
-        </button>
-        <button type="button" class="wb-part-tile erase" data-part="erase">
-          <i class="wb-swatch erase-dot"></i>
-          <div class="wb-pt-info">
-            <strong>拆卸</strong>
-            <span>左/右键移除</span>
-          </div>
-        </button>
+      <!-- PHASE 1 PANE: Internal Bay Materials -->
+      <div id="wb-pane-bay">
+        <div id="wb-parts-tray" class="wb-parts-tray">
+          <button type="button" class="wb-part-tile active" data-part="tungsten">
+            <i class="wb-swatch" style="background:#4b5263"></i>
+            <div class="wb-pt-info"><strong>钨合金块</strong><span>14g · 1×1 超密</span></div>
+          </button>
+          <button type="button" class="wb-part-tile" data-part="lead">
+            <i class="wb-swatch" style="background:#7c8490"></i>
+            <div class="wb-pt-info"><strong>铅配重条</strong><span>16g · 2×1 长条</span></div>
+          </button>
+          <button type="button" class="wb-part-tile" data-part="brass">
+            <i class="wb-swatch" style="background:#c99a3e"></i>
+            <div class="wb-pt-info"><strong>黄铜精调块</strong><span>6g · 1×1 微调</span></div>
+          </button>
+          <button type="button" class="wb-part-tile" data-part="dry_ice">
+            <i class="wb-swatch" style="background:#38bdf8"></i>
+            <div class="wb-pt-info"><strong>干冰配重</strong><span>18g · 6.5s 升华</span></div>
+          </button>
+          <button type="button" class="wb-part-tile" data-part="damper">
+            <i class="wb-swatch" style="background:linear-gradient(180deg,#e5e7eb,#d97706)"></i>
+            <div class="wb-pt-info"><strong>活动制震块</strong><span>9.5g · 2层吸震</span></div>
+          </button>
+          <button type="button" class="wb-part-tile erase" data-part="erase">
+            <i class="wb-swatch erase-dot"></i>
+            <div class="wb-pt-info"><strong>拆卸</strong><span>左/右键移除</span></div>
+          </button>
+        </div>
+        <div class="wb-hint-line">左键点击底舱装件 · 右键拆件 · 拖拽空白旋转视角 · R 旋转长条</div>
       </div>
-      <div class="wb-hint-line">左键点击底舱装件 · 右键拆件 · 拖拽空白旋转视角 · 滚轮缩放 · R 旋转长条</div>
+
+      <!-- PHASE 2 PANE: Flipped Undercarriage — Axles, Rail-Riding, 3-Wheel Lift, Lathe & Polish -->
+      <div id="wb-pane-axles" class="wb-pane-axles hidden">
+        <div class="wb-axles-top">
+          <div id="wb-wheel-pills" class="wb-mini-seg" title="或直接点击 3D 车轮选中">
+            <button type="button" data-widx="0">左前 FL</button>
+            <button type="button" data-widx="1" class="active">右前 FR</button>
+            <button type="button" data-widx="2">左后 RL</button>
+            <button type="button" data-widx="3">右后 RR</button>
+          </div>
+          <button id="wb-btn-polish" type="button" class="wb-polish-btn">2000目抛光 <b id="wb-polish-val">0%</b></button>
+          <div id="wb-lube-seg" class="wb-mini-seg">
+            <button type="button" data-lube="none" class="active">无润</button>
+            <button type="button" data-lube="graphite">干石墨</button>
+            <button type="button" data-lube="ptfe">PTFE</button>
+            <button type="button" data-lube="oil">竞速油</button>
+          </div>
+          <button id="wb-btn-quick-rail" type="button" class="wb-mini-btn">一键三轮贴轨</button>
+          <span id="wb-wheel-spin-est" class="wb-spin-badge">预估空转 6.4s</span>
+        </div>
+        <div class="wb-axles-sliders">
+          <label class="wb-ext-sl"><span>贴轨前束 Toe <b id="wb-val-toe">0.0°</b></span><input id="wb-sl-toe" type="range" min="-3.5" max="3.5" step="0.1" value="0" /></label>
+          <label class="wb-ext-sl"><span>车轴外倾 Cant <b id="wb-val-camber">0.0°</b></span><input id="wb-sl-camber" type="range" min="-6.0" max="6.0" step="0.2" value="0" /></label>
+          <label class="wb-ext-sl"><span>三轮抬轮 Lift <b id="wb-val-lift">0.0mm</b></span><input id="wb-sl-lift" type="range" min="0" max="2.5" step="0.1" value="0" /></label>
+          <label class="wb-ext-sl"><span>车床胎宽 <b id="wb-val-tread">100%</b></span><input id="wb-sl-tread" type="range" min="55" max="125" step="2" value="100" /></label>
+          <label class="wb-ext-sl"><span>车床直径 <b id="wb-val-diam">100%</b></span><input id="wb-sl-diam" type="range" min="84" max="112" step="2" value="100" /></label>
+        </div>
+      </div>
+
+      <!-- PHASE 3 PANE: Custom External Fabrication (Spring Paddles, Downthrust Rollers, Aero Blades, Magnets & Slope Brakes) -->
+      <div id="wb-pane-externals" class="wb-pane-externals hidden">
+        <div class="wb-ext-top">
+          <div id="wb-mount-chips" class="wb-mount-chips">
+            <button type="button" data-mount="side_l" class="active">左弹簧门</button>
+            <button type="button" data-mount="side_r">右弹簧门</button>
+            <button type="button" data-mount="roller_fl">左前导轮</button>
+            <button type="button" data-mount="roller_fr">右前导轮</button>
+            <button type="button" data-mount="roller_rl">左后导轮</button>
+            <button type="button" data-mount="roller_rr">右后导轮</button>
+            <button type="button" data-mount="front_lip">手掰前铲</button>
+            <button type="button" data-mount="rear_deck">弯折尾翼</button>
+            <button type="button" data-mount="under_mid">底盘钕磁</button>
+            <button type="button" data-mount="under_rear">坡道刹车</button>
+          </div>
+          <div class="wb-ext-head-bar">
+            <strong id="wb-ext-title">左侧裙机构位</strong>
+            <span id="wb-ext-desc"></span>
+            <button id="wb-ext-toggle" type="button" class="wb-ext-action">安装结构件</button>
+          </div>
+        </div>
+        <div id="wb-ext-fields" class="wb-ext-fields"></div>
+      </div>
     </div>
   </div>
 
@@ -773,7 +822,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v1.99</span>
+        <span class="notice-ver" id="notice-ver">v2.00</span>
         <span class="notice-time" id="notice-time">2026-12-25</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -782,6 +831,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=199"></script>
+  <script type="module" src="./src/main.js?v=200"></script>
 </body>
 </html>

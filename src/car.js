@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics } from './workbenchData.js?v=198';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=200';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=200';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1559,19 +1560,34 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   );
 
   // Pre-create lightweight mass-only colliders (collisionGroups = 0) so mid-race Pit-Stop Re-Tuning NEVER creates/destroys Rapier colliders!
-  const wbActive = !!(config.workbenchBuild && Array.isArray(config.workbenchBuild.parts) && config.workbenchBuild.parts.length > 0);
+  const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
   const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild) : null;
+  const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.length > 0));
   const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
   const wbDryIceItems = [];  // { col, initMass, meltSec }
   const wbDampers = [];      // { localPos, sliderMass, stroke, zRel, vRel, prevUpVel, hasPrev }
+  const wbPaddleVisuals = []; // { pivot, side, ext }
+  let wbPaddleCooldown = 0;
+  let wbPaddleTimer = 0;
+  let wbPaddleDir = 1;
+  let wbTimedPaddleFired = false;
   let wbStaticMassSum = 0;
   let wbDryIceInitMassSum = 0;
   const wbBaseCom = wbPhys ? { x: wbPhys.com.x, y: wbPhys.com.y, z: wbPhys.com.z } : { x: curComX, y: curComY, z: curComZ };
 
+  // Phase 2: Apply 3-Wheel Lift physically to front wheel anchors so lifted wheel does not touch flat track!
+  if (wbPhys && wbPhys.wheelCraft) {
+    for (let i = 0; i < 4; i++) {
+      if (wbPhys.wheelCraft[i].isLifted && wheelAnchors[i]) {
+        wheelAnchors[i].y += wbPhys.wheelCraft[i].liftUnits * 1.65;
+      }
+    }
+  }
+
   const weightCol = world.createCollider(
     RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
       .setTranslation(curComX, curComY, curComZ)
-      .setMass(wbActive ? 0.001 : Math.max(0.001, curWeightMass))
+      .setMass(wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass))
       .setCollisionGroups(0),
     body
   );
@@ -1590,7 +1606,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body
   );
 
-  // Real physical internal Workbench components: each placed block gets its own child mass collider
+  // Real physical internal & external Workbench components: each placed block gets its own child mass collider
   // so Rapier3D computes exact composite mass, exact 3D CoM, and true 3x3 rotational inertia tensor!
   if (wbPhys) {
     for (const rp of wbPhys.resolvedParts) {
@@ -1619,6 +1635,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           prevUpVel: 0,
           hasPrev: false,
         });
+      }
+    }
+    // Phase 3 Custom Fabricated External Parts: real mass colliders + live 3D meshes mounted on the race car!
+    for (const re of wbPhys.resolvedExternals || []) {
+      const m = Math.max(0.005, re.rapierMass);
+      const col = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.12, 0.06, 0.12)
+          .setTranslation(re.x, re.y, re.z)
+          .setMass(m)
+          .setCollisionGroups(0),
+        body
+      );
+      wbStaticCols.push({ col, baseX: re.x, baseY: re.y, baseZ: re.z });
+      wbStaticMassSum += m;
+
+      const extMesh = buildExternalPartMesh(re, { showSpringHousing: false, previewOpen: false });
+      if (extMesh) {
+        rootGroup.add(extMesh);
+        if (re.type === 'spring_paddle' && extMesh.userData.paddlePivot) {
+          wbPaddleVisuals.push({ pivot: extMesh.userData.paddlePivot, side: extMesh.userData.side || 1, ext: re });
+        }
       }
     }
   }
@@ -2011,7 +2048,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  let staticBodyMass = 3.6 + 0.8 + (wbActive ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+  let staticBodyMass = 3.6 + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
   let cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
 
   // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
@@ -2089,14 +2126,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       } catch {}
     }
     try {
-      if (!wbActive) {
+      if (!wbHasMassParts) {
         weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
         weightCol.setMass(Math.max(0.001, curWeightMass));
       }
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
       iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
     } catch {}
-    staticBodyMass = 3.6 + 0.8 + (wbActive ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+    staticBodyMass = 3.6 + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
     cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
     iceOriginTime = curRaceTime || 0;
     springOriginTime = curRaceTime || 0;
@@ -2502,11 +2539,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // 压低重心 (comY -> -0.10) 降低侧倾力矩，提升轮胎贴地抓地与抗侧滑稳定性（与配重质量成正比）
         const ballastRatio = Math.min(1.0, curWeightMass / 6.0);
         const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
-        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus;
+        const wCraft = wbPhys?.wheelCraft?.[i] || null;
+        const craftGripMult = wCraft ? wCraft.latGripMult : 1.0;
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus * craftGripMult;
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
-        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu, -maxLatF, maxLatF);
-        const effRollDrag = wheelSpec.rollDrag * (1.0 + wearLoss * 4.5 + wearLoss * wearLoss * 4.0);
+        // Phase 2: Real Rail-Riding Steer (front axle toe smoothly guides car onto chosen wall!)
+        const railSteerF = (wCraft && i < 2 && Math.abs(wCraft.toeRad) > 0.003 && pitState === 'none')
+          ? THREE.MathUtils.clamp(Fn * Math.sin(wCraft.toeRad) * 0.45, -maxLatF * 0.6, maxLatF * 0.6)
+          : 0;
+        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu + railSteerF, -maxLatF, maxLatF);
+        // Phase 2: Real axle polish + lube (graphite break-in vs oil dust decay) + camber hub-scrub + shaved tread roll drag
+        let craftRollMult = 1.0;
+        if (wCraft) {
+          const dustFactor = Math.max(0.86, 1.0 + wCraft.dustDecay * Math.min(1.0, raceTime / 28.0));
+          craftRollMult = wCraft.rollDragMult * dustFactor;
+        }
+        const effRollDrag = wheelSpec.rollDrag * craftRollMult * (1.0 + wearLoss * 4.5 + wearLoss * wearLoss * 4.0);
         const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * effRollDrag * Fn : 0;
 
         totalForce.set(0, 0, 0)
@@ -2624,7 +2673,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         // Split-Impulse（速度冲量与位置修正彻底分离）：
         // 1) 速度冲量只抵消真实撞墙速度 vInto（不掺入 Baumgarte 虚拟速度），3 轮迭代将撞墙速度从正侧单调归零（零反弹！）
         if (contactCount > 0) {
-          const muWall = isSoap ? 0.0005 : wheelSpec.rollDrag;
+          // Phase 3: Check if custom Tamiya Mini 4WD Guide Rollers / PTFE side skids are mounted on the rubbing wall side!
+          let wbWallRoller = null;
+          if (wbPhys && wbPhys.totalRollerCount > 0 && rubbingWall !== 0) {
+            for (const re of wbPhys.resolvedExternals) {
+              if (re.type === 'guide_roller' && re.side === rubbingWall) {
+                if (!wbWallRoller || re.x > wbWallRoller.x) wbWallRoller = re; // prioritize front roller for downthrust
+              }
+            }
+          }
+          const muWall = isSoap ? 0.0005 : (wbWallRoller ? wbWallRoller.wallFric : wheelSpec.rollDrag);
           for (let iter = 0; iter < 3; iter++) {
             const curLv = body.linvel();
             const curAv = body.angvel();
@@ -2641,13 +2699,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const vTan = ptVel.dot(ct.tangent);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
 
+                // Phase 3: Genuine Guide Roller Downthrust! Tilted front roller converts wall impact into downward nose press!
+                const jDown = (wbWallRoller && wbWallRoller.downthrustTan > 0)
+                  ? Math.min(mass * 6.0, jn * wbWallRoller.downthrustTan * 0.85)
+                  : 0;
+
                 // 将护栏冲量精确分解为“平面内线冲量”+“纯偏航回正角冲量 (r × J)·U”：
                 // 100% 保留前轮蹭墙自然回正，同时从数学上彻底消除倾斜弯道护栏产生寄生抬头/滚转把车弹飞的可能！
                 body.applyImpulse(
                   {
-                    x: ct.normal.x * jn + ct.tangent.x * jt,
-                    y: ct.normal.y * jn + ct.tangent.y * jt,
-                    z: ct.normal.z * jn + ct.tangent.z * jt,
+                    x: ct.normal.x * jn + ct.tangent.x * jt - ct.up.x * jDown,
+                    y: ct.normal.y * jn + ct.tangent.y * jt - ct.up.y * jDown,
+                    z: ct.normal.z * jn + ct.tangent.z * jt - ct.up.z * jDown,
                   },
                   true
                 );
@@ -2827,7 +2890,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const airGroundMult = groundedCount === 0
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
-      const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * airGroundMult;
+      const wbAeroDragMult = wbPhys ? (1.0 + wbPhys.aeroDragDelta * 1.45) : 1.0;
+      const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
       // 随胎耗减弱尾流效应（胎耗越高，尾流减阻与前推吸力最多衰减 72%，无法靠残胎硬蹭尾流！）
       const wearLossAero = 1.0 - tireWear;
       effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
@@ -2940,18 +3004,52 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 6. Magnet Track Attraction (analytical track-frame suction when on track -> zero WASM ray leak!)
+    // 5b. Phase 3 Custom Bent Aero Blades (front lip splitter & rear deck wing with real lever-arm pitch torque!)
+    if (wbPhys && wbPhys.aeroDownforceCoef > 0 && speed > 1.5) {
+      const vAirFwd = Math.max(0, vLin.dot(fwdW));
+      fwdProj.copy(vLin).divideScalar(speed);
+      rightProj.copy(upW).negate();
+      rightProj.addScaledVector(fwdProj, -rightProj.dot(fwdProj));
+      if (rightProj.lengthSq() > 1e-4) {
+        rightProj.normalize();
+        for (const re of wbPhys.resolvedExternals) {
+          if (re.type !== 'aero_blade' || !re.downforceCoef) continue;
+          const df = Math.min(mass * 24, re.downforceCoef * vAirFwd * vAirFwd);
+          if (df > 0.08) {
+            _tmpVecA.set(re.x, re.y, re.z).applyQuaternion(qThree).add(pThree);
+            body.addForceAtPoint(
+              { x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df },
+              { x: _tmpVecA.x, y: _tmpVecA.y, z: _tmpVecA.z },
+              true
+            );
+          }
+        }
+      }
+    }
+
+    // 5c. Phase 2 Shaved Wheel Rotational Inertia Advantage (mgh = 1/2 m v^2 + 1/2 I w^2 on downhill slopes!)
+    if (wbPhys && groundedCount >= 2 && trackFrame && !trackFrame.isGap && trackFrame.slope < -0.04 && pitState === 'none' && !isFinished) {
+      const inertiaSave = THREE.MathUtils.clamp(1.0 - wbPhys.avgRotInertiaMult, -0.25, 0.55);
+      if (Math.abs(inertiaSave) > 0.02) {
+        const accelBonus = mass * (-trackFrame.slope) * 3.8 * inertiaSave;
+        body.addForce({ x: fwdW.x * accelBonus, y: fwdW.y * accelBonus, z: fwdW.z * accelBonus }, true);
+      }
+    }
+
+    // 6. Magnet Track Attraction (legacy mod OR Phase 3 Underbody Neodymium Magnets!)
     let magnetActive = false;
-    if (hasMod('magnet')) {
+    const wbMagPull = wbPhys ? wbPhys.magnetStrength : 0;
+    if (hasMod('magnet') || wbMagPull > 0) {
+      const effMagF = (hasMod('magnet') ? MODS.magnet.magForce * 0.22 : 0) + wbMagPull * 0.14;
       if (trackFrame && !trackFrame.isGap) {
         relCenter.subVectors(pThree, trackFrame.pos);
         const hM = relCenter.dot(trackFrame.U);
-        if (hM > -0.2 && hM < 2.8 && Math.abs(relCenter.dot(trackFrame.R)) < (effTrackHW || 2.5) + 0.6) {
+        if (hM > -0.2 && hM < (hasMod('magnet') ? 2.8 : 1.7) && Math.abs(relCenter.dot(trackFrame.R)) < (effTrackHW || 2.5) + 0.6) {
           magnetActive = true;
-          const mf = MODS.magnet.magForce * mass * 0.22;
+          const mf = effMagF * mass;
           body.addForce({ x: -trackFrame.U.x * mf, y: -trackFrame.U.y * mf, z: -trackFrame.U.z * mf }, true);
         }
-      } else {
+      } else if (hasMod('magnet')) {
         _reusableRay.origin.x = pThree.x; _reusableRay.origin.y = pThree.y; _reusableRay.origin.z = pThree.z;
         _reusableRay.dir.x = downDir.x; _reusableRay.dir.y = downDir.y; _reusableRay.dir.z = downDir.z;
         const mHit = world.castRayAndGetNormal(_reusableRay, 2.8, false, excludeDynFlag);
@@ -2960,6 +3058,68 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const mf = MODS.magnet.magForce * mass * 0.22;
           body.addForce({ x: -mHit.normal.x * mf, y: -mHit.normal.y * mf, z: -mHit.normal.z * mf }, true);
         }
+      }
+    }
+
+    // 6b. Phase 3 Rear Slope Brake Sponge (Tamiya Mini 4WD jump-ramp speed control: 0 drag on flat, engages on steep pitch-up!)
+    if (wbPhys && wbPhys.slopeBrakeSpec && groundedCount >= 1 && trackFrame && !trackFrame.isGap && speed > 5.0 && pitState === 'none') {
+      const sb = wbPhys.slopeBrakeSpec;
+      const pitchUp = fwdW.y - (trackFrame.T ? trackFrame.T.y : 0);
+      const slopeTrigger = (trackFrame.slope || 0) + Math.max(0, pitchUp) * 0.8;
+      // Lower gapMm engages earlier on gentler ramps; higher gapMm only bites on steep jump takeoffs!
+      const engageThreshold = 0.04 + ((sb.gapMm || 2.0) - 1.0) * 0.055;
+      if (slopeTrigger > engageThreshold) {
+        const bite = THREE.MathUtils.clamp((slopeTrigger - engageThreshold) * 4.5, 0, 1);
+        const fBrake = Math.min(mass * 28, mass * 16.0 * (sb.brakeMu || 0.5) * (sb.width || 0.85) * bite);
+        body.addForce({ x: (-vLin.x / speed) * fBrake, y: (-vLin.y / speed) * fBrake, z: (-vLin.z / speed) * fBrake }, true);
+      }
+    }
+
+    // 6c. Phase 3 Custom Fabricated Spring-Loaded Overtake Paddles (sculpted length/preload/trigger!)
+    if (wbPaddleVisuals.length > 0) {
+      if (wbPaddleCooldown > 0) wbPaddleCooldown = Math.max(0, wbPaddleCooldown - dt);
+      const primaryPaddle = wbPaddleVisuals[0].ext;
+      const trig = primaryPaddle.trigger || 'draft';
+
+      if (trig === 'timed' && !wbTimedPaddleFired && raceTime >= 2.5 && pitState === 'none' && groundedCount >= 2) {
+        wbTimedPaddleFired = true;
+        wbPaddleTimer = 0.55;
+        const fwdImp = Math.min(mass * 16, primaryPaddle.impulsePower * 1.15);
+        body.applyImpulse({ x: fwdW.x * fwdImp, y: fwdW.y * fwdImp, z: fwdW.z * fwdImp }, true);
+      } else if (trig !== 'timed' && pitState === 'none' && wbPaddleTimer <= 0 && wbPaddleCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
+        const maxDist = trig === 'draft' ? 5.2 : 3.45;
+        const maxLat = trig === 'contact' ? 1.55 : 0.95;
+        for (let oi = 0; oi < otherList.length; oi++) {
+          const otherPos = otherList[oi].position;
+          toLead.subVectors(otherPos, pThree);
+          const distAhead = toLead.dot(fwdW);
+          const latDiff = Math.abs(toLead.dot(rightW));
+          const vertDiff = Math.abs(toLead.dot(upW));
+          if (distAhead > (trig === 'contact' ? -0.4 : 2.2) && distAhead < maxDist && latDiff < maxLat && vertDiff < 0.65) {
+            relCenter.subVectors(otherPos, trackFrame.pos);
+            const leadLat = relCenter.dot(trackFrame.R);
+            const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
+            const spaceRight = (trackHalfWidth || 2.0) - leadLat;
+            wbPaddleDir = spaceRight >= spaceLeft ? 1 : -1;
+            wbPaddleTimer = 0.55;
+            wbPaddleCooldown = 3.8;
+            const latImp = wbPaddleDir * Math.min(mass * 14.5, (primaryPaddle.impulsePower || 48) * 0.24 * mass);
+            body.applyImpulse({ x: trackFrame.R.x * latImp, y: trackFrame.R.y * latImp, z: trackFrame.R.z * latImp }, true);
+            break;
+          }
+        }
+      }
+
+      if (wbPaddleTimer > 0) {
+        wbPaddleTimer = Math.max(0, wbPaddleTimer - dt);
+        const el = 0.55 - wbPaddleTimer;
+        const frac = el < 0.14 ? (el / 0.14) : el < 0.32 ? 1.0 : Math.max(0, (0.55 - el) / 0.23);
+        for (const pv of wbPaddleVisuals) {
+          const maxAng = ((pv.ext.angleDeg || 32) * Math.PI) / 180;
+          pv.pivot.rotation.y = pv.side * (0.05 + maxAng * frac);
+        }
+      } else {
+        for (const pv of wbPaddleVisuals) pv.pivot.rotation.y = pv.side * 0.05;
       }
     }
 
