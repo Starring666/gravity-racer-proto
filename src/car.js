@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
+import { computeBuildPhysics } from './workbenchData.js?v=198';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1558,10 +1559,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   );
 
   // Pre-create lightweight mass-only colliders (collisionGroups = 0) so mid-race Pit-Stop Re-Tuning NEVER creates/destroys Rapier colliders!
+  const wbActive = !!(config.workbenchBuild && Array.isArray(config.workbenchBuild.parts) && config.workbenchBuild.parts.length > 0);
+  const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild) : null;
+  const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
+  const wbDryIceItems = [];  // { col, initMass, meltSec }
+  const wbDampers = [];      // { localPos, sliderMass, stroke, zRel, vRel, prevUpVel, hasPrev }
+  let wbStaticMassSum = 0;
+  let wbDryIceInitMassSum = 0;
+  const wbBaseCom = wbPhys ? { x: wbPhys.com.x, y: wbPhys.com.y, z: wbPhys.com.z } : { x: curComX, y: curComY, z: curComZ };
+
   const weightCol = world.createCollider(
     RAPIER.ColliderDesc.cuboid(0.15, 0.12, 0.15)
       .setTranslation(curComX, curComY, curComZ)
-      .setMass(Math.max(0.001, curWeightMass))
+      .setMass(wbActive ? 0.001 : Math.max(0.001, curWeightMass))
       .setCollisionGroups(0),
     body
   );
@@ -1579,6 +1589,39 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       .setCollisionGroups(0),
     body
   );
+
+  // Real physical internal Workbench components: each placed block gets its own child mass collider
+  // so Rapier3D computes exact composite mass, exact 3D CoM, and true 3x3 rotational inertia tensor!
+  if (wbPhys) {
+    for (const rp of wbPhys.resolvedParts) {
+      const m = Math.max(0.01, rp.rapierMass);
+      const col = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(rp.wx * 0.5, rp.wy * 0.5, rp.wz * 0.5)
+          .setTranslation(rp.x, rp.y, rp.z)
+          .setMass(m)
+          .setCollisionGroups(0),
+        body
+      );
+      wbStaticCols.push({ col, baseX: rp.x, baseY: rp.y, baseZ: rp.z });
+      if (rp.type === 'dry_ice') {
+        wbDryIceItems.push({ col, initMass: m, meltSec: rp.meltSec || 6.5 });
+        wbDryIceInitMassSum += m;
+      } else {
+        wbStaticMassSum += m;
+      }
+      if (rp.type === 'damper') {
+        wbDampers.push({
+          localPos: new THREE.Vector3(rp.x, rp.y, rp.z),
+          sliderMass: Math.max(0.05, rp.sliderRapierMass || m * 0.72),
+          stroke: rp.stroke || 0.088,
+          zRel: -(rp.stroke || 0.088) * 0.85,
+          vRel: 0,
+          prevUpVel: 0,
+          hasPrev: false,
+        });
+      }
+    }
+  }
 
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
@@ -1939,6 +1982,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const toLead = new THREE.Vector3();
   const maxPenNormal = new THREE.Vector3();
   const maxSkidUp = new THREE.Vector3();
+  const _tmpVecA = new THREE.Vector3();
+  const _tmpVecB = new THREE.Vector3();
+  const _tmpVecC = new THREE.Vector3();
   const makeScratchFrame = () => ({
     s: 0, pos: new THREE.Vector3(), yaw: 0, slope: 0, curvature: 0, bank: 0, isGap: false, widthMult: 1,
     T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(),
@@ -1965,8 +2011,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  let staticBodyMass = 3.6 + 0.8 + Math.max(0.001, curWeightMass) + Math.max(0.001, nonIceModMass);
-  let cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
+  let staticBodyMass = 3.6 + 0.8 + (wbActive ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+  let cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
 
   // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
   let nextPitSetup = null;
@@ -1999,7 +2045,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     curComY = ny;
     curComZ = nz;
     try {
-      weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+      if (wbActive && wbStaticCols.length > 0) {
+        const dx = curComX - wbBaseCom.x;
+        const dy = curComY - wbBaseCom.y;
+        const dz = curComZ - wbBaseCom.z;
+        for (const item of wbStaticCols) {
+          item.col.setTranslation({ x: item.baseX + dx, y: item.baseY + dy, z: item.baseZ + dz });
+        }
+      } else {
+        weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+      }
     } catch {}
   }
 
@@ -2034,13 +2089,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       } catch {}
     }
     try {
-      weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
-      weightCol.setMass(Math.max(0.001, curWeightMass));
+      if (!wbActive) {
+        weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+        weightCol.setMass(Math.max(0.001, curWeightMass));
+      }
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
       iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
     } catch {}
-    staticBodyMass = 3.6 + 0.8 + Math.max(0.001, curWeightMass) + Math.max(0.001, nonIceModMass);
-    cachedTotalMass = staticBodyMass + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
+    staticBodyMass = 3.6 + 0.8 + (wbActive ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+    cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
     iceOriginTime = curRaceTime || 0;
     springOriginTime = curRaceTime || 0;
     if (springRefObj && hasMod('spring')) springRefObj.fired = false;
@@ -2258,17 +2315,82 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(qThree);
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
-    // 1. Melting Ice Mass Update
+    // 1. Melting Ice Mass Update (both legacy mod & individual Workbench Dry Ice blocks!)
     let iceRemain = 1;
+    let dynIceTotal = 0;
     if (hasMod('ice') && iceCol) {
       iceRemain = Math.max(0, 1 - Math.max(0, raceTime - iceOriginTime) / MODS.ice.meltSec);
       const newIceMass = Math.max(0.05, MODS.ice.extraMass * iceRemain);
       iceCol.setMass(newIceMass);
-      cachedTotalMass = staticBodyMass + newIceMass;
+      dynIceTotal += newIceMass;
       if (modVisuals.iceMesh) {
         const sc = Math.max(0.02, Math.cbrt(iceRemain));
         modVisuals.iceMesh.scale.set(sc, sc, sc);
         modVisuals.iceMesh.visible = iceRemain > 0.03;
+      }
+    }
+    if (wbDryIceItems.length > 0) {
+      const elapsedIce = Math.max(0, raceTime - iceOriginTime);
+      let avgRem = 0;
+      for (const item of wbDryIceItems) {
+        const rem = Math.max(0.02, 1 - elapsedIce / item.meltSec);
+        const mNow = Math.max(0.03, item.initMass * rem);
+        item.col.setMass(mNow);
+        dynIceTotal += mNow;
+        avgRem += rem;
+      }
+      if (!hasMod('ice')) iceRemain = avgRem / wbDryIceItems.length;
+    }
+    if (hasMod('ice') || wbDryIceItems.length > 0) {
+      cachedTotalMass = staticBodyMass + dynIceTotal;
+    }
+
+    // 1b. Workbench Physical Anti-Phase Mass Dampers (Tamiya Mini 4WD inertia landing stabilization!)
+    if (wbDampers.length > 0 && dt > 1e-4 && dt < 0.05) {
+      for (const dm of wbDampers) {
+        // Damper world pin position & instantaneous vertical velocity along chassis upW
+        const rW = _tmpVecA.copy(dm.localPos).applyQuaternion(qThree);
+        const pinVel = _tmpVecB.crossVectors(vAng, rW).add(vLin);
+        const curUpVel = pinVel.dot(upW);
+        if (!dm.hasPrev) {
+          dm.prevUpVel = curUpVel;
+          dm.hasPrev = true;
+          continue;
+        }
+        const pinUpAccel = THREE.MathUtils.clamp((curUpVel - dm.prevUpVel) / dt, -140, 140);
+        dm.prevUpVel = curUpVel;
+        // Relative acceleration of loose sliding brass weight along steel guide pin
+        const gProj = -9.81 * upW.y;
+        const aRel = gProj - pinUpAccel - dm.vRel * 1.8;
+        dm.vRel += aRel * dt;
+        dm.zRel += dm.vRel * dt;
+
+        // End-stop anti-phase impulse transfer directly at damper's real world lever arm!
+        if (dm.zRel < -dm.stroke) {
+          dm.zRel = -dm.stroke;
+          if (dm.vRel < -0.35) {
+            const jMag = Math.min(cachedTotalMass * 2.2, dm.sliderMass * (-dm.vRel) * 1.35);
+            const ptW = _tmpVecC.copy(pThree).add(rW);
+            body.applyImpulseAtPoint(
+              { x: -upW.x * jMag, y: -upW.y * jMag, z: -upW.z * jMag },
+              { x: ptW.x, y: ptW.y, z: ptW.z },
+              true
+            );
+          }
+          dm.vRel = -dm.vRel * 0.08;
+        } else if (dm.zRel > dm.stroke) {
+          dm.zRel = dm.stroke;
+          if (dm.vRel > 0.35) {
+            const jMag = Math.min(cachedTotalMass * 2.2, dm.sliderMass * dm.vRel * 1.35);
+            const ptW = _tmpVecC.copy(pThree).add(rW);
+            body.applyImpulseAtPoint(
+              { x: upW.x * jMag, y: upW.y * jMag, z: upW.z * jMag },
+              { x: ptW.x, y: ptW.y, z: ptW.z },
+              true
+            );
+          }
+          dm.vRel = -dm.vRel * 0.08;
+        }
       }
     }
 

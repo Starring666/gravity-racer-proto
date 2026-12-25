@@ -6,15 +6,17 @@ import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=198';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=197';
+import { LATEST_BUILD } from './changelog.js?v=198';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=180';
-import { createMultiplayerManager } from './multiplayer.js?v=194';
+import { createMultiplayerManager } from './multiplayer.js?v=198';
+import { createWorkbench } from './workbench.js?v=198';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=198';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -1301,6 +1303,13 @@ function animate(now) {
   const elapsed = Math.max(0, (now - lastTime) / 1000);
   const dt = Math.min(0.05, elapsed);
   lastTime = now;
+
+  if (workbench && workbench.isOpen()) {
+    workbench.renderFrame(dt);
+    requestFrame();
+    return;
+  }
+
   let cameraMoving = false;
 
   const activeIndicesNow = getActiveCarIndices();
@@ -2899,7 +2908,7 @@ const lab = createTunnel({
   },
 });
 document.getElementById('btn-tunnel').onclick = () => {
-  if (!currentTrack || tunnel.open) return;
+  if (!currentTrack || tunnel.open || (workbench && workbench.isOpen())) return;
   if (mp && mp.isOnline && state.mode === 'racing') return;
   pitDirector.stop();
   state.keys = {};
@@ -2908,6 +2917,82 @@ document.getElementById('btn-tunnel').onclick = () => {
   const onlySlot = (mp && mp.isOnline) ? mp.mySlot : null;
   lab.open(targetSlot, state.mode !== 'garage', carEntities, onlySlot);
 };
+
+// --- Full-Screen 3D Engineering Workbench (Phase 1: Internal Bay + Mass Dampers + 15cm Drop-Test Rig) ---
+const WB_STORAGE_KEY = 'gravity_lab_workbench_builds_v1';
+function loadSavedWorkbenchBuilds() {
+  try {
+    const raw = localStorage.getItem(WB_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!Array.isArray(saved)) return;
+    saved.forEach((b, idx) => {
+      if (state.carConfigs[idx] && b && Array.isArray(b.parts)) {
+        state.carConfigs[idx].workbenchBuild = cloneWorkbenchBuild(b);
+      }
+    });
+  } catch {}
+}
+function saveWorkbenchBuilds() {
+  try {
+    const payload = state.carConfigs.map((c) => c?.workbenchBuild || null);
+    localStorage.setItem(WB_STORAGE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+loadSavedWorkbenchBuilds();
+
+let workbench = null;
+workbench = createWorkbench({
+  renderer,
+  cars: CAR_META,
+  configs: state.carConfigs,
+  getModel: (i) => garage?.get(i) || null,
+  getNightMode: () => state.nightMode,
+  onApplyAndClose(slotIdx, changed) {
+    saveWorkbenchBuilds();
+    if (mp && mp.isOnline) {
+      const myS = mp.mySlot;
+      state.focusCar = state.tuneCar = myS;
+      updateFocusCarBtn();
+      syncTuningUIFromCar();
+      if (changed && state.mode === 'garage') {
+        if (mp.isClient) {
+          mp.syncMySetup(state.carConfigs[myS]);
+          rebuildCar();
+          invalidateShadows();
+        } else if (mp.isHost) {
+          resetToGarage();
+          mp.broadcastLobby();
+        }
+      }
+      requestFrame();
+      return;
+    }
+    const active = getActiveCarIndices();
+    if (active.includes(slotIdx)) state.focusCar = state.tuneCar = slotIdx;
+    updateFocusCarBtn();
+    syncTuningUIFromCar();
+    if (changed && state.mode === 'garage') {
+      resetToGarage();
+    }
+    requestFrame();
+  },
+});
+
+document.getElementById('btn-workbench')?.addEventListener('click', () => {
+  if (!currentTrack || tunnel.open || !workbench || workbench.isOpen()) return;
+  if (mp && mp.isOnline && state.mode === 'racing') return;
+  pitDirector.stop();
+  state.keys = {};
+  if (state.paddockOpen) closePaddockOverlay();
+  const targetSlot = (mp && mp.isOnline) ? mp.mySlot : state.focusCar;
+  const onlySlot = (mp && mp.isOnline) ? mp.mySlot : null;
+  workbench.open(targetSlot, {
+    onlySlot,
+    readOnly: state.mode !== 'garage',
+  });
+  requestFrame();
+});
 
 // Capture also covers the mobile pad, whose handlers stop propagation.
 for (const event of ['click', 'input', 'keydown', 'pointerdown', 'wheel', 'resize']) {
@@ -3532,12 +3617,15 @@ const mp = createMultiplayerManager({
     if (state.mode === 'racing' && !raceComplete) return;
     const dst = state.carConfigs[slot];
     if (!dst || !cfg) return;
-    if (typeof cfg.weightMass === 'number') dst.weightMass = THREE.MathUtils.clamp(cfg.weightMass, 0, 6);
+    if (typeof cfg.weightMass === 'number') dst.weightMass = THREE.MathUtils.clamp(cfg.weightMass, 0, 24);
     if (typeof cfg.comX === 'number') dst.comX = THREE.MathUtils.clamp(cfg.comX, COM_X_MIN, COM_X_MAX);
     if (typeof cfg.comY === 'number') dst.comY = THREE.MathUtils.clamp(cfg.comY, COM_Y_MIN, COM_Y_MAX);
     if (typeof cfg.comZ === 'number') dst.comZ = THREE.MathUtils.clamp(cfg.comZ, COM_Z_MIN, COM_Z_MAX);
     if (cfg.wheel) dst.wheel = cfg.wheel;
     if (Array.isArray(cfg.mods)) dst.mods = cfg.mods.slice(0, 3);
+    if (cfg.workbenchBuild !== undefined) {
+      dst.workbenchBuild = cfg.workbenchBuild ? cloneWorkbenchBuild(cfg.workbenchBuild) : null;
+    }
     if (state.mode === 'garage') {
       rebuildCar();
       invalidateShadows();

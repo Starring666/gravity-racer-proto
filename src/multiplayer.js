@@ -452,6 +452,7 @@ export function createMultiplayerManager(callbacks) {
           comZ: cfg.comZ,
           wheel: cfg.wheel,
           mods: Array.isArray(cfg.mods) ? [...cfg.mods] : [],
+          workbenchBuild: cfg.workbenchBuild || null,
         },
       });
     }
