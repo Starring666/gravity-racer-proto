@@ -137,109 +137,120 @@ export function createMeshTopologyRadar(canvasEl, carColors) {
     const { w, h, dpr } = ensureSize();
     ctx.clearRect(0, 0, w, h);
 
+    const isNight = document.body.classList.contains('night-mode');
     const cx = w * 0.5;
     const cy = h * 0.52;
-    const rx = Math.min(w * 0.38, h * 0.96);
+    const rx = Math.min(w * 0.37, h * 0.94);
     const ry = h * 0.34;
     const online = mpState && mpState.role !== 'solo';
     const slots = mpState?.slots || [];
 
-    ctx.save();
-    // Crisp technical crosshair grid (F1 Telemetry Oscilloscope aesthetic)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = 1 * dpr;
-    ctx.beginPath();
-    ctx.moveTo(8 * dpr, cy); ctx.lineTo(w - 8 * dpr, cy);
-    ctx.moveTo(cx, 6 * dpr); ctx.lineTo(cx, h - 6 * dpr);
-    ctx.stroke();
+    const ringOuter = isNight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(21, 21, 30, 0.12)';
+    const ringInner = isNight ? 'rgba(255, 255, 255, 0.06)' : 'rgba(21, 21, 30, 0.055)';
+    const idleLink = isNight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(21, 21, 30, 0.14)';
+    const aiFill = isNight ? 'rgba(148, 163, 184, 0.52)' : 'rgba(107, 111, 126, 0.45)';
+    const nodeStroke = isNight ? 'rgba(255, 255, 255, 0.72)' : '#ffffff';
 
-    // Precision concentric ellipses
-    for (let r = 1; r <= 2; r++) {
+    ctx.save();
+    // Smooth concentric orbital tracks
+    for (let r = 1; r <= 3; r++) {
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx * (r / 2), ry * (r / 2), 0, 0, Math.PI * 2);
-      ctx.strokeStyle = r === 2 ? 'rgba(255, 255, 255, 0.11)' : 'rgba(255, 255, 255, 0.055)';
+      ctx.ellipse(cx, cy, rx * (r / 3), ry * (r / 3), 0, 0, Math.PI * 2);
+      ctx.strokeStyle = r === 3 ? ringOuter : ringInner;
       ctx.lineWidth = 1 * dpr;
       ctx.stroke();
     }
 
-    // Subtle red/teal timing scan needle
-    const sweepAng = (timeSec * 0.9) % (Math.PI * 2);
+    // Smooth radar sweep beam
+    const sweepAng = (timeSec * 0.85) % (Math.PI * 2);
     const sx = cx + Math.cos(sweepAng) * rx;
     const sy = cy + Math.sin(sweepAng) * ry;
+    const sweepGrad = ctx.createLinearGradient(cx, cy, sx, sy);
+    sweepGrad.addColorStop(0, online ? 'rgba(0, 191, 165, 0.34)' : 'rgba(225, 6, 0, 0.30)');
+    sweepGrad.addColorStop(1, 'rgba(225, 6, 0, 0)');
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(sx, sy);
-    ctx.strokeStyle = online ? 'rgba(0, 210, 190, 0.34)' : 'rgba(225, 6, 0, 0.36)';
-    ctx.lineWidth = 1.2 * dpr;
+    ctx.strokeStyle = sweepGrad;
+    ctx.lineWidth = 1.6 * dpr;
     ctx.stroke();
 
     // 5 orbital car nodes
     const nodes = [];
     for (let i = 0; i < 5; i++) {
-      const ang = -Math.PI * 0.5 + (i / 5) * Math.PI * 2;
+      const ang = -Math.PI * 0.5 + (i / 5) * Math.PI * 2 + Math.sin(timeSec * 0.4 + i) * 0.03;
       const x = cx + Math.cos(ang) * rx;
       const y = cy + Math.sin(ang) * ry;
       const sl = slots[i];
       const isHuman = !!(online && sl && sl.peerId);
       const isHost = !!(online && sl && sl.isHost);
-      nodes.push({ idx: i, x, y, isHuman, isHost, color: carColors[i] || '#e2e8f0' });
+      nodes.push({ idx: i, x, y, isHuman, isHost, color: carColors[i] || '#15151e' });
     }
 
-    // Straight crisp telemetry vectors from Host hub to each car node
+    // Smooth curved Bezier telemetry links
     const hostNode = nodes.find((n) => n.isHost) || { x: cx, y: cy };
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (online && n.isHost) continue;
+      const mx = (hostNode.x + n.x) * 0.5;
+      const my = (hostNode.y + n.y) * 0.5 - 10 * dpr;
 
       ctx.beginPath();
       ctx.moveTo(hostNode.x, hostNode.y);
-      ctx.lineTo(n.x, n.y);
+      ctx.quadraticCurveTo(mx, my, n.x, n.y);
       if (n.isHuman) {
         ctx.setLineDash([]);
-        ctx.strokeStyle = 'rgba(0, 210, 190, 0.55)';
-        ctx.lineWidth = 1.3 * dpr;
+        ctx.strokeStyle = 'rgba(0, 191, 165, 0.65)';
+        ctx.lineWidth = 1.6 * dpr;
       } else {
-        ctx.setLineDash([2.5 * dpr, 3.5 * dpr]);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.setLineDash([3 * dpr, 4 * dpr]);
+        ctx.strokeStyle = idleLink;
         ctx.lineWidth = 1 * dpr;
       }
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Sharp square data packet travelling on active links
+      // Smooth dot pulse along active telemetry arcs
       if (n.isHuman || !online) {
-        const t = (timeSec * (n.isHuman ? 0.85 : 0.36) + i * 0.2) % 1;
-        const px = hostNode.x + (n.x - hostNode.x) * t;
-        const py = hostNode.y + (n.y - hostNode.y) * t;
-        const sz = (n.isHuman ? 3.2 : 2.0) * dpr;
-        ctx.fillStyle = n.isHuman ? '#00d2be' : 'rgba(225, 6, 0, 0.65)';
-        ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
+        const t = (timeSec * (n.isHuman ? 0.78 : 0.34) + i * 0.2) % 1;
+        const omt = 1 - t;
+        const px = omt * omt * hostNode.x + 2 * omt * t * mx + t * t * n.x;
+        const py = omt * omt * hostNode.y + 2 * omt * t * my + t * t * n.y;
+        ctx.beginPath();
+        ctx.arc(px, py, (n.isHuman ? 2.5 : 1.8) * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = n.isHuman ? '#00bfa5' : 'rgba(225, 6, 0, 0.65)';
+        ctx.fill();
       }
     }
 
-    // Center telemetry hub diamond
-    const hsz = 3.2 * dpr;
-    ctx.fillStyle = online ? '#00d2be' : '#e10600';
-    ctx.fillRect(cx - hsz, cy - hsz, hsz * 2, hsz * 2);
+    // Center telemetry hub
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.4 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = online ? '#00bfa5' : '#e10600';
+    ctx.fill();
 
-    // Draw the 5 car nodes (machined square technical markers)
+    // Smooth circular car nodes with F1 red focus halo
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const isFocused = i === focusedSlot;
-      const s = (n.isHost ? 4.4 : n.isHuman ? 3.8 : 2.8) * dpr;
+      const baseR = (n.isHost ? 5.0 : n.isHuman ? 4.4 : 3.5) * dpr;
 
       if (isFocused) {
-        const os = s + 4.5 * dpr;
-        ctx.strokeStyle = '#e10600';
-        ctx.lineWidth = 1.2 * dpr;
-        ctx.strokeRect(n.x - os, n.y - os, os * 2, os * 2);
+        const pulse = 1 + 0.18 * Math.sin(timeSec * 3.5);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, baseR * 2.0 * pulse, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(225, 6, 0, 0.65)';
+        ctx.lineWidth = 1.4 * dpr;
+        ctx.stroke();
       }
 
-      ctx.fillStyle = n.isHuman ? n.color : 'rgba(148, 163, 184, 0.42)';
-      ctx.fillRect(n.x - s, n.y - s, s * 2, s * 2);
-      ctx.strokeStyle = isFocused ? '#ffffff' : 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 1 * dpr;
-      ctx.strokeRect(n.x - s, n.y - s, s * 2, s * 2);
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, baseR, 0, Math.PI * 2);
+      ctx.fillStyle = n.isHuman ? n.color : aiFill;
+      ctx.fill();
+      ctx.strokeStyle = isFocused ? '#e10600' : nodeStroke;
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.stroke();
     }
     ctx.restore();
   }

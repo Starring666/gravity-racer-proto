@@ -9,7 +9,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=191';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=195';
+import { LATEST_BUILD } from './changelog.js?v=196';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -21,7 +21,7 @@ import {
   createArCarPins,
   scrambleDecode,
   playTactileClick,
-} from './paddockUi.js?v=195';
+} from './paddockUi.js?v=196';
 
 const f1Strategist = createF1Strategist();
 const dynamicCom = createDynamicComController();
@@ -191,6 +191,7 @@ for (const sl of nightSkyLights) {
 function applyDayNightMode() {
   invalidateShadows();
   const isNight = !!state.nightMode;
+  document.body.classList.toggle('night-mode', isNight);
   sunlitGallery.setNightMode(isNight);
   if (currentTrack && currentTrack.setNightMode) {
     currentTrack.setNightMode(isNight);
