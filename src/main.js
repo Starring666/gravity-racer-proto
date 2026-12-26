@@ -2,21 +2,21 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=194';
+import { createTunnel } from './tunnel.js?v=212';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=211';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
-import { GhostSystem } from './ghost.js?v=211';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=212';
+import { GhostSystem } from './ghost.js?v=212';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=211';
+import { LATEST_BUILD } from './changelog.js?v=212';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
-import { createWorkbench } from './workbench.js?v=200';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=200';
+import { createWorkbench } from './workbench.js?v=212';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=212';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -1309,8 +1309,7 @@ function animate(now) {
   lastTime = now;
 
   if (workbench && workbench.isOpen()) {
-    workbench.renderFrame(dt);
-    requestFrame();
+    if (workbench.renderFrame(dt)) requestFrame();
     return;
   }
 
@@ -1378,6 +1377,7 @@ function animate(now) {
       const ent = carEntities[idx];
       const rs = carRaceStates[idx];
       if (!ent || !rs || rs.status !== 'racing' || !rs.telemetry) continue;
+      if (ent.fixedBallast) continue;
       dynamicCom.updateCar({
         idx,
         dt,
@@ -2548,7 +2548,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
-  if (tunnel.open) return;
+  if (workbench?.isOpen() || tunnel.open) return;
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
     if (e.code === 'Escape' && state.paddockOpen) {
@@ -2946,11 +2946,11 @@ function saveWorkbenchBuilds() {
 loadSavedWorkbenchBuilds();
 
 workbench = createWorkbench({
+  requestFrame, getTrack:idx=>({...currentTrack,spline:carSpline(idx)}), getTrackName:()=>TRACK_META[state.trackId].name, getScene:()=>scene,
   renderer,
   cars: CAR_META,
   configs: state.carConfigs,
   getModel: (i) => garage?.get(i) || null,
-  getNightMode: () => state.nightMode,
   onApplyAndClose(slotIdx, changed) {
     saveWorkbenchBuilds();
     if (mp && mp.isOnline) {

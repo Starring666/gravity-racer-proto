@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EXTERNAL_HARDPOINTS, EXTERNAL_MATERIALS, cellToLocalCenter } from './workbenchData.js?v=200';
+import { EXTERNAL_HARDPOINTS, EXTERNAL_MATERIALS, springCells, cellToLocalCenter } from './workbenchData.js?v=212';
 
 /**
  * Builds an authentic 3D mesh for any Phase 3 custom fabricated external part.
@@ -11,7 +11,7 @@ export function buildExternalPartMesh(ext, options = {}) {
   if (!hp) return null;
   const matSpec = EXTERNAL_MATERIALS[ext.material] || EXTERNAL_MATERIALS.carbon;
   const root = new THREE.Group();
-  root.position.set(hp.pos[0], hp.pos[1], hp.pos[2]);
+  root.position.set(ext.x ?? hp.pos[0], ext.y ?? hp.pos[1], ext.z ?? hp.pos[2]);
   root.userData.mountId = ext.mountId;
   root.userData.extType = ext.type;
 
@@ -46,13 +46,22 @@ export function buildExternalPartMesh(ext, options = {}) {
     // Sculpted pivoting blade (swings outward around hinge on overtake impulse!)
     const pivot = new THREE.Group();
     const len = ext.length || 0.58;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(len, 0.115, 0.022), bladeMat);
+    const shape=new THREE.Shape();
+    const h=(ext.height||.115)/2, tip=h*(ext.tip||1);
+    shape.moveTo(-len/2,-tip);
+    shape.lineTo(len/2,-h);
+    shape.lineTo(len/2,h);
+    shape.lineTo(-len/2,tip);
+    shape.closePath();
+    const panel=new THREE.ExtrudeGeometry(shape,{depth:.018,bevelSegments:2,bevelThickness:.003,bevelSize:.003});
+    panel.translate(0,0,-.009);
+    const blade=new THREE.Mesh(panel,bladeMat);
     blade.position.set(-len * 0.48, 0, side * 0.022);
     blade.castShadow = true;
     pivot.add(blade);
 
     // Subtle resting/preview swing angle on Workbench if requested
-    const previewRad = options.previewOpen ? ((ext.angleDeg || 32) * Math.PI) / 180 * 0.45 : 0.05;
+    const previewRad = options.previewOpen ? ((ext.angleDeg || 32) * Math.PI) / 180 + .05 : 0.05;
     pivot.rotation.y = side * previewRad;
     root.add(pivot);
     root.userData.paddlePivot = pivot;
@@ -60,7 +69,7 @@ export function buildExternalPartMesh(ext, options = {}) {
 
     // Internal spring-housing box inside the chassis bay (visually showing the real space trade-off!)
     if (options.showSpringHousing && typeof hp.bayCells === 'function') {
-      const cells = hp.bayCells(ext.preload || 2);
+      const cells = springCells(ext);
       const boxMat = new THREE.MeshPhysicalMaterial({
         color: 0x334155,
         metalness: 0.65,
@@ -70,7 +79,7 @@ export function buildExternalPartMesh(ext, options = {}) {
       for (const [cx, cy, cz] of cells) {
         const local = cellToLocalCenter(cx, cy, cz);
         const hBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.125, 0.22), boxMat);
-        hBox.position.set(local.x - hp.pos[0], local.y - hp.pos[1], local.z - hp.pos[2]);
+        hBox.position.set(local.x*options.fit.x-root.position.x, local.y-root.position.y, local.z*options.fit.z-root.position.z);
         const cCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.135, 14), coilMat);
         cCyl.position.copy(hBox.position);
         root.add(hBox, cCyl);
@@ -122,7 +131,7 @@ export function buildExternalPartMesh(ext, options = {}) {
     const isFront = ext.mountId === 'front_lip';
     const span = ext.span || 0.95;
     const chord = ext.chord || 0.30;
-    const aoaRad = ((ext.aoaDeg || 12) * Math.PI) / 180;
+    const aoaRad = ((ext.aoaDeg ?? 12) * Math.PI) / 180;
 
     const foilMat = new THREE.MeshPhysicalMaterial({
       color: matSpec.colorHex,

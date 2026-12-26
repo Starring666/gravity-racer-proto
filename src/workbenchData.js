@@ -160,7 +160,7 @@ export function normalizeUndercarriage(uc) {
     const isFront = i < 2;
     return {
       toeDeg: isFront ? clamp(src.toeDeg, -3.5, 3.5) : 0,
-      camberDeg: clamp(src.camberDeg, -6.0, 6.0),
+      camberDeg: clamp(src.camberDeg, -12, 12),
       liftMm: isFront ? clamp(src.liftMm, 0, 2.5) : 0,
       treadWidth: clamp(src.treadWidth !== undefined ? src.treadWidth : 1.0, 0.55, 1.25),
       diameterScale: clamp(src.diameterScale !== undefined ? src.diameterScale : 1.0, 0.84, 1.12),
@@ -285,11 +285,14 @@ export function createDefaultExternalForMount(mountId) {
   return null;
 }
 
+export function paddleArea(ext) {
+  return (ext.height || .115)/.115 * (1+(ext.tip || 1))/2;
+}
 export function getExternalGrams(ext) {
   if (!ext) return 0;
   const mat = EXTERNAL_MATERIALS[ext.material] || EXTERNAL_MATERIALS.carbon;
   if (ext.type === 'spring_paddle') {
-    return (1.6 + ext.length * 1.8 + ext.preload * 0.9) * mat.gramsMult;
+    return (1.6 + ext.length * 1.8 * paddleArea(ext) + ext.preload * 0.9) * mat.gramsMult;
   }
   if (ext.type === 'guide_roller') {
     return 2.4 * mat.gramsMult;
@@ -309,13 +312,18 @@ export function getExternalGrams(ext) {
 /**
  * Returns internal bay cells consumed by external actuators (e.g. Spring Paddle internal spring housing!)
  */
+export function springCells(ext) {
+  const offset=Math.max(-1,Math.min(2,ext.station|0));
+  return EXTERNAL_HARDPOINTS[ext.mountId].bayCells(ext.preload||2).map(([x,y,z])=>[x+offset,y,z]);
+}
+
 export function getReservedBayCellsFromExternals(externals) {
   const reserved = new Map(); // cellKey -> mountId
   if (!Array.isArray(externals)) return reserved;
   for (const ext of externals) {
     const hp = EXTERNAL_HARDPOINTS[ext.mountId];
     if (hp && typeof hp.bayCells === 'function') {
-      const cells = hp.bayCells(ext.preload || 2);
+      const cells = springCells(ext);
       for (const [cx, cy, cz] of cells) {
         reserved.set(cellKey(cx, cy, cz), ext.mountId);
       }
@@ -339,18 +347,25 @@ export function cellToLocalCenter(ix, iy, iz) {
   };
 }
 
+// Trim stock on three axes within its reserved mounting footprint.
+export function cutDimensions(part) {
+  return ['cutX','cutY','cutZ'].map(key=>part.type==='damper' ? 1 :
+    Math.max(.15,Math.min(1,Number(part[key])||1)));
+}
+
 export function partToLocalBox(part) {
   const [dx, dy, dz] = getPartSpan(part.type, part.rot || 0);
+  const [sx,sy,sz]=cutDimensions(part);
   const cx = BAY_GRID.originX + (part.ix + (dx - 1) * 0.5) * BAY_GRID.cellX;
   const cy = BAY_GRID.originY + (part.iy + (dy - 1) * 0.5) * BAY_GRID.cellY;
   const cz = BAY_GRID.originZ + (part.iz + (dz - 1) * 0.5) * BAY_GRID.cellZ;
   return {
-    x: cx,
-    y: cy,
-    z: cz,
-    wx: dx * BAY_GRID.cellX * 0.90,
-    wy: dy * BAY_GRID.cellY * 0.88,
-    wz: dz * BAY_GRID.cellZ * 0.90,
+    x: cx + Math.max(-1,Math.min(1,Number(part.biasX)||0))*(1-sx)*dx*BAY_GRID.cellX*.45,
+    y: cy - dy*BAY_GRID.cellY*.44*(1-sy),
+    z: cz + Math.max(-1,Math.min(1,Number(part.biasZ)||0))*(1-sz)*dz*BAY_GRID.cellZ*.45,
+    wx: sx * dx * BAY_GRID.cellX * 0.90,
+    wy: sy * dy * BAY_GRID.cellY * 0.88,
+    wz: sz * dz * BAY_GRID.cellZ * 0.90,
   };
 }
 
@@ -414,7 +429,7 @@ export function canMountExternal(build, ext) {
   if (!hp.allowed.includes(ext.type)) return { ok: false, reason: '该位置不支持此结构件' };
   if (typeof hp.bayCells === 'function') {
     const occ = buildOccupancyMap(build?.parts || []);
-    const cells = hp.bayCells(ext.preload || 2);
+    const cells = springCells(ext);
     for (const [cx, cy, cz] of cells) {
       if (occ.has(cellKey(cx, cy, cz))) {
         return {
@@ -442,8 +457,8 @@ export function computeWheelCraftPhysics(uc, wheelIdx) {
   const w = u.wheels[wheelIdx] || u.wheels[0];
   const lube = LUBE_TYPES[u.lube] || LUBE_TYPES.none;
 
-  // Polish reduces microscopic axle burrs: 0% -> 1.18x stock friction, 100% -> 0.58x mirror chrome
-  const polishMult = 1.18 - (u.polish / 100) * 0.60;
+  // Polish reduces microscopic axle burrs: 0% -> 1x stock friction, 100% -> 0.58x mirror chrome
+  const polishMult = 1 - (u.polish / 100) * 0.42;
   // Optimal cant/camber ~2.5° keeps wheel hub off chassis wall (-18% scrub); >5° starts binding slightly
   const absCamb = Math.abs(w.camberDeg);
   const camberHubMult = absCamb <= 3.2
@@ -454,7 +469,7 @@ export function computeWheelCraftPhysics(uc, wheelIdx) {
   // Rotational inertia scales as m * r^2 ~ treadWidth * diameterScale^4
   const rotInertiaMult = Math.max(0.35, w.treadWidth * Math.pow(w.diameterScale, 3.6));
   // Effective rolling resistance multiplier relative to stock wheel
-  const rollDragMult = Math.max(0.26, polishMult * lube.dragMult * camberHubMult * treadRollMult);
+  const rollDragMult = Math.max(0.26, polishMult * lube.dragMult * camberHubMult * treadRollMult + Math.abs(w.toeDeg)*.08);
   // Lateral grip scales with treadWidth & drops slightly at high camber
   const latGripMult = Math.max(0.45, (0.62 + w.treadWidth * 0.38) * (1.0 - Math.max(0, absCamb - 2.0) * 0.045));
   // Tire wear rate increases when shaved ultra-narrow
@@ -484,7 +499,7 @@ export function computeWheelCraftPhysics(uc, wheelIdx) {
 /**
  * Exact composite rigid-body, undercarriage & external fabrication physics calculation
  */
-export function computeBuildPhysics(build) {
+export function computeBuildPhysics(build, fit={x:1,z:1}) {
   const parts = Array.isArray(build?.parts) ? build.parts : [];
   const externals = Array.isArray(build?.externals) ? build.externals : [];
   const uc = normalizeUndercarriage(build?.undercarriage);
@@ -501,7 +516,7 @@ export function computeBuildPhysics(build) {
   let frontGrounded = 0;
   for (let i = 0; i < 2; i++) {
     if (!wheelCraft[i].isLifted) {
-      railSteerDeg += uc.wheels[i].toeDeg;
+      railSteerDeg -= WHEEL_SLOTS[i].side * uc.wheels[i].toeDeg;
       frontGrounded++;
     }
   }
@@ -532,9 +547,10 @@ export function computeBuildPhysics(build) {
     const spec = WORKBENCH_PARTS[p.type];
     if (!spec) continue;
     const box = partToLocalBox(p);
+    box.x*=fit.x; box.z*=fit.z; box.wx*=fit.x; box.wz*=fit.z;
     const [dx, dy, dz] = getPartSpan(p.type, p.rot || 0);
     occupiedCells += dx * dy * dz;
-    const g = spec.grams;
+    const g = cutDimensions(p).reduce((g,v)=>g*v,spec.grams);
     addedGrams += g;
     sumMX += g * box.x;
     sumMY += g * box.y;
@@ -579,7 +595,7 @@ export function computeBuildPhysics(build) {
     if (!hp) continue;
     const g = getExternalGrams(ext);
     externalGrams += g;
-    const [ex, ey, ez] = hp.pos;
+    const [ex,ey,ez]=[(hp.pos[0]+(ext.type==='spring_paddle'?(ext.station|0)*BAY_GRID.cellX:0))*fit.x,hp.pos[1],hp.pos[2]*fit.z];
     sumMX += g * ex;
     sumMY += g * ey;
     sumMZ += g * ez;
@@ -605,8 +621,8 @@ export function computeBuildPhysics(build) {
       aeroDragDelta += item.dragDelta;
     } else if (ext.type === 'spring_paddle') {
       paddleCount++;
-      item.dragDelta = 0.018 + (ext.length - 0.35) * 0.065;
-      item.impulsePower = (26 + ext.length * 42) * (0.65 + ext.preload * 0.28) * (mat.stiffness || 1.0);
+      item.dragDelta = (.018+(ext.length-.35)*.065)*paddleArea(ext);
+      item.impulsePower = Math.sin(ext.angleDeg*Math.PI/180)/.53 * Math.sqrt(paddleArea(ext)) * (26 + ext.length * 42) * (0.65 + ext.preload * 0.28) * (mat.stiffness || 1.0);
       aeroDragDelta += item.dragDelta;
     } else if (ext.type === 'guide_roller') {
       totalRollerCount++;
@@ -717,6 +733,8 @@ export function cloneWorkbenchBuild(build) {
           ix: p.ix | 0,
           iy: p.iy | 0,
           iz: p.iz | 0,
+          biasX:p.biasX,biasZ:p.biasZ,
+          cutX:p.cutX,cutY:p.cutY,cutZ:p.cutZ,
           rot: (p.rot | 0) & 1,
         }))
       : [],
@@ -734,7 +752,7 @@ export function hasCustomWorkbenchBuild(build) {
   if (build.undercarriage) {
     const u = normalizeUndercarriage(build.undercarriage);
     if (u.polish > 0 || u.lube !== 'none') return true;
-    if (u.wheels.some((w) => Math.abs(w.toeDeg) > 0.05 || Math.abs(w.camberDeg) > 0.05 || w.liftMm > 0.05 || Math.abs(w.treadWidth - 1) > 0.02 || Math.abs(w.diameterScale - 1) > 0.02)) {
+    if (u.wheels.some((w) => Math.abs(w.toeDeg) > 0.0001 || Math.abs(w.camberDeg) > 0.0001 || w.liftMm > 0.0001 || Math.abs(w.treadWidth - 1) > 0.0001 || Math.abs(w.diameterScale - 1) > 0.0001)) {
       return true;
     }
   }
@@ -872,7 +890,7 @@ export function encodeBlueprint(build) {
   const compact = {
     v: 2,
     r: build.rulesMode === 'sandbox' ? 1 : 0,
-    p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0]),
+    p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0]),
     u: [u.polish, u.lube, u.wheels.map((w) => [w.toeDeg, w.camberDeg, w.liftMm, w.treadWidth, w.diameterScale])],
     e: (build.externals || []).map((x) => ({ ...x })),
   };
@@ -905,6 +923,8 @@ export function decodeBlueprint(code) {
         ix: Number(item[1]) | 0,
         iy: Number(item[2]) | 0,
         iz: Number(item[3]) | 0,
+        biasX:item[8],biasZ:item[9],
+        cutX:item[5],cutY:item[6],cutZ:item[7],
         rot: (Number(item[4]) || 0) & 1,
       };
       if (canPlacePart(parts, cand, null, externals).ok) parts.push(cand);

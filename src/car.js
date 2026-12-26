@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=200';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=200';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=212';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=212';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1465,10 +1465,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const initialWheel = wheelSpec.id;
   // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组；支持进站热切换！）
-  let activeMods = Array.isArray(config.mods)
-    ? config.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3)
-    : (config.mod && config.mod !== 'none' && MODS[config.mod] ? [config.mod] : []);
-  const hasMod = (id) => activeMods.includes(id);
+  const customDoor=config.workbenchBuild?.externals?.some(p=>p.type==='spring_paddle');
+  const compatibleMods = mods => mods.filter(id =>
+    id && id !== 'none' && MODS[id] && !(id === 'doors' && customDoor)).slice(0, 3);
+  let activeMods = compatibleMods(Array.isArray(config.mods) ? config.mods : [config.mod]);
+  const hasMod = id => activeMods.includes(id);
   let totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
   let nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
   let curWeightMass = config.weightMass;
@@ -1561,12 +1562,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   // Pre-create lightweight mass-only colliders (collisionGroups = 0) so mid-race Pit-Stop Re-Tuning NEVER creates/destroys Rapier colliders!
   const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
-  const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild) : null;
+  const bayFit={x:profile.length/3.32,z:profile.width/1.56};
+  const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
+  const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
+  if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.length > 0));
   const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
   const wbDryIceItems = [];  // { col, initMass, meltSec }
   const wbDampers = [];      // { localPos, sliderMass, stroke, zRel, vRel, prevUpVel, hasPrev }
   const wbPaddleVisuals = []; // { pivot, side, ext }
+  const wearFactor=wbPhys?wbPhys.wheelCraft.reduce((sum,w)=>sum+w.wearMult,0)/4:1;
   let wbPaddleCooldown = 0;
   let wbPaddleTimer = 0;
   let wbPaddleDir = 1;
@@ -1576,10 +1581,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const wbBaseCom = wbPhys ? { x: wbPhys.com.x, y: wbPhys.com.y, z: wbPhys.com.z } : { x: curComX, y: curComY, z: curComZ };
 
   // Phase 2: Apply 3-Wheel Lift physically to front wheel anchors so lifted wheel does not touch flat track!
+  if(wbHasMassParts) {
+    curWeightMass=wbPhys.rapierBallastMass;
+    curComX=wbPhys.com.x; curComY=wbPhys.com.y; curComZ=wbPhys.com.z;
+  }
   if (wbPhys && wbPhys.wheelCraft) {
     for (let i = 0; i < 4; i++) {
-      if (wbPhys.wheelCraft[i].isLifted && wheelAnchors[i]) {
-        wheelAnchors[i].y += wbPhys.wheelCraft[i].liftUnits * 1.65;
+      if (wheelAnchors[i]) {
+        wheelAnchors[i].y += wbPhys.wheelCraft[i].liftUnits;
       }
     }
   }
@@ -1960,6 +1969,23 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
   ];
   let wheelSpin = 0;
+  const baseSizes = wheelMeshes.map((_, i) => wheelSize(i, initialWheel));
+  let mountedSizes = baseSizes;
+  // Local X is forward. Positive toe points inward and positive camber
+  // tilts the top outward. Roll is last so neither setting spins with the rim.
+  function fitWheel(i, craft, rotation, spin=0) {
+    const wheel=wheelMeshes[i], side=i%2 ? 1 : -1;
+    const base=baseSizes[i], size=mountedSizes[i];
+    const diameter=craft?.diameterScale ?? 1;
+    const radial=size.radius/base.radius*diameter;
+    wheel.scale.set(radial,radial,size.half/base.half*(craft?.treadWidth ?? 1));
+    wheel.quaternion.copy(rotation);
+    if(craft) {
+      wheel.rotateY(side*craft.toeRad);
+      wheel.rotateX(side*craft.camberRad);
+    }
+    wheel.rotateZ(-spin * wheelSpec.radius/(size.radius*diameter));
+  }
 
   // Sub-frame interpolation + AAA visual anti-jitter decoupling state (works for player car AND all opponent cars!)
   const prevPos = startPos.clone();
@@ -2048,7 +2074,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  let staticBodyMass = 3.6 + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+  let staticBodyMass = 3.6 + wheelMassDelta + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
   let cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
 
   // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
@@ -2064,7 +2090,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (setup.comY !== undefined && Math.abs(setup.comY - curComY) > 1e-3) return true;
     if (setup.comZ !== undefined && Math.abs(setup.comZ - curComZ) > 1e-3) return true;
     if (Array.isArray(setup.mods)) {
-      const nextMods = setup.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3);
+      const nextMods = compatibleMods(setup.mods);
       if (nextMods.length !== activeMods.length) return true;
       for (let i = 0; i < nextMods.length; i++) {
         if (nextMods[i] !== activeMods[i]) return true;
@@ -2104,6 +2130,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (setup.wheel && WHEELS[setup.wheel]) {
       wheelSpec = WHEELS[setup.wheel];
       curWheelId = wheelSpec.id;
+      mountedSizes = wheelMeshes.map((_, i) => wheelSize(i, curWheelId));
       for (const band of bands) band.material = bandMaterial(curWheelId);
       compoundWearRate = curWheelId === 'ceramic' ? 1.35 : curWheelId === 'monster' ? 0.65 : 1.0;
       if (!facet) {
@@ -2114,7 +2141,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
     if (Array.isArray(setup.mods)) {
-      activeMods = setup.mods.filter((id) => id && id !== 'none' && MODS[id]).slice(0, 3);
+      activeMods = compatibleMods(setup.mods);
       totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
       nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
       isSoap = hasMod('soap');
@@ -2133,7 +2160,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
       iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
     } catch {}
-    staticBodyMass = 3.6 + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+    staticBodyMass = 3.6 + wheelMassDelta + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
     cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
     iceOriginTime = curRaceTime || 0;
     springOriginTime = curRaceTime || 0;
@@ -2194,8 +2221,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
       const lift = facet ? facet.radii[i] - wheelSpec.radius : wheelVisualLift;
       wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
-      wheelMeshes[i].quaternion.copy(visualQuat);
-      wheelMeshes[i].rotateZ(facet?.radii[i] ? -wheelSpin * wheelSpec.radius / facet.radii[i] : -wheelSpin);
+      const craft=wbPhys?.wheelCraft[i];
+      if(craft) wheelMeshes[i].position.addScaledVector(upW,lift*(craft.diameterScale-1));
+      fitWheel(i,craft,visualQuat,wheelSpin);
     }
 
     // Update soft underbody contact AO shadow right beneath the tires (fades smoothly when airborne!)
@@ -2304,8 +2332,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
       const lift = facet ? facet.radii[i] - wheelSpec.radius : wheelVisualLift;
       wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
-      wheelMeshes[i].quaternion.copy(visualQuat);
-      wheelMeshes[i].rotateZ(facet?.radii[i] ? -wheelSpin * wheelSpec.radius / facet.radii[i] : -wheelSpin);
+      const craft=wbPhys?.wheelCraft[i];
+      if(craft) wheelMeshes[i].position.addScaledVector(upW,lift*(craft.diameterScale-1));
+      fitWheel(i,craft,visualQuat,wheelSpin);
     }
 
     const gCnt = _telOut.groundedCount || 0;
@@ -2434,7 +2463,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const mass = cachedTotalMass;
     const speed = vLin.length();
     const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
-    const maxRay = wheelSpec.restLen + wheelSpec.radius;
+
 
     // 2. Timed Spring Booster
     if (hasMod('spring') && !springFiredRef.fired && (raceTime - springOriginTime) >= MODS.spring.triggerSec) {
@@ -2457,6 +2486,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
 
     for (let i = 0; i < 4; i++) {
+      const tyreRadius=wheelSpec.radius*(wbPhys?.wheelCraft[i].diameterScale ?? 1);
+      const maxRay=wheelSpec.restLen+tyreRadius;
       anchorW.copy(wheelAnchors[i]).applyQuaternion(qThree).add(pThree);
 
       let hasHit = false;
@@ -2499,7 +2530,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (hasHit) {
         groundedCount++;
         wheelState[i].grounded = true;
-        wheelState[i].dist = Math.max(0.01, toi - wheelSpec.radius);
+        wheelState[i].dist = Math.max(0.01, toi - tyreRadius);
 
         // 压缩量严格限制在真实悬架行程 restLen 内，单轮最大支撑力按车重合理限幅，彻底杜绝弹簧过冲变弹射器！
         const compression = Math.min(wheelSpec.restLen, Math.max(0, maxRay - toi));
@@ -2546,7 +2577,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const maxLatF = Fn * slideMu;
         // Phase 2: Real Rail-Riding Steer (front axle toe smoothly guides car onto chosen wall!)
         const railSteerF = (wCraft && i < 2 && Math.abs(wCraft.toeRad) > 0.003 && pitState === 'none')
-          ? THREE.MathUtils.clamp(Fn * Math.sin(wCraft.toeRad) * 0.45, -maxLatF * 0.6, maxLatF * 0.6)
+          ? THREE.MathUtils.clamp((i===0?1:-1)*Fn * Math.sin(wCraft.toeRad) * 0.45, -maxLatF * 0.6, maxLatF * 0.6)
           : 0;
         const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu + railSteerF, -maxLatF, maxLatF);
         // Phase 2: Real axle polish + lube (graphite break-in vs oil dust decay) + camber hub-scrub + shaved tread roll drag
@@ -3079,12 +3110,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (wbPaddleVisuals.length > 0) {
       if (wbPaddleCooldown > 0) wbPaddleCooldown = Math.max(0, wbPaddleCooldown - dt);
       const primaryPaddle = wbPaddleVisuals[0].ext;
+      const power=wbPaddleVisuals.length===2
+        ? (primaryPaddle.impulsePower+wbPaddleVisuals[1].ext.impulsePower)/2 : primaryPaddle.impulsePower;
       const trig = primaryPaddle.trigger || 'draft';
 
       if (trig === 'timed' && !wbTimedPaddleFired && raceTime >= 2.5 && pitState === 'none' && groundedCount >= 2) {
         wbTimedPaddleFired = true;
         wbPaddleTimer = 0.55;
-        const fwdImp = Math.min(mass * 16, primaryPaddle.impulsePower * 1.15);
+        const fwdImp = Math.min(mass * 16, power * 1.15);
         body.applyImpulse({ x: fwdW.x * fwdImp, y: fwdW.y * fwdImp, z: fwdW.z * fwdImp }, true);
       } else if (trig !== 'timed' && pitState === 'none' && wbPaddleTimer <= 0 && wbPaddleCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
         const maxDist = trig === 'draft' ? 5.2 : 3.45;
@@ -3103,7 +3136,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             wbPaddleDir = spaceRight >= spaceLeft ? 1 : -1;
             wbPaddleTimer = 0.55;
             wbPaddleCooldown = 3.8;
-            const latImp = wbPaddleDir * Math.min(mass * 14.5, (primaryPaddle.impulsePower || 48) * 0.24 * mass);
+            const latImp = wbPaddleDir * Math.min(mass * 14.5, (power || 48) * 0.24 * mass);
             body.applyImpulse({ x: trackFrame.R.x * latImp, y: trackFrame.R.y * latImp, z: trackFrame.R.z * latImp }, true);
             break;
           }
@@ -3297,7 +3330,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         }
         const cleanAirBonus = Math.min(1.0, cleanAirTime / 8.0); // 0..1
         const freshAirWearMult = draftFactor < 0.05 ? (0.80 - 0.10 * cleanAirBonus) : 1.0;
-        const wearDelta = speed * dt * 0.000145 * compoundWearRate * freshAirWearMult * (1.0 + turnPenalty + slidePenalty + wallPenalty);
+        const wearDelta = speed * dt * 0.000145 * wearFactor * compoundWearRate * freshAirWearMult * (1.0 + turnPenalty + slidePenalty + wallPenalty);
         tireWear = Math.max(0.0, tireWear - wearDelta);
       }
 
@@ -3639,7 +3672,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     body,
     rootGroup,
     wheelMeshes,
-    wheelAnchors, wheelSize, bandMaterial, contactShadowMesh,
+    wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),
     get pitDuration() { return pitStopDuration; },
     get pitRemaining() { return pitStopTimer; },
@@ -3654,6 +3687,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     syncPose,
     applyRemoteSnapshot,
     syncRemotePose,
+    fixedBallast: wbHasMassParts,
     applyForces,
     requestPit(flag) {
       if (pitState === 'none') pitRequested = !!flag;
