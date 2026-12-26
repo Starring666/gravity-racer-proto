@@ -1,8 +1,9 @@
+import { cityPoints } from './cityCircuit.js?v=210';
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
-import { buildLasVegasMetropolis } from './vegasCity.js?v=209';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=209';
+import { buildLasVegasMetropolis } from './vegasCity.js?v=210';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=210';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -404,12 +405,12 @@ export const TRACK_META = {
     desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
   },
   vegas: {
-    name: '拉斯维加斯都市 GP (Vegas Strip)',
-    desc: '基于无断崖重力五圈环道打造的动态拉斯维加斯大道：12+ 独立原创地标建筑（三翼 Y 型 MGM 翡翠塔、7 段真弧形 Wynn、童话城堡 Excalibur、纽约天际线、90m 云霄塔、威尼斯钟楼、弗里蒙特滚动霓虹穹顶）+ 空中单轨列车、编舞百乐宫喷泉与夜空探照光束！',
+    name: '拉斯维加斯 · 星幕大道',
+    desc: '600m × 5 圈。穿过酒店天廊，沿球幕剧场俯冲，经音乐喷泉旁的低位连弯，穿过灯廊重返主直道。',
   },
   tokyo: {
-    name: '东京都市 GP (1200m 立体 8 字 + 360° 回环)',
-    desc: '2.0 倍无断崖长度（1200m）原创高复杂度东京立体街道赛（4 倍车宽安全！）：丸之内直冲穿楼而过（Gate Tower 贯通）→ 360° 霓虹竖直大回环 → 涩谷/歌舞伎町急弯与连续 S 弯 → 六本木东京塔下穿立交 → お台场海滨发夹弯 → 彩虹大桥 40m 高空 90° 立体 8 字跨越回到 P 房，搭配 14 种完全不重复的东京地标建筑与新干线/樱花雨动态景致！',
+    name: '东京 · 云上环线',
+    desc: '1200m × 5 圈。从丸之内高层穿楼出发，沿城市天际线下降，在铁路下方与新干线交错，穿过低区商街再爬升回到云端。',
   },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
@@ -425,9 +426,10 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds);
-  const pts = id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
+  const city = id === 'tokyo' || id === 'vegas';
+  const pts = city ? cityPoints(id, n, ds) : id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
 
-  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'tokyo' ? 72 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = id === 'f1gravity' ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -449,7 +451,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     return w;
   };
 
-  for (let i = 0; id !== 'energy' && i <= n; i++) {
+  for (let i = 0; !city && id !== 'energy' && i <= n; i++) {
     const s = i * ds;
     let curvature = 0;
     let slope = 0;
@@ -459,70 +461,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     let isGap = false;
     let widthMult = 1.0;
 
-    if (id === 'tokyo') {
-      // 1200m 原创东京都市 GP（2.0× 无断崖长度，真实 90° 立体 8 字交叉 + 4 倍车宽安全 360° 竖直回环！
-      // 12 组 C² sin²(πu) 弯道，0.02mm 自然闭环，最小半径 R=14.6m，回环横移 10.8m 即使 4 倍车宽也留 4.8m 净空！）
-      const deg = Math.PI / 180.0;
-      widthMult = 1.08;
-      // 360° 大回环段保持精准 1.00×（4 倍车宽总宽 6.0m << 10.8m 回环侧移，绝对零干涉！）
-      widthMult -= 0.08 * (smoothC(74, 90, s) - smoothC(156, 170, s));
-      // 歌舞伎町高速 S 弯收紧至 0.94× 激战走线
-      widthMult -= 0.14 * (smoothC(222, 238, s) - smoothC(304, 320, s));
-      // 东京塔直道 & お台场下穿直道拓宽至 1.26× 供四车并排尾流超车！
-      widthMult += 0.18 * (smoothC(362, 386, s) - smoothC(670, 692, s));
-
-      if (s >= 92.0 && s <= 156.0) {
-        const u = (s - 92.0) / 64.0;
-        pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
-        loopLatStep = (10.8 / 64.0) * (1.0 - Math.cos(u * Math.PI * 2.0)) * ds;
-        bank = 0.0;
-      } else {
-        const climbSlope = 0.123105;
-        if (s < 92.0) {
-          const up = smoothC(0.0, 68.0, s);
-          const dn = 1.0 - smoothC(70.0, 92.0, s);
-          slope = (-0.22 * up) * dn;
-        } else if (s < 196.0) {
-          slope = -0.120 * smoothC(156.0, 196.0, s);
-        } else if (s < 560.0) {
-          slope = -0.120 + 0.055 * smoothC(380.0, 560.0, s);
-        } else if (s < 660.0) {
-          const u = smoothC(560.0, 660.0, s);
-          slope = -0.065 * (1.0 - u) + climbSlope * u;
-        } else if (s < 1005.0) {
-          slope = climbSlope;
-        } else if (s < 1104.0) {
-          slope = climbSlope * (1.0 - smoothC(1005.0, 1104.0, s));
-        } else {
-          slope = 0.0; // s=1104..1200 96m 绝对水平平直丸之内 P 房直道！
-        }
-
-        const tokyoTurns = [
-          { a: 166.00,  b: 212.00,  ang:  90.0 * deg }, // T1 涩谷右急弯 (R=14.6m)
-          { a: 235.041, b: 269.041, ang:  44.0 * deg }, // T2 歌舞伎町连续 S 右
-          { a: 275.041, b: 309.041, ang: -44.0 * deg }, // T3 歌舞伎町连续 S 左
-          { a: 315.041, b: 361.041, ang:  90.0 * deg }, // T4 汐留急右弯
-          { a: 439.351, b: 473.351, ang:  46.0 * deg }, // T5 六本木/东京塔高速右切
-          { a: 479.351, b: 513.351, ang: -46.0 * deg }, // T6 六本木高速左出（入下穿直道）
-          { a: 691.649, b: 737.649, ang: -90.0 * deg }, // T7 西湾发夹左弯
-          { a: 753.634, b: 799.634, ang: -90.0 * deg }, // T8 お台场港湾发夹左弯
-          { a: 815.895, b: 847.895, ang: -38.0 * deg }, // T9 富士电视台海滨左切
-          { a: 853.895, b: 885.895, ang:  38.0 * deg }, // T10 富士电视台海滨右出
-          { a: 891.895, b: 937.895, ang: -90.0 * deg }, // T11 湾岸大发夹入彩虹大桥上跨立交！
-          { a: 1058.00, b: 1104.00, ang:  90.0 * deg }, // T12 皇居护城河最终右弯回 P 房直道
-        ];
-        for (const t of tokyoTurns) {
-          if (s >= t.a && s <= t.b) {
-            const len = t.b - t.a;
-            const u = (s - t.a) / len;
-            const sw = Math.sin(Math.PI * u);
-            curvature = (2.0 * t.ang / len) * (sw * sw);
-            break;
-          }
-        }
-        bank = 0.56 * Math.tanh(-curvature * 7.8);
-      }
-    } else if (id === 'silverstone') {
+    if (id === 'silverstone') {
       // 800m 经典 F1 英国银石赛道复刻（顺时针 360° 精准闭环，62m 高低落差，70% 赛段纯重力奔跑！）
       const deg = Math.PI / 180.0;
       // 宽阔超车直道 (1.30x) 与技术 S 弯 (1.02x) 动态宽度变化
@@ -570,7 +509,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         }
       }
       bank = 0.62 * Math.tanh(-curvature * 7.8);
-    } else if (id === 'f1gravity' || id === 'vegas') {
+    } else if (id === 'f1gravity') {
       // 600m 重力主导 5 圈闭环（无断崖！60m 落差，70% 赛段纯重力下坡 + 46m C¹ 平缓谷底/山顶过渡 + 上坡加速带）
       widthMult = getF1WidthMult(s);
       if (s >= 84 && s <= 144) {
@@ -901,22 +840,20 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
   }
 
   // Exact C² 3D Closed-Loop Closure (0.000m seam error across all closed circuits!)
-  if (isLoop) {
+  if (isLoop && !city) {
     const dxErr = pts[n].pos.x - pts[0].pos.x;
     const dyErr = pts[n].pos.y - pts[0].pos.y;
     const dzErr = pts[n].pos.z - pts[0].pos.z;
-    const loopMinS = id === 'tokyo' ? 90 : 82;
-    const loopMaxS = id === 'tokyo' ? 158 : 144;
-    const hasVertLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo';
+    const loopMinS = 82;
+    const loopMaxS = 144;
+    const hasVertLoop = id === 'f1circuit' || id === 'f1gravity';
     const wArr = new Float64Array(n + 1);
     let acc = 0;
-    const sCloseStart = id === 'tokyo' ? 170 : 148;
-    const sCloseEnd = id === 'tokyo' ? 1098 : 592;
+    const sCloseStart = 148;
+    const sCloseEnd = 592;
     for (let i = 1; i <= n; i++) {
       const s = i * ds;
-      const inWindow = id === 'tokyo'
-        ? (s >= sCloseStart && s <= sCloseEnd)
-        : ((s >= 148 && s <= 308) || (s >= 350 && s <= 592));
+      const inWindow = ((s >= 148 && s <= 308) || (s >= 350 && s <= 592));
       if (inWindow) {
         const u = (s - sCloseStart) / (sCloseEnd - sCloseStart);
         const sw = Math.sin(Math.PI * u);
@@ -968,7 +905,8 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     const b = pts[idx + 1];
     out.s = clamped;
     out.pos.lerpVectors(a.pos, b.pos, u);
-    out.yaw = a.yaw + (b.yaw - a.yaw) * u;
+    const deltaYaw = b.yaw - a.yaw;
+    out.yaw = a.yaw + (city && Math.abs(deltaYaw)>Math.PI ? deltaYaw-Math.sign(deltaYaw)*2*Math.PI : deltaYaw)*u;
     out.slope = a.slope + (b.slope - a.slope) * u;
     out.curvature = a.curvature + (b.curvature - a.curvature) * u;
     out.bank = a.bank + (b.bank - a.bank) * u;
@@ -1057,16 +995,15 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
         { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
       ]
-    : (id === 'f1gravity' || id === 'vegas')
+    : city ? [
+        { a: 2, b: 32, targetSpeed: 34, accel: 46 },
+        { a: length * .61, b: length - 30, targetSpeed: 38, accel: 55 },
+      ]
+    : id === 'f1gravity'
       ? [
           { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
           { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
         ]
-      : id === 'tokyo'
-        ? [
-            { a: 2,   b: 84,   targetSpeed: 40.0, accel: 48.0 }, // 穿楼冲环起步助推（确保 144+ km/h 稳健飞跃 360° 霓虹竖直回环！）
-            { a: 585, b: 1035, targetSpeed: 38.0, accel: 54.0 }, // お台场 & 彩虹大桥立体 8 字爬坡加速带（平稳回升 53m 回丸之内 P 房！）
-          ]
       : id === 'silverstone'
         ? [
             { a: 2,   b: 18,  targetSpeed: 28.0, accel: 40.0 }, // 发车格轻推起步（仅首圈静止发车生效，后续圈不干预）
@@ -1449,9 +1386,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     metalness: 0.35,
   });
   const pillars = [];
+  const cityTrack = trackId === 'tokyo' || trackId === 'vegas';
   const pillarStep = trackId === 'mega2k' ? 50 : 20;
   for (const { path, start, end } of spans) {
-    for (let s = start + 12; s < end - 8; s += pillarStep) {
+    for (let s = start + 12; !cityTrack && s < end - 8; s += pillarStep) {
       const fr = path.sample(s);
       if (fr.isGap || fr.U.y < 0.5) continue; // 不在 360° 回环内部插立柱
       const h = fr.pos.y - deckThick - floorY;
@@ -1483,7 +1421,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
 
   const archStep = trackId === 'mega2k' ? 100 : 50;
-  for (let s = archStep; s < spline.finishS - 15; s += archStep) {
+  for (let s = archStep; !cityTrack && s < spline.finishS - 15; s += archStep) {
     const fr = spline.sample(s);
     if (!isEnergy && !fr.isGap && fr.U.y > 0.5) addGateArch(s, false);
   }
@@ -2242,6 +2180,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   function setNightMode(isNight) {
     const on = !!isNight;
+    if (cityTrack) trackMat.emissive.setHex(on ? 0x712800 : 0);
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
       if (g.isOpacity) g.mat.opacity = on ? g.nightIntensity : g.dayIntensity;

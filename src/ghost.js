@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { createFerrariF40Visual } from './car.js?v=191';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
+// City layouts changed in 2.10. Keep pre-rebuild replays in their own slots.
+function recordKey(trackId) {
+  return STORAGE_PREFIX + trackId + (trackId === 'vegas' || trackId === 'tokyo' ? '_210' : '');
+}
 const MAX_GHOST_FRAMES = 2400; // 上限 2400 帧（~120s），防止长距离多圈比赛在移动端内存无限增长
 const _ghostQ0 = new THREE.Quaternion();
 const _ghostQ1 = new THREE.Quaternion();
@@ -23,7 +27,7 @@ export class GhostSystem {
   loadBest(trackId) {
     this.bestRun = null;
     try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + trackId);
+      const raw = localStorage.getItem(recordKey(trackId));
       if (raw) this.bestRun = JSON.parse(raw);
     } catch {
       this.bestRun = null;
@@ -38,7 +42,7 @@ export class GhostSystem {
     if (isNewBest) {
       this.bestRun = { time: finishTime, frames: this.recording };
       try {
-        localStorage.setItem(STORAGE_PREFIX + trackId, JSON.stringify(this.bestRun));
+        localStorage.setItem(recordKey(trackId), JSON.stringify(this.bestRun));
       } catch {
         // ignore storage quota
       }

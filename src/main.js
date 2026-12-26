@@ -5,11 +5,11 @@ import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=209';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=210';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
-import { GhostSystem } from './ghost.js?v=191';
+import { GhostSystem } from './ghost.js?v=210';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=209';
+import { LATEST_BUILD } from './changelog.js?v=210';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
@@ -3899,8 +3899,9 @@ async function boot() {
   garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
   const params = new URLSearchParams(location.search);
-  if (params.get('track') === 'energy') {
-    document.querySelector('[data-track="energy"]').click();
+  const requestedTrack = params.get('track');
+  if (['energy', 'tokyo', 'vegas'].includes(requestedTrack)) {
+    document.querySelector(`[data-track="${requestedTrack}"]`).click();
   } else loadTrack('hotwheels');
 
   const inviteCode = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
