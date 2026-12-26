@@ -486,21 +486,21 @@ export function createBoulevardRoadMat(isTokyo = true) {
 }
 
 /**
- * Diorama Streetscape, Parcel-Aligned Neighborhoods & Polyline Animated Traffic Builder!
+ * Diorama Streetscape, Pedestrian Promenades, Parcel-Aligned Neighborhoods & Static Grounded Street Vehicles!
+ * Zero per-frame vehicle animation cost — all street cars are baked once into static InstancedMesh batches!
  */
 export function buildCityGroundDiorama({
   cityRoot, b, theme, groundY, planner,
   isClearOfTrackAndPit, addTree, addLamp,
   waterMat, concreteMat, darkSteelMat, woodMat, accentMat, warmLampMat,
-  terraceBoulevards = [], // [{ x, y, z, len, width, yaw, hasTraffic }]
-  groundRoads = [],       // Bespoke world-mapped polylines [{ pts: [[x,z],...], width, hasTraffic }]
-  parkSpecs = [],         // [{ x, y, z, w, d, yaw, hasPond, hasBridge, hasFountain }]
-  footbridgeSpecs = [],   // [{ x, y, z, span, width, yaw, style: 'arch' | 'drum' | 'overpass' }]
-  parcelBlocks = null,    // { minX, maxX, minZ, maxZ, step, baseY, facadeMats, roofMats, skipWaterFn }
+  pedestrianPromenades = [], // [{ x, y, z, len, width, yaw }] -> elevated stone walkways with benches/trees/lamps (NO cars on roofs!)
+  groundRoads = [],          // Bespoke world-mapped polylines [{ pts: [[x,z],...], width, hasStaticCars }]
+  parkSpecs = [],            // [{ x, y, z, w, d, yaw, hasPond, hasBridge, hasFountain }]
+  footbridgeSpecs = [],      // [{ x, y, z, span, width, yaw, style: 'arch' | 'drum' | 'overpass' }]
+  parcelBlocks = null,       // { minX, maxX, minZ, maxZ, step, baseY, facadeMats, skipFn }
 }) {
   const isTokyo = theme === 'tokyo';
   const rand = makeSeededRand(isTokyo ? 6102026 : 7102026);
-  const roadMat = createBoulevardRoadMat(isTokyo);
 
   const grassMat = new THREE.MeshStandardMaterial({
     color: isTokyo ? 0x3e7d4a : 0x578c4f, roughness: 0.84, metalness: 0.02,
@@ -508,14 +508,17 @@ export function buildCityGroundDiorama({
   const pathStoneMat = new THREE.MeshStandardMaterial({
     color: isTokyo ? 0xd2d6dc : 0xe4d6be, roughness: 0.78, metalness: 0.04,
   });
+  const promTileMat = new THREE.MeshStandardMaterial({
+    color: isTokyo ? 0xbec5cf : 0xdccdb6, roughness: 0.76, metalness: 0.05,
+  });
   const glassCanopyMat = new THREE.MeshStandardMaterial({
     color: 0x9bd0e8, roughness: 0.16, metalness: 0.45, transparent: true, opacity: 0.72,
   });
   const umbrellaMat     = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
   const trafficGreenMat = new THREE.MeshStandardMaterial({ color: 0x86efac, emissive: 0x22c55e, emissiveIntensity: 1.8 });
   const trafficRedMat   = new THREE.MeshStandardMaterial({ color: 0xfca5a5, emissive: 0xef4444, emissiveIntensity: 1.8 });
-  const headlightMat    = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe9a8, emissiveIntensity: 2.2 });
-  const taillightMat    = new THREE.MeshStandardMaterial({ color: 0xffb4b4, emissive: 0xff1e38, emissiveIntensity: 2.2 });
+  const headlightMat    = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe9a8, emissiveIntensity: 2.0 });
+  const taillightMat    = new THREE.MeshStandardMaterial({ color: 0xffb4b4, emissive: 0xff1e38, emissiveIntensity: 2.0 });
   const trafficBodyMat  = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.65 });
   const drumRailMat     = new THREE.MeshStandardMaterial({ color: 0xc83222, roughness: 0.48 });
 
@@ -593,86 +596,53 @@ export function buildCityGroundDiorama({
     }
   }
 
-  function addParkedCar(x, y, z, yaw, colorHex) {
+  function addParkedCar(x, y, z, yaw, colorHex, withLights = false) {
     b.box(trafficBodyMat, x, y + 0.48, z, 2.8, 0.62, 1.35, colorHex, yaw);
     b.box(darkSteelMat,   x, y + 0.92, z, 1.55, 0.44, 1.18, 0x1e293b, yaw);
+    if (withLights) {
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      b.box(headlightMat, x + 1.42 * cosY, y + 0.46, z - 1.42 * sinY, 0.14, 0.22, 1.02, 0xffffff, yaw);
+      b.box(taillightMat, x - 1.42 * cosY, y + 0.46, z + 1.42 * sinY, 0.14, 0.22, 1.02, 0xffffff, yaw);
+    }
   }
 
-  const trafficCars = []; // { ax, az, bx, bz, y, len, ux, uz, nx, nz, yaw, laneOff, speed, phase, dir, color }
   const carPalette = isTokyo
     ? [0xf8fafc, 0x1e293b, 0xfacc15, 0x38bdf8, 0xef4444, 0xcbd5e1]
     : [0xfacc15, 0xf8fafc, 0x111827, 0xdc2626, 0x2563eb, 0xf59e0b];
 
-  function spawnSegmentTraffic(ax, az, bx, bz, y, width, count) {
-    const dx = bx - ax, dz = bz - az;
-    const len = Math.hypot(dx, dz);
-    if (len < 28) return;
-    const ux = dx / len, uz = dz / len;
-    const nx = -uz, nz = ux;
-    const yaw = Math.atan2(-dz, dx);
-    for (let c = 0; c < count; c++) {
-      const dir = c % 2 === 0 ? 1 : -1;
-      trafficCars.push({
-        ax, az, bx, bz, y: y + 0.52, len,
-        ux, uz, nx, nz, yaw,
-        laneOff: dir * (width * 0.21),
-        speed: 8.0 + (c % 3) * 2.4,
-        phase: (c + 0.35) / count,
-        dir,
-        color: carPalette[(c + Math.round(Math.abs(ax + az))) % carPalette.length],
-      });
-    }
-  }
+  // --- 1A. ELEVATED ARCHITECTURAL PEDESTRIAN PROMENADES (Stone walkways, planters, benches, umbrellas & lamps — NO rooftop car roads!) ---
+  const promUmbrellas = [0xef4444, 0x3b82f6, 0xf59e0b, 0xf8fafc, 0x10b981];
+  for (const pm of pedestrianPromenades) {
+    const cosY = Math.cos(pm.yaw || 0), sinY = Math.sin(pm.yaw || 0);
+    const lw = (lx, lz) => [pm.x + lx * cosY + lz * sinY, pm.z - lx * sinY + lz * cosY];
 
-  // --- 1A. BUILD TERRACE-LEVEL BOULEVARDS (Explicitly routed on raised terrace plazas!) ---
-  for (const bv of terraceBoulevards) {
-    const cosY = Math.cos(bv.yaw), sinY = Math.sin(bv.yaw);
-    const lw = (lx, lz) => [bv.x + lx * cosY + lz * sinY, bv.z - lx * sinY + lz * cosY];
-    const roadGeo = new THREE.PlaneGeometry(bv.len, bv.width);
-    const rUv = roadGeo.attributes.uv;
-    const tileRepeats = Math.max(1, Math.round(bv.len / Math.max(18, bv.width * 2.8)));
-    for (let i = 0; i < rUv.count; i++) rUv.setX(i, rUv.getX(i) * tileRepeats);
-    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-    roadMesh.rotation.order = 'YXZ';
-    roadMesh.rotation.set(-Math.PI * 0.5, bv.yaw, 0);
-    roadMesh.position.set(bv.x, bv.y + 0.09, bv.z);
-    roadMesh.receiveShadow = true;
-    cityRoot.add(roadMesh);
-
-    const curbW = Math.min(1.1, bv.width * 0.13);
-    for (const sd of [-1, 1]) {
-      const [cx, cz] = lw(0, sd * (bv.width * 0.5 - curbW * 0.5));
-      b.boxNoCast(pathStoneMat, cx, bv.y + 0.14, cz, bv.len, 0.22, curbW, 0xffffff, bv.yaw);
-    }
-
-    const sideOff = bv.width * 0.5 + 1.2;
-    const nSteps = Math.max(2, Math.floor(bv.len / 22));
+    // Raised stone pedestrian deck + perimeter balustrade border
+    b.boxNoCast(promTileMat, pm.x, pm.y + 0.12, pm.z, pm.len, 0.20, pm.width, 0xffffff, pm.yaw || 0);
+    const nSteps = Math.max(3, Math.floor(pm.len / 20));
     for (let i = 0; i <= nSteps; i++) {
-      const lx = -bv.len * 0.45 + (bv.len * 0.90 * i) / nSteps;
-      for (const sd of [-1, 1]) {
-        const [sx, sz] = lw(lx, sd * sideOff);
-        if (!isClearOfTrackAndPit(sx, sz, 1.5, 1.5, 2.0)) continue;
-        if (i === 0 || i === nSteps) {
-          addTrafficLight(sx, bv.y, sz, bv.yaw + (sd > 0 ? Math.PI * 0.5 : -Math.PI * 0.5));
-        } else if (i % 2 === 0) {
-          addLamp(sx, bv.y, sz, bv.yaw);
-          if (sd === 1 && i % 4 === 0 && isClearOfTrackAndPit(sx, sz, 2.6, 1.5, 2.2)) {
-            addBusShelter(sx + sinY * 1.3, bv.y, sz + cosY * 1.3, bv.yaw);
+      const lx = -pm.len * 0.46 + (pm.len * 0.92 * i) / nSteps;
+      const [px, pz] = lw(lx, 0);
+      if (!isClearOfTrackAndPit(px, pz, 2.2, 2.2, 3.0)) continue;
+      if (i % 2 === 0) {
+        addTree(px, pm.y + 0.18, pz, 6.4 + (i % 3) * 0.5, i % 3 !== 0);
+      } else {
+        addLamp(px, pm.y + 0.18, pz, pm.yaw || 0);
+        const [bx, bz] = lw(lx + 2.6, 0);
+        if (isClearOfTrackAndPit(bx, bz, 1.5, 1.5, 2.8)) {
+          b.box(woodMat, bx, pm.y + 0.52, bz, 2.2, 0.16, 0.62, 0xffffff, pm.yaw || 0);
+        }
+        if (i % 4 === 1) {
+          const [ux, uz] = lw(lx - 2.6, 0);
+          if (isClearOfTrackAndPit(ux, uz, 1.6, 1.6, 2.8)) {
+            b.cyl(darkSteelMat, ux, pm.y + 1.30, uz, 0.10, 2.1, 0.10);
+            b.cyl(umbrellaMat,  ux, pm.y + 2.38, uz, 2.3, 0.34, 2.3, promUmbrellas[(i + Math.round(Math.abs(pm.x))) % promUmbrellas.length]);
           }
-        } else if (i % 2 === 1 && isClearOfTrackAndPit(sx, sz, 2.0, 2.0, 2.2)) {
-          addTree(sx, bv.y, sz, 6.4 + (i % 3) * 0.5, i % 3 !== 0);
         }
       }
     }
-
-    if (bv.hasTraffic !== false && bv.len >= 34) {
-      const [ax, az] = lw(-bv.len * 0.47, 0);
-      const [bx, bz] = lw( bv.len * 0.47, 0);
-      spawnSegmentTraffic(ax, az, bx, bz, bv.y, bv.width, Math.min(7, Math.max(2, Math.floor(bv.len / 28))));
-    }
   }
 
-  // --- 1B. FURNISH GROUND-LEVEL BESPOKE ROAD GRAPH (Sidewalk lamps, trees, traffic lights & live traffic!) ---
+  // --- 1B. FURNISH GROUND-LEVEL BESPOKE ROAD GRAPH (Sidewalk lamps, trees, traffic lights & STATIC grounded street cars!) ---
   for (const r of groundRoads) {
     const rw = r.width || 11;
     const pts = r.pts;
@@ -695,7 +665,7 @@ export function buildCityGroundDiorama({
         for (const sd of [-1, 1]) {
           const sx = px + nx * sd * sideOff;
           const sz = pz + nz * sd * sideOff;
-          if (!isClearOfTrackAndPit(sx, sz, 1.8, 1.8, 2.5)) continue;
+          if (!isClearOfTrackAndPit(sx, sz, 1.8, 1.8, 2.8)) continue;
           if (planner && !planner.isClearOfObstacles(sx, sz, 1.6, 1.6, 1.6)) continue;
           if (i === 1 || i === nSteps - 1) {
             addTrafficLight(sx, groundY, sz, yaw + (sd > 0 ? Math.PI * 0.5 : -Math.PI * 0.5));
@@ -707,14 +677,23 @@ export function buildCityGroundDiorama({
         }
       }
 
+      // Bake STATIC miniature street cars cleanly on ground-level asphalt lanes (ZERO per-frame animation overhead!)
       if (r.hasTraffic !== false && len >= 42) {
-        const trim = Math.min(10, len * 0.12);
-        spawnSegmentTraffic(
-          ax + ux * trim, az + uz * trim,
-          bx - ux * trim, bz - uz * trim,
-          groundY + 0.08, rw,
-          Math.min(6, Math.max(2, Math.floor(len / 46)))
-        );
+        const nCars = Math.min(6, Math.max(2, Math.floor(len / 44)));
+        const trim = Math.min(12, len * 0.14);
+        for (let c = 0; c < nCars; c++) {
+          const dir = c % 2 === 0 ? 1 : -1;
+          const u = (c + 0.5) / nCars;
+          const distAlong = trim + u * (len - trim * 2);
+          const laneOff = dir * (rw * 0.21);
+          const cx = ax + ux * distAlong + nx * laneOff;
+          const cz = az + uz * distAlong + nz * laneOff;
+          if (!isClearOfTrackAndPit(cx, cz, 2.0, 2.0, 2.6)) continue;
+          if (planner && !planner.isClearOfObstacles(cx, cz, 1.8, 1.8, 1.4)) continue;
+          const carYaw = dir > 0 ? yaw : yaw + Math.PI;
+          const col = carPalette[(c + s + Math.round(Math.abs(ax + az))) % carPalette.length];
+          addParkedCar(cx, groundY + 0.08, cz, carYaw, col, true);
+        }
       }
     }
   }
@@ -827,54 +806,6 @@ export function buildCityGroundDiorama({
     }
   }
 
-  // --- 5. LIVE ANIMATED MINIATURE STREET TRAFFIC (3 InstancedMesh Draw Calls Total!) ---
-  let trafficBodyIM = null, trafficHeadIM = null, trafficTailIM = null;
-  const _pose = new THREE.Object3D();
-  if (trafficCars.length > 0) {
-    const nT = trafficCars.length;
-    trafficBodyIM = new THREE.InstancedMesh(new THREE.BoxGeometry(2.8, 0.75, 1.35), trafficBodyMat, nT);
-    trafficHeadIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 0.24, 1.05), headlightMat, nT);
-    trafficTailIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 0.24, 1.05), taillightMat, nT);
-    for (let i = 0; i < nT; i++) {
-      trafficBodyIM.setColorAt(i, new THREE.Color(trafficCars[i].color));
-    }
-    if (trafficBodyIM.instanceColor) trafficBodyIM.instanceColor.needsUpdate = true;
-    trafficBodyIM.castShadow = true;
-    trafficBodyIM.frustumCulled = false;
-    trafficHeadIM.frustumCulled = false;
-    trafficTailIM.frustumCulled = false;
-    cityRoot.add(trafficBodyIM, trafficHeadIM, trafficTailIM);
-  }
-
-  function updateTraffic(clock) {
-    if (!trafficBodyIM) return;
-    for (let i = 0; i < trafficCars.length; i++) {
-      const c = trafficCars[i];
-      const u = ((c.phase + (clock * c.speed * c.dir) / c.len) % 1 + 1) % 1;
-      const wx = c.ax + (c.bx - c.ax) * u + c.nx * c.laneOff;
-      const wz = c.az + (c.bz - c.az) * u + c.nz * c.laneOff;
-      const headingYaw = c.dir > 0 ? c.yaw : c.yaw + Math.PI;
-
-      _pose.position.set(wx, c.y, wz);
-      _pose.rotation.set(0, headingYaw, 0);
-      _pose.scale.set(1, 1, 1);
-      _pose.updateMatrix();
-      trafficBodyIM.setMatrixAt(i, _pose.matrix);
-
-      const fDir = c.dir;
-      _pose.position.set(wx + fDir * 1.42 * c.ux, c.y - 0.05, wz + fDir * 1.42 * c.uz);
-      _pose.updateMatrix();
-      trafficHeadIM.setMatrixAt(i, _pose.matrix);
-
-      _pose.position.set(wx - fDir * 1.42 * c.ux, c.y - 0.05, wz - fDir * 1.42 * c.uz);
-      _pose.updateMatrix();
-      trafficTailIM.setMatrixAt(i, _pose.matrix);
-    }
-    trafficBodyIM.instanceMatrix.needsUpdate = true;
-    trafficHeadIM.instanceMatrix.needsUpdate = true;
-    trafficTailIM.instanceMatrix.needsUpdate = true;
-  }
-
-  updateTraffic(0);
-  return { updateTraffic, addFootbridge, addParkedCar, addBusShelter, addTrafficLight };
+  // Static grounded street vehicles are already batched inside `b` (0 per-frame CPU/GPU overhead!).
+  return { updateTraffic: () => {}, addFootbridge, addParkedCar, addBusShelter, addTrafficLight };
 }

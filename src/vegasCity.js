@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=208';
+import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=209';
 
 /**
  * Las Vegas Strip Grand Prix — Museum-Grade Miniature Architectural Metropolis (src/vegasCity.js)
@@ -1180,13 +1180,13 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     return bestY;
   }
 
-  addTerracePad(28, 36.5, 28, 72, 32);    // Upper Central Venetian Courtyard
-  addTerracePad(-24, 24.5, 42, 74, 42);   // Mid Central Aria / CityCenter Plaza
-  addTerracePad(105, 34.5, 22, 36, 32);   // East Sphere Circular Promenade Base
-  addTerracePad(-15, 9.8, 108, 184, 54);  // South Bellagio Strip & Lagoon Esplanade
-  addTerracePad(15, 58.0, -34, 182, 44);  // North Strip Resort & Caesars Boulevard
-  addTerracePad(-138, 22.0, 42, 46, 98);  // West Strip Luxor / Horseshoe District
-  addTerracePad(150, 32.0, 42, 42, 92);   // East Strip Skyline District
+  addTerracePad(28, 36.5, 28, 72, 32);       // Upper Central Venetian Courtyard
+  addTerracePad(-24, 24.5, 42, 74, 42);      // Mid Central Aria / CityCenter Plaza
+  addTerracePad(100.5, 31.5, 23.0, 19, 18);  // East Sphere Circular Promenade Base (exact hairpin center, >4m clear 360°!)
+  addTerracePad(-15, 9.8, 113.0, 182, 52);   // South Bellagio Strip & Lagoon Esplanade (front edge Z=87, >5m clear of 4× track!)
+  addTerracePad(15, 58.0, -34, 182, 44);     // North Strip Resort & Caesars Terrace
+  addTerracePad(-146, 22.0, 42, 42, 96);     // West Strip Luxor / Horseshoe District (>15m clear of West climb!)
+  addTerracePad(150, 32.0, 42, 42, 92);      // East Strip Skyline District
 
   // --- 2. Architectural Micro-Furniture & Luxury Hotel Tower Builders ---
 
@@ -1453,49 +1453,49 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
 
   // --- 3. SIGNATURE ICONIC LAS VEGAS LANDMARKS ---
 
-  // LANDMARK A: THE ICONIC LAS VEGAS SPHERE (MSG Sphere — inside Sector 2 sweeping 180° hairpin!)
+  // LANDMARK A: THE ICONIC LAS VEGAS SPHERE (MSG Sphere — centered cleanly at exact Sector 2 hairpin center with >4m 4× clearance 360°!)
   let sphereOrbMesh = null;
   {
-    const sx = 104.5, sz = 22.5, sy = 34.8;
+    const sx = 100.5, sz = 23.0, sy = 31.8;
     const baseH = sy - DESERT_Y;
     // Stepped circular granite & satin-aluminum promenade plinth down to desert floor
-    b.cyl(kit.retainingWallMat, sx, DESERT_Y + baseH * 0.5, sz, 29.4, baseH, 29.4);
-    b.cyl(kit.travertineMat, sx, sy + 0.38, sz, 28.0, 0.76, 28.0);
-    b.cyl(kit.satinAlumMat, sx, sy + 0.92, sz, 25.8, 0.36, 25.8);
+    b.cyl(kit.retainingWallMat, sx, DESERT_Y + baseH * 0.5, sz, 18.8, baseH, 18.8);
+    b.cyl(kit.travertineMat, sx, sy + 0.38, sz, 18.0, 0.76, 18.0);
+    b.cyl(kit.satinAlumMat, sx, sy + 0.92, sz, 16.6, 0.36, 16.6);
     // Warm recessed architectural perimeter ring + subtle cyan inner halo
-    b.cyl(kit.neonGoldMat, sx, sy + 1.15, sz, 25.4, 0.16, 25.4);
-    b.cyl(kit.neonCyanMat, sx, sy + 1.32, sz, 21.6, 0.18, 21.6);
+    b.cyl(kit.neonGoldMat, sx, sy + 1.15, sz, 16.2, 0.16, 16.2);
+    b.cyl(kit.neonCyanMat, sx, sy + 1.32, sz, 14.0, 0.18, 14.0);
 
-    // Sculpted brushed-aluminum & warm-lit architectural entry piers (replaces stark black slabs!)
+    // Sculpted brushed-aluminum & warm-lit architectural entry piers
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      const px = sx + Math.cos(a) * 14.2;
-      const pz = sz + Math.sin(a) * 14.2;
-      b.cyl(kit.satinAlumMat, px, sy + 2.4, pz, 0.62, 3.6, 0.62);
-      b.cyl(kit.brushedBrassMat, px, sy + 4.3, pz, 0.78, 0.22, 0.78);
-      b.cyl(kit.warmLampMat, px, sy + 3.9, pz, 0.45, 0.36, 0.45);
+      const px = sx + Math.cos(a) * 8.6;
+      const pz = sz + Math.sin(a) * 8.6;
+      b.cyl(kit.satinAlumMat, px, sy + 2.4, pz, 0.52, 3.6, 0.52);
+      b.cyl(kit.brushedBrassMat, px, sy + 4.3, pz, 0.68, 0.22, 0.68);
+      b.cyl(kit.warmLampMat, px, sy + 3.9, pz, 0.38, 0.36, 0.38);
     }
-    // Landscaped palm promenade around outer rim of Sphere Terrace
+    // Landscaped lamp promenade around outer rim of Sphere Terrace
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.25;
-      const lx = sx + Math.cos(a) * 12.8;
-      const lz = sz + Math.sin(a) * 12.8;
-      if (isClearOfTrackAndPit(lx, lz, 1.4, 1.4, 1.2)) {
+      const lx = sx + Math.cos(a) * 7.6;
+      const lz = sz + Math.sin(a) * 7.6;
+      if (isClearOfTrackAndPit(lx, lz, 1.4, 1.4, 2.2)) {
         addBoulevardLamp(lx, sy + 0.76, lz, -a);
       }
     }
 
     // Giant glowing faceted Geodesic LED Sphere
-    sphereOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(13.8, 40, 24), kit.sphereMat);
-    sphereOrbMesh.position.set(sx, sy + 12.4, sz);
+    sphereOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(9.4, 40, 24), kit.sphereMat);
+    sphereOrbMesh.position.set(sx, sy + 9.6, sz);
     sphereOrbMesh.castShadow = true;
     cityRoot.add(sphereOrbMesh);
   }
 
-  // LANDMARK B: BELLAGIO PALACE & DANCING ILLUMINATED FOUNTAIN LAGOON (South Strip Straight Z=85..135!)
+  // LANDMARK B: BELLAGIO PALACE & DANCING ILLUMINATED FOUNTAIN LAGOON (South Strip Straight Z=92..139, 100% clear of 4× track!)
   const fountainPlumes = [];
   {
-    const lx = -16, lz = 98, ly = 10.1;
+    const lx = -16, lz = 103.0, ly = 10.1;
     // 4-sided open Italianate travertine lagoon basin curbs (so sparkling turquoise water sits cleanly visible inside!)
     b.box(kit.travertineMat, lx, ly + 0.55, lz - 10.6, 86.4, 1.1, 1.4);
     b.box(kit.travertineMat, lx, ly + 0.55, lz + 10.6, 86.4, 1.1, 1.4);
@@ -1619,25 +1619,25 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     b.cyl(kit.neonGoldMat,     ex, ey + 63.8, ez, 0.65, 0.8, 0.65);
   }
 
-  // LANDMARK D: LUXOR OBSIDIAN GLASS PYRAMID + VERTICAL SKYBEAM (West Strip Horizon!)
+  // LANDMARK D: LUXOR OBSIDIAN GLASS PYRAMID + VERTICAL SKYBEAM (West Strip Horizon — 100% clear of 4× West climb!)
   {
-    const px = -142, pz = 44, py = 22.0;
+    const px = -150, pz = 44, py = 22.0;
     const baseH = py - DESERT_Y;
-    b.boxNoCast(kit.retainingWallMat, px, DESERT_Y + baseH * 0.5, pz, 46, baseH, 46);
-    const pyr = new THREE.Mesh(new THREE.ConeGeometry(28, 38, 4), kit.facadeObsidian);
-    pyr.position.set(px, py + 19, pz);
+    b.boxNoCast(kit.retainingWallMat, px, DESERT_Y + baseH * 0.5, pz, 36, baseH, 36);
+    const pyr = new THREE.Mesh(new THREE.ConeGeometry(22, 35, 4), kit.facadeObsidian);
+    pyr.position.set(px, py + 17.5, pz);
     pyr.rotation.y = Math.PI * 0.25;
     pyr.castShadow = true;
     pyr.receiveShadow = true;
     cityRoot.add(pyr);
-    b.box(kit.neonGoldMat, px, py + 0.4, pz, 40.5, 0.45, 40.5);
-    b.cyl(kit.neonGoldMat, px, py + 38.2, pz, 1.6, 0.8, 1.6);
+    b.box(kit.neonGoldMat, px, py + 0.4, pz, 32.0, 0.45, 32.0);
+    b.cyl(kit.neonGoldMat, px, py + 35.2, pz, 1.5, 0.8, 1.5);
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xe8f6ff, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide,
     });
     nightPitGlows.push({ mat: beamMat, dayIntensity: 0.05, nightIntensity: 0.36, isOpacity: true });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 2.4, 155, 12, 1, true), beamMat);
-    beam.position.set(px, py + 38 + 77.5, pz);
+    beam.position.set(px, py + 35 + 77.5, pz);
     cityRoot.add(beam);
   }
 
@@ -1954,14 +1954,14 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
   if (isClearOfTrackAndPit(138, 76, 16, 10))   buildCurvedWynnCrescent(138, 76, 32, 54, 0.38, kit.facadeBronze, kit.marquees.paris);
   if (isClearOfTrackAndPit(108, 92, 16, 11))   buildVenetianCampanile(108, 92, 0.15);
 
-  // South Strip Outer Row (Flanking Bellagio Fountains!)
-  if (isClearOfTrackAndPit(58, 106, 18, 12))   buildExcaliburCastle(58, 106, Math.PI, 10.1);
-  if (isClearOfTrackAndPit(-78, 106, 18, 12))  buildNYNYSkyline(-78, 106, Math.PI, 10.1);
-  if (isClearOfTrackAndPit(-112, 98, 16, 11))  buildAriaGlassSails(-112, 98, 56, Math.PI + 0.22, kit.facadeObsidian, kit.neonGoldMat, kit.blades.palace);
+  // South Strip Outer Row (Flanking Bellagio Fountains cleanly on shifted Z=113 terrace!)
+  if (isClearOfTrackAndPit(58, 111, 18, 12))   buildExcaliburCastle(58, 111, Math.PI, 10.1);
+  if (isClearOfTrackAndPit(-78, 111, 18, 12))  buildNYNYSkyline(-78, 111, Math.PI, 10.1);
+  if (isClearOfTrackAndPit(-112, 102, 16, 11)) buildAriaGlassSails(-112, 102, 56, Math.PI + 0.22, kit.facadeObsidian, kit.neonGoldMat, kit.blades.palace);
 
-  // West Horseshoe Canyon (Flanking Luxor Pyramid!)
-  if (isClearOfTrackAndPit(-136, 8, 16, 16))   buildTriWingResort(-136, 8, 16, 8.0, 56, 0.4, kit.facadeBronze, kit.neonGoldMat);
-  if (isClearOfTrackAndPit(-136, 76, 16, 11))  buildCurvedWynnCrescent(-136, 76, 30, 50, -Math.PI * 0.5, kit.facadeGlassBlue, null);
+  // West Horseshoe Canyon (Flanking shifted Luxor Pyramid!)
+  if (isClearOfTrackAndPit(-144, 8, 16, 16))   buildTriWingResort(-144, 8, 16, 8.0, 56, 0.4, kit.facadeBronze, kit.neonGoldMat);
+  if (isClearOfTrackAndPit(-144, 76, 16, 11))  buildCurvedWynnCrescent(-144, 76, 30, 50, -Math.PI * 0.5, kit.facadeGlassBlue, null);
 
   // Register freestanding ground-level landmark footprints into planner so ZERO roads/parcels ever overlap them!
   planner.registerObstacle(76, 68, 12, 12);     // Paris Eiffel Tower
@@ -2002,7 +2002,7 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
 
   // --- 5B. LIVE ELEVATED LAS VEGAS STRIP MONORAIL + DUAL SWEEPING NIGHTCLUB SKYBEAMS! ---
   let monorailGroup = null;
-  const monoZ = 128.0;
+  const monoZ = 134.0;
   const monoY = 23.0;
   {
     // Elevated concrete monorail beam sweeping behind Bellagio & the South Strip Resorts (X: -115..+95)
@@ -2043,10 +2043,10 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
 
   // --- 6. TRACKSIDE F1 LAS VEGAS STREET CIRCUIT MICRO-ARCHITECTURE ---
 
-  // A) 4 Museum-Grade Illuminated Pedestrian Skybridges arching OVER the race track!
-  for (const sBridge of [36, 250, 344, 492]) {
+  // A) 3 Museum-Grade Illuminated Pedestrian Skybridges arching OVER flat race-track straights (zero uphill clearance clash!)
+  for (const sBridge of [36, 250, 344]) {
     const fr = spline.sample(sBridge);
-    const span = hw * (fr.widthMult || 1.0) * 2 + 9.8;
+    const span = Math.max(hw, 3.05) * (fr.widthMult || 1.0) * 2 + 10.4;
     const yaw = Math.atan2(-fr.T.z, fr.T.x);
     const bridgeY = fr.pos.y + 8.6;
     const cx = fr.pos.x, cz = fr.pos.z;
@@ -2177,36 +2177,24 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
-  // D) Grounded Las Vegas Palm Boulevards & Warm Street Lamps (ONLY on real solid terraced plazas!)
-  // 1) Bellagio Fountain Esplanade (South Strip Z ≈ 86.2, grounded at y = 10.1)
+  // D) Grounded Las Vegas Palm Promenades & Warm Street Lamps (100% clear of 4× track!)
+  // 1) Bellagio Fountain Esplanade (South Strip Z ≈ 89.8, grounded at y = 10.1 -> >7.5m clear of track!)
   for (let x = -62; x <= 32; x += 9.5) {
-    addPalmTree(x, 10.1, 86.2, 8.4 + (Math.abs(x) % 3) * 0.6, x * 0.25);
-    addBoulevardLamp(x + 4.75, 10.1, 86.2, 0);
+    addPalmTree(x, 10.1, 89.8, 8.2 + (Math.abs(x) % 3) * 0.5, x * 0.25);
+    addBoulevardLamp(x + 4.75, 10.1, 89.8, 0);
   }
-  // 2) North Strip Caesars / Wynn Promenade (grounded on North Terrace Z ≈ -14.5, y = 58.3)
+  // 2) North Strip Caesars / Wynn Pedestrian Sky-Promenade (grounded on North Terrace Z ≈ -14.8, y = 58.3)
   for (let x = -64; x <= 68; x += 12.0) {
-    const padY = findGroundedPadY(x, -14.5);
-    if (padY !== null && isClearOfTrackAndPit(x, -14.5, 1.5, 1.5, 2.2)) {
-      addPalmTree(x, padY, -14.5, 8.0 + (Math.abs(x) % 2) * 0.8, x * 0.31);
-      if (isClearOfTrackAndPit(x + 6.0, -14.5, 1.0, 1.0, 2.0)) {
-        addBoulevardLamp(x + 6.0, padY, -14.5, 0);
+    const padY = findGroundedPadY(x, -14.8);
+    if (padY !== null && isClearOfTrackAndPit(x, -14.8, 1.5, 1.5, 3.0)) {
+      addPalmTree(x, padY, -14.8, 8.0 + (Math.abs(x) % 2) * 0.8, x * 0.31);
+      if (isClearOfTrackAndPit(x + 6.0, -14.8, 1.0, 1.0, 2.8)) {
+        addBoulevardLamp(x + 6.0, padY, -14.8, 0);
       }
     }
   }
-  // 3) Central Infield Venetian / Aria Plazas (grounded on Central Terraces)
-  const plazaSpots = [
-    [46, 36.8, 39], [20, 36.8, 39], [-4, 24.8, 44], [-34, 24.8, 48], [-58, 24.8, 52],
-    [138, 32.3, 24], [138, 32.3, 52], [-126, 22.3, 28], [-126, 22.3, 58],
-  ];
-  for (let i = 0; i < plazaSpots.length; i++) {
-    const [px, py, pz] = plazaSpots[i];
-    if (isClearOfTrackAndPit(px, pz, 1.8, 1.8, 2.2)) {
-      addPalmTree(px, py, pz, 8.2, i * 0.9);
-      addBoulevardLamp(px + 4.2, py, pz, i * 0.5);
-    }
-  }
 
-  // E) ULTRA-DETAILED LAS VEGAS STRIP BESPOKE SITE-PLAN, REAL ROAD NETWORK, OASIS PARKS, RIALTO BRIDGES, WELCOME SIGN & LIVE TRAFFIC!
+  // E) BESPOKE LAS VEGAS STRIP GROUND-LEVEL ROAD NETWORK, PEDESTRIAN PROMENADES, CENTRAL BOTANICAL OASIS PARK & STATIC CARS!
   const groundDiorama = buildCityGroundDiorama({
     cityRoot, b, theme: 'vegas', groundY: DESERT_Y, planner,
     isClearOfTrackAndPit,
@@ -2219,32 +2207,34 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     accentMat: kit.neonGoldMat,
     warmLampMat: kit.warmLampMat,
     groundRoads: vegasGroundRoads,
-    terraceBoulevards: [
-      { x: 15,     y: 58.3, z: -15.5, len: 168, width: 6.8, yaw: 0 },               // North Strip Caesars / Wynn Front Boulevard
-      { x: 15,     y: 58.3, z: -51.5, len: 174, width: 7.4, yaw: 0 },               // North Strip Rear Boulevard
-      { x: -15,    y: 10.1, z: 84.2,  len: 174, width: 6.8, yaw: 0 },               // South Bellagio Esplanade Strip
-      { x: 28,     y: 36.8, z: 40.2,  len: 64,  width: 6.8, yaw: 0 },               // Upper Central Venetian Avenue
-      { x: -24,    y: 24.8, z: 24.8,  len: 66,  width: 6.8, yaw: 0 },               // Mid Central CityCenter Boulevard
-      { x: 133.5,  y: 32.3, z: 42.0,  len: 84,  width: 7.2, yaw: Math.PI * 0.5 },   // East Strip Cross-Avenue
-      { x: -119.5, y: 22.3, z: 42.0,  len: 88,  width: 7.2, yaw: Math.PI * 0.5 },   // West Strip Horseshoe Avenue
+    // ZERO rooftop asphalt car roads! Elevated terraces use luxury resort stone pedestrian promenades!
+    pedestrianPromenades: [
+      { x: 15,    y: 58.3, z: -51.5, len: 170, width: 6.2, yaw: 0 },               // North Strip Resort Rear Sky-Promenade
+      { x: -15,   y: 10.1, z: 89.6,  len: 172, width: 4.8, yaw: 0 },               // South Bellagio Lakeside Boardwalk Promenade
+      { x: 136.0, y: 32.3, z: 42.0,  len: 82,  width: 5.2, yaw: Math.PI * 0.5 },   // East Strip Resort Terrace Walk
+      { x: -129.0,y: 22.3, z: 42.0,  len: 84,  width: 5.2, yaw: Math.PI * 0.5 },   // West Luxor Resort Terrace Walk
     ],
     parkSpecs: [
-      { x: 38,  y: 10.1, z: 98,  w: 18, d: 18, hasPond: true, hasBridge: true },    // South Strip Venetian Canal + Marble Rialto Bridge!
-      { x: 42,  y: 58.3, z: -42, w: 18, d: 12, hasFountain: true },                 // North Strip Caesars Roman Fountain Garden
-      { x: -10, y: 58.3, z: -42, w: 22, d: 12, hasFountain: true },                 // North Strip Central Oasis Plaza
-      { x: -58, y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip Wynn Botanical Lagoon + Bridge
-      { x: 76,  y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip East Garden + Marble Bridge!
-      { x: 52,  y: 36.8, z: 26,  w: 18, d: 16, hasPond: true, hasBridge: true },    // Central Venetian Grand Canal Courtyard + Bridge!
-      { x: -74, y: 10.1, z: 124, w: 20, d: 14, hasFountain: true },                 // South-West Oasis Fountain Plaza
-      // Ground-Level Las Vegas Oasis Resort Parks nestled cleanly inside real road-bounded blocks (100% clear of Porte-Cochère drives!)
+      // --- CENTERPIECE: LAS VEGAS CENTRAL INFIELD BOTANICAL OASIS PARK (Fills the empty middle of the circuit!) ---
+      { x: -24, y: 24.8, z: 24.8, w: 34, d: 12, hasPond: true, hasBridge: true },           // Central Infield Reflecting Lagoon + Marble Rialto Bridge!
+      { x: 52,  y: 36.8, z: 26.0, w: 18, d: 22, hasPond: true, hasBridge: true },           // Venetian Grand Canal Courtyard + Marble Bridge!
+      { x: 42,  y: DESERT_Y + 0.08, z: 54.0, w: 28, d: 20, hasPond: true, hasBridge: true },// Central Valley Botanical Sculpture Park & Lagoon!
+      { x: -44, y: 24.8, z: 56.0, w: 22, d: 12, hasFountain: true },                        // West-Central Oasis Roman Fountain Garden!
+      { x: 26,  y: 36.8, z: 40.0, w: 32, d: 7.5, hasFountain: true },                       // Central Upper Botanical Fountain Strip!
+      // --- RESORT TERRACE SKY-GARDENS (Replaces rooftop car roads with lush resort landscapes!) ---
+      { x: 42,  y: 58.3, z: -42,  w: 18, d: 12, hasFountain: true },                        // North Strip Caesars Roman Fountain Garden
+      { x: -10, y: 58.3, z: -42,  w: 22, d: 12, hasFountain: true },                        // North Strip Central Oasis Plaza
+      { x: -58, y: 58.3, z: -42,  w: 18, d: 12, hasPond: true, hasBridge: true },           // North Strip Wynn Botanical Lagoon + Bridge
+      { x: 76,  y: 58.3, z: -42,  w: 18, d: 12, hasPond: true, hasBridge: true },           // North Strip East Garden + Marble Bridge!
+      { x: 38,  y: 10.1, z: 103,  w: 18, d: 18, hasPond: true, hasBridge: true },           // South Strip Venetian Canal + Marble Rialto Bridge!
+      { x: -74, y: 10.1, z: 128,  w: 20, d: 14, hasFountain: true },                        // South-West Oasis Fountain Plaza
+      // --- GROUND-LEVEL VALLEY RESORT PARKS (100% clear of roads & buildings!) ---
       { x: -6,  y: DESERT_Y + 0.06, z: -112, w: 20, d: 22, hasFountain: true },             // Caesars North Garden Plaza!
       { x: 8,   y: DESERT_Y + 0.06, z: 188,  w: 22, d: 22, hasPond: true, hasBridge: true },// Bellagio South Lagoon Park!
     ],
     footbridgeSpecs: [
-      // Real Elevated Las Vegas Strip Pedestrian Overpasses arching OVER live boulevard traffic (100% clear of Bellagio Lagoon!)
-      { x: 15,  y: 58.3, z: -51.5, span: 9.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
-      { x: -72, y: 10.1, z: 84.2,  span: 8.4, width: 2.6, yaw: Math.PI * 0.5, style: 'overpass' },
-      { x: 18,  y: DESERT_Y + 0.06, z: -78, span: 15.5, width: 3.2, yaw: Math.PI * 0.5, style: 'overpass' },
+      // Real Ground-Level Pedestrian Overpass arching cleanly OVER Spring Mountain Rd!
+      { x: 18, y: DESERT_Y + 0.06, z: -78, span: 15.5, width: 3.2, yaw: Math.PI * 0.5, style: 'overpass' },
     ],
     parcelBlocks: {
       minX: -275, maxX: 285, minZ: -190, maxZ: 265, step: 28, baseY: DESERT_Y,
@@ -2268,19 +2258,20 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     groundParks: [
       { x: -68, z: -112, w: 24, d: 24, hasPond: true },
       { x: 74,  z: 188,  w: 24, d: 24, hasPond: true },
+      { x: 42,  z: 54,   w: 36, d: 26, hasPond: true }, // Central Infield Botanical Park Ground Apron!
     ],
     districtPads: [
-      { x: -222, z: 14,  w: 38, d: 28, kind: 'parking' },
-      { x:  228, z: 14,  w: 38, d: 28, kind: 'parking' },
-      { x:  -68, z: 188, w: 32, d: 28, kind: 'plaza' },
+      { x: -222, z: 14,   w: 38, d: 28, kind: 'parking' },
+      { x:  228, z: 14,   w: 38, d: 28, kind: 'parking' },
+      { x:  -68, z: 188,  w: 32, d: 28, kind: 'plaza' },
       { x:   42, z: -112, w: 28, d: 28, kind: 'plaza' },
     ],
     obstacles: planner.obstacles,
   });
 
-  // ICONIC "WELCOME TO FABULOUS LAS VEGAS" ILLUMINATED DIAMOND ROAD SIGN on South Strip Esplanade!
+  // ICONIC "WELCOME TO FABULOUS LAS VEGAS" ILLUMINATED DIAMOND ROAD SIGN on South Strip Esplanade (Z=92.5, clear of track!)
   {
-    const wx = -74, wz = 89.4, wy = 10.1;
+    const wx = -74, wz = 92.5, wy = 10.1;
     // Landscaped travertine median island + twin white steel pylons + golden starburst crown!
     b.box(kit.travertineMat, wx, wy + 0.35, wz, 11.5, 0.7, 4.2);
     b.cyl(kit.satinAlumMat,  wx - 2.6, wy + 4.8, wz, 0.36, 8.8, 0.36);

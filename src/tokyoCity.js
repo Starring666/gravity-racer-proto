@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=208';
+import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=209';
 
 /**
  * Tokyo Metropolitan Grand Prix (1200m Figure-8 + 360° Loop) — Bespoke Living Metropolis (src/tokyoCity.js)
@@ -844,23 +844,31 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
   }
 
   // HERO B: DOUBLE-DECK SHUTO FIGURE-8 CROSSOVER SUPER-PIERS (s1=580.5 Y=19.3m UNDER s2=957 Y=60.0m!)
+  // 4 Corner Piers placed cleanly in the 4 DIAGONAL QUADRANTS outside BOTH lower & upper decks (ZERO track intrusion at 4× width!)
   {
     const frLow = spline.sample(580.5);
     const frHigh = spline.sample(957.0);
     const cx = frHigh.pos.x, cz = frHigh.pos.z;
-    const spanLow = safeBaseHW * 1.28 * 2 + 7.5;
-    // Twin colossal Y-shaped concrete-and-steel Shuto JCT Portal Piers straddling the lower deck
-    // and rising 40.6m straight up to cradle the Rainbow Bridge Overpass!
-    for (const side of [-1, 1]) {
-      const px = cx + frLow.R.x * side * (spanLow * 0.5 + 1.8);
-      const pz = cz + frLow.R.z * side * (spanLow * 0.5 + 1.8);
-      const pH = frHigh.pos.y - 0.8 - GROUND_Y;
-      b.box(kit.concreteTrimMat, px, GROUND_Y + pH * 0.5, pz, 3.2, pH, 3.2);
-      b.box(kit.neonCyanMat,     px, frLow.pos.y + 18.0, pz, 3.38, 28.0, 0.32);
+    const spanLowHalf  = safeBaseHW * 1.28 + 5.8;
+    const spanHighHalf = safeBaseHW * 1.24 + 5.6;
+    const deckUnderY = Math.min(spline.sample(943).pos.y, spline.sample(971).pos.y) - 2.6;
+    const pH = deckUnderY - GROUND_Y;
+    for (const sLow of [-1, 1]) {
+      for (const sHigh of [-1, 1]) {
+        const px = cx + frLow.R.x * sLow * spanLowHalf + frHigh.R.x * sHigh * spanHighHalf;
+        const pz = cz + frLow.R.z * sLow * spanLowHalf + frHigh.R.z * sHigh * spanHighHalf;
+        b.box(kit.concreteTrimMat, px, GROUND_Y + pH * 0.5, pz, 2.8, pH, 2.8);
+        b.box(kit.neonCyanMat,     px, frLow.pos.y + 16.0, pz, 2.98, 26.0, 0.28);
+      }
     }
-    // Cross-head beam directly under the upper deck + dramatic glowing cyan/sakura underside ribs
-    b.box(kit.darkSteelMat, cx, frHigh.pos.y - 1.4, cz, safeBaseHW * 2.6 + 6.0, 1.8, spanLow + 4.4);
-    b.box(kit.neonSakuraMat, cx, frHigh.pos.y - 2.45, cz, safeBaseHW * 2.4 + 4.0, 0.28, spanLow + 4.2);
+    // Structural steel cross-head box girders cleanly BELOW the climbing upper deck (ZERO intrusion!)
+    const yawHigh = Math.atan2(-frHigh.T.z, frHigh.T.x);
+    for (const sLow of [-1, 1]) {
+      const gx = cx + frLow.R.x * sLow * spanLowHalf;
+      const gz = cz + frLow.R.z * sLow * spanLowHalf;
+      b.box(kit.darkSteelMat,  gx, deckUnderY - 0.5, gz, 2.4, 1.4, spanHighHalf * 2 + 2.8, 0xffffff, yawHigh);
+      b.box(kit.neonSakuraMat, gx, deckUnderY - 1.3, gz, 2.0, 0.26, spanHighHalf * 2 + 2.0, 0xffffff, yawHigh);
+    }
   }
 
   // HERO C: NEON HALO TRUSS FRAMING THE 360° VERTICAL LOOP (s=92..156, X≈104, Z≈5)
@@ -1699,15 +1707,16 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     accentMat: kit.neonCyanMat,
     warmLampMat: kit.warmLampMat,
     groundRoads: tokyoGroundRoads,
-    terraceBoulevards: [
-      { x: -10,   y: 62.3, z: -31.0, len: 224, width: 8.6, yaw: 0 },               // North Marunouchi Front Grand Avenue
-      { x: -10,   y: 62.3, z: -64.2, len: 228, width: 8.2, yaw: 0 },               // North Marunouchi Back Promenade Avenue
-      { x: 32,    y: 38.3, z: 54.0,  len: 112, width: 8.6, yaw: 0 },               // Central-East Roppongi Boulevard
-      { x: -74,   y: 28.3, z: 88.5,  len: 48,  width: 8.0, yaw: 0 },               // Central-West Akasaka Street
-      { x: 32,    y: 26.3, z: 217.5, len: 118, width: 8.2, yaw: 0 },               // South Shiba Park Promenade
-      { x: -188,  y: 26.3, z: 206.5, len: 118, width: 8.2, yaw: 0 },               // South-West Odaiba Front Avenue
-      { x: -188,  y: 26.3, z: 241.0, len: 120, width: 7.4, yaw: 0 },               // South-West Odaiba Seaside Promenade
-      { x: 167.5, y: 46.3, z: 62.0,  len: 144, width: 8.6, yaw: Math.PI * 0.5 },   // East Shinjuku Canyon Boulevard
+    // ZERO rooftop asphalt car roads! Elevated Tokyo terraces feature serene Japanese pedestrian sky-promenades & sakura alleys!
+    pedestrianPromenades: [
+      { x: -10,   y: 62.3, z: -31.0, len: 220, width: 6.4, yaw: 0 },               // North Marunouchi Front Sakura Promenade
+      { x: -10,   y: 62.3, z: -64.2, len: 224, width: 6.2, yaw: 0 },               // North Marunouchi Rear Observation Walk
+      { x: 32,    y: 38.3, z: 54.0,  len: 110, width: 6.0, yaw: 0 },               // Central-East Roppongi Sky-Walk
+      { x: -74,   y: 28.3, z: 88.5,  len: 46,  width: 5.8, yaw: 0 },               // Central-West Akasaka Stone Walk
+      { x: 32,    y: 26.3, z: 217.5, len: 116, width: 5.8, yaw: 0 },               // South Shiba Park Garden Promenade
+      { x: -188,  y: 26.3, z: 206.5, len: 116, width: 6.0, yaw: 0 },               // South-West Odaiba Front Deck Walk
+      { x: -188,  y: 26.3, z: 241.0, len: 118, width: 5.8, yaw: 0 },               // South-West Odaiba Seaside Boardwalk overlooking Marina!
+      { x: 167.5, y: 46.3, z: 62.0,  len: 140, width: 6.0, yaw: Math.PI * 0.5 },   // East Shinjuku Sky-Promenade
     ],
     parkSpecs: [
       { x: 34,   y: 26.3, z: 196, w: 22, d: 18, hasPond: true, hasBridge: true },  // Shiba Park Koi Pond + Vermilion Drum Bridge!
@@ -1722,10 +1731,8 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
       { x: 154,  y: GROUND_Y + 0.06, z: -132, w: 22, d: 24, hasFountain: true },             // Shinjuku Gyoen Pocket Park!
     ],
     footbridgeSpecs: [
-      // Real Japanese Pedestrian Street Overpasses (歩道橋) arching OVER live moving avenue traffic!
-      { x: 32,   y: 38.3, z: 54.0,  span: 10.6, width: 3.0, yaw: Math.PI * 0.5, style: 'overpass' },
-      { x: -10,  y: 62.3, z: -64.2, span: 10.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
-      { x: 126,  y: GROUND_Y + 0.06, z: 74.0, span: 14.5, width: 3.2, yaw: 0, style: 'overpass' },
+      // Real Ground-Level Japanese Pedestrian Street Overpass (歩道橋) arching OVER Shinjuku-Roppongi Valley Avenue!
+      { x: 126, y: GROUND_Y + 0.06, z: 74.0, span: 14.5, width: 3.2, yaw: 0, style: 'overpass' },
     ],
     parcelBlocks: {
       minX: -340, maxX: 330, minZ: -235, maxZ: 215, step: 28, baseY: GROUND_Y,
