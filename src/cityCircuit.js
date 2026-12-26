@@ -10,6 +10,7 @@ const plans = {
 };
 
 export function cityPoints(id, n, ds) {
+  if(id==='tokyo') n -= 216/ds;
   const polygon = plans[id], count = polygon.length, length = n * ds;
   const plan = [], run = [0];
   // Periodic cubic B-spline keeps curvature continuous even at the tight esses.
@@ -50,11 +51,59 @@ export function cityPoints(id, n, ds) {
     p.z *= scale;
     path.push(p);
   }
+  // Keep district coordinates fixed. Add distance with a vertical helix and
+  // a descending turn tangent to the original boulevard at the tower.
+  const loop=82, ring=72, orbit=144;
+  const tau=2*Math.PI;
+  if(tokyo) {
+    const start=path[loop/ds], entry=path[200/ds];
+    // Blend the approach grades into each helix to avoid an abrupt
+    // pitch change at the join, especially when exiting upside-down travel.
+    for(const [s,grade] of [[loop,0],[200,-14/orbit]]) {
+      const center=path[s/ds].y;
+      for(let i=-12/ds;i<=12/ds;i++) {
+        const p=path[s/ds+i];
+        p.y=THREE.MathUtils.lerp(center+i*ds*grade,p.y,ramp(Math.abs(i*ds)/12));
+      }
+    }
+    const vertical=[], spiral=[];
+    const axis=path[200/ds+1].clone().sub(path[200/ds-1]);
+    axis.y=0;
+    axis.normalize();
+    const inward=new THREE.Vector3(-axis.z,0,axis.x);
+    for(let j=0;j<ring/ds;j++) {
+      const angle=tau*j*ds/ring;
+      const r=Math.sqrt(ring**2-9**2*1.5)/tau;
+      vertical.push(start.clone().add(new THREE.Vector3(r*Math.sin(angle),
+        r*(1-Math.cos(angle)),9*(angle-Math.sin(angle))/tau)));
+    }
+    for(let j=0;j<orbit/ds;j++) {
+      const angle=tau*j*ds/orbit, r=Math.sqrt(orbit**2-14**2)/tau;
+      const p=entry.clone().addScaledVector(axis,r*Math.sin(angle))
+        .addScaledVector(inward,r*(1-Math.cos(angle)));
+      p.y-=14*angle/tau;
+      spiral.push(p);
+    }
+    for(let j=loop/ds;j<n;j++) {
+      const s=j*ds;
+      path[j].z+=9*(1-ramp((s-loop)/70));
+      if(s>=200) path[j].y-=14*(1-ramp((s-200)/310));
+    }
+    path.splice(200/ds,0,...spiral);
+    path.splice(loop/ds,0,...vertical);
+    n=path.length;
+  }
   const tangent = i => path[(i+1+n)%n].clone().sub(path[(i-1+n)%n]).normalize();
   return Array.from({length:n+1}, (_, i) => {
     const T = tangent(i), yaw = Math.atan2(T.z,T.x);
+    if(tokyo && i*ds>=loop && i*ds<=loop+ring) {
+      const angle=tau*(i*ds-loop)/ring;
+      const R=T.clone().cross(new THREE.Vector3(-Math.sin(angle),Math.cos(angle),0)).normalize();
+      const U=R.clone().cross(T);
+      return {s:i*ds,pos:path[i].clone(),T,R,U,yaw:0,slope:T.y,curvature:0,bank:0,isGap:false,widthMult:1};
+    }
     const a = tangent(i-12), b = tangent(i+12);
-    const curvature = Math.atan2(a.x*b.z-a.z*b.x, a.x*b.x+a.z*b.z)/(24*ds);
+    const curvature = tokyo && Math.abs(i*ds-loop-ring/2)<ring/2+3 ? 0 : Math.atan2(a.x*b.z-a.z*b.x, a.x*b.x+a.z*b.z)/(24*ds);
     const bank = -.64*Math.tanh(11*curvature);
     const R = new THREE.Vector3(-T.z,0,T.x).normalize().applyAxisAngle(T,-bank);
     const U = R.clone().cross(T);

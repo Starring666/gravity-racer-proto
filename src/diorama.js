@@ -244,6 +244,7 @@ export function buildDistrict({cityRoot, spline, hw, b, kit:k, glows, landmarks,
   const bearings=[];
   for (let s=8;s<spline.length-3;s+=2) {
     const {pos:p,yaw,T,U,R}=spline.sample(s);
+    if (tokyo && ((s>1236&&s<1314) || (s>76 && s<158) || (s>247 && s<313))) continue;
     if (!curb(p.x)||!curb(p.z)||(p.x>26&&p.x<54&&Math.abs(p.z)<12)) continue;
     const h=p.y-1.7;
     b.box(stone,p.x,h/2,p.z,1.7,h,1.45,0xffffff,-yaw);
@@ -402,6 +403,8 @@ export function buildDistrict({cityRoot, spline, hw, b, kit:k, glows, landmarks,
     const x=ix*40,z=iz*40;
     b.box(k.plazaMat,x,.11,z,30.2,.22,30.2);
     const key=x+','+z;
+    if(tokyo && z===0 && (x===-120||x===-160)) continue;
+    if(tokyo && (x===120||x===160) && (z===40||z===80)) continue;
     if(promenades.has(key)) promenade(x,z+20);
     else if(iz<south) street(x,z);
     if(x===40 && z===0) continue;

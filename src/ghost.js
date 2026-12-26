@@ -4,9 +4,9 @@ import { createFerrariF40Visual } from './car.js?v=191';
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 // City layouts changed in 2.10. Keep pre-rebuild replays in their own slots.
 function recordKey(trackId) {
-  return STORAGE_PREFIX + trackId + (trackId === 'vegas' || trackId === 'tokyo' ? '_210' : '');
+  return STORAGE_PREFIX + trackId + (trackId === 'tokyo' ? '_211' : trackId === 'vegas' ? '_210' : '');
 }
-const MAX_GHOST_FRAMES = 2400; // 上限 2400 帧（~120s），防止长距离多圈比赛在移动端内存无限增长
+const MAX_GHOST_FRAMES = 4200; // 上限 4200 帧（~210s），防止长距离多圈比赛在移动端内存无限增长
 const _ghostQ0 = new THREE.Quaternion();
 const _ghostQ1 = new THREE.Quaternion();
 

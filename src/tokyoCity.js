@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCityBatcher, buildDistrict, beam } from './diorama.js?v=210';
+import { createCityBatcher, buildDistrict, beam } from './diorama.js?v=211';
 
 function makeCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
@@ -718,9 +718,9 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
-  // MEGA-LANDMARK 1: 86m TOKYO TOWER (東京タワー) in Shiba Park (X=56, Z=198, Y=26.3)
+  // Tokyo Tower and the spiral interchange.
   {
-    const tx = -120, tz = 160, ty = 0.22;
+    const tx = 139, tz = 60, ty = 0.22;
     b.box(kit.concreteTrimMat, tx, ty + 0.35, tz, 23.2, 0.7, 23.2);
     b.box(kit.pagodaPlasterMat, tx, ty + 2.6, tz, 11.4, 4.2, 11.4);
     b.box(kit.lobbyGlowMat,     tx, ty + 2.4, tz, 11.6, 1.8, 11.6);
@@ -735,6 +735,13 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
       { y0: 68, y1: 78, r0: 0.9, r1: 0.45, mat: kit.towerWhiteMat },
     ];
     for (const t of tiers) {
+      for(let i=0;i<4;i++) for(const side of [-1,1]) for(const axis of [0,1]) {
+        const corner=(f,q)=>{
+          const r=t.r0+(t.r1-t.r0)*f;
+          return new THREE.Vector3(tx+r*(axis?q:side),ty+t.y0+(t.y1-t.y0)*f,tz+r*(axis?side:q));
+        };
+        for(const q of [-1,1]) beam(b,t.mat,corner(i/4,q),corner((i+1)/4,-q),.21);
+      }
       const dy = t.y1 - t.y0, dr = t.r0 - t.r1, len = Math.hypot(dy, dr * 1.414), tilt = Math.atan2(dr, dy);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         b.box(t.mat, tx + sx * (t.r0 + t.r1) * 0.5, ty + (t.y0 + t.y1) * 0.5, tz + sz * (t.r0 + t.r1) * 0.5, 0.85, len, 0.85, 0xffffff, 0, -sz * tilt, sx * tilt);
@@ -829,10 +836,205 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     b.box(kit.brushedGoldMat,   gx, gy + 10.4, gz, 1.45, 1.65, 0.95);
   }
 
+  // Tokyo Station: red-brick headhouses on either end of an elevated,
+  // coffered concourse. Retain the street crossing underneath the span.
+  function station() {
+    const brick=kit.vermilionWoodMat, stone=kit.towerWhiteMat;
+    const label=makeCanvasTex(1024,192,(c,w,h)=>{
+      c.fillStyle='#13252a'; c.fillRect(0,0,w,h);
+      c.fillStyle='#f6ebc8'; c.textAlign='center'; c.font='bold 82px sans-serif';
+      c.fillText('東 京 駅',w/2,92);
+      c.font='bold 36px sans-serif'; c.fillText('T O K Y O   S T A T I O N',w/2,151);
+    });
+    const sign=new THREE.MeshStandardMaterial({map:label,emissiveMap:label,emissive:0xffffff,emissiveIntensity:.8});
+    for(const x of [-160,-120]) {
+      b.box(kit.facadeMarunouchi,x,26,0,27,52,26);
+      for(const side of [-1,1]) {
+        b.box(kit.concreteTrimMat,x,26,side*12.98,28,3,1);
+        b.box(kit.lobbyGlowMat,x,3,side*13,27,5,.32);
+      }
+      b.oct(kit.kawaraRoofMat,x,78.6,0,17,3,17);
+      const dome=new THREE.Mesh(new THREE.SphereGeometry(7.5,24,12,0,2*Math.PI,0,Math.PI/2),kit.kawaraRoofMat);
+      dome.position.set(x,80,0);
+      cityRoot.add(dome);
+      b.oct(kit.brushedGoldMat,x,87.6,0,2.4,2,2.4);
+      b.cyl(kit.brushedGoldMat,x,90,0,.25,4,.25);
+    }
+    b.box(kit.retainingWallMat,-140,53.5,0,68,4,27);
+    b.box(brick,-140,73.5,0,68,8,27);
+    b.box(kit.kawaraRoofMat,-140,77.8,0,69,1,28);
+    for(const side of [-1,1]) {
+      for(const q of [-1,1]) {
+        const face=-140+side*34.22;
+        for(const z of [6,9.5,13]) b.box(stone,face,62.5,z*q,.48,13.8,.64);
+        for(const y of [59.4,66]) {
+          b.box(kit.lobbyGlowMat,face,y,q*9.5,.36,4.6,5.6);
+          b.box(kit.darkSteelMat,face+side*.23,y,q*9.5,.13,.16,5.6);
+        }
+      }
+      b.box(brick,-140,62.5,side*9.5,68,14,8);
+      for(const y of [56,63,69,76]) b.box(stone,-140,y,side*9.6,68.5,.44,8.3);
+      for(let i=0;i<19;i++) {
+        const x=-172.4+i*3.6;
+        for(const y of [59,66,73]) {
+          b.box(stone,x,y,side*13.55,2.13,4,.3);
+          b.box(kit.lobbyGlowMat,x,y,side*13.73,1.76,3.54,.12);
+        }
+        b.box(kit.darkSteelMat,x,62.6,side*5.46,.47,13.8,1);
+        b.box(stone,x,69,0,.52,.56,11);
+        b.box(kit.warmLampMat,x,68.6,0,.18,.13,9.9);
+        b.box(i%3?kit.lobbyGlowMat:kit.facadeGinza,x,63,side*5.5,3.45,9,.2);
+      }
+      b.box(kit.neonAmberMat,-140,61,side*4.91,68,.14,.16);
+      b.box(kit.neonAmberMat,-140,66.6,side*4.91,68,.14,.16);
+      b.patch(sign,-140+side*34.12,73,0,19,3.6,1,0xffffff,side*Math.PI/2);
+    }
+    b.box(kit.darkSteelMat,-140,56,0,68,1,11);
+  }
+
+  // Close the four former road stubs at the foot of the tower with a single
+  // landscaped plaza. Braces connect the descending deck to the lattice.
+  function towerPark() {
+    b.box(kit.plazaMat,140,.13,60,70,.26,70);
+    for(const r of [30,48,61]) {
+      const ring=new THREE.Mesh(new THREE.RingGeometry(r/2-.36,r/2,64),kit.brushedGoldMat);
+      ring.rotation.x=-Math.PI/2; ring.position.set(139,.28,60); cityRoot.add(ring);
+    }
+    for(let i=0;i<24;i++) {
+      const a=i*Math.PI/12;
+      addSakuraTree(139+28*Math.cos(a),.26,60+28*Math.sin(a),5+i%3,i%3!==0);
+    }
+    for(let s=289;s<405;s+=14) {
+      const {pos,U}=spline.sample(s);
+      const tip=pos.clone().addScaledVector(U,-2);
+      beam(b,kit.towerWhiteMat,tip,pos.clone().addScaledVector(U,-.34),.73);
+      for(const rise of [0,6]) {
+        const base=new THREE.Vector3(139,tip.y-rise,60);
+        beam(b,kit.towerRedMat,base,tip,.49);
+      }
+    }
+    for(const [mat,color,intensity] of [[kit.towerRedMat,0xff3705,1.9],[kit.towerWhiteMat,0xffdeb2,.42],[kit.vermilionWoodMat,0xff4823,.32]]) {
+      mat.emissive.setHex(color);
+      mat.emissiveIntensity=.06;
+      nightPitGlows.push({mat,dayIntensity:.06,nightIntensity:intensity});
+    }
+  }
+  station();
+  towerPark();
+
+  // A recognizable skyline along the first straight. Snow follows individual
+  // gullies on the cone, breaking up the silhouette at the snow line.
+  function fuji() {
+    const v=[],colors=[];
+    const profile=[[-60,220],[32,138],[72,73],[94,47],[126,12],[126,0]];
+    function vertex(i,j) {
+      const a=i*Math.PI/32;
+      const [height,radius]=profile[j];
+      const r=radius*(1+.026*Math.sin(11*a)+.015*Math.sin(23*a));
+      const y=height+(j===3?6*Math.sin(a*13)+4*Math.cos(a*21):0);
+      return [542+r*Math.cos(a),y,-16+r*Math.sin(a)];
+    }
+    for(let i=0;i<64;i++) for(let j=0;j<profile.length-1;j++) {
+      const a=vertex(i,j),c=vertex(i+1,j),d=vertex(i,j+1),e=vertex(i+1,j+1);
+      v.push(...a,...d,...c,...c,...d,...e);
+      const col=new THREE.Color([0x758698,0x617895,0x596788,0xe4eefb,0xf9fbff][j]);
+      for(let k=0;k<6;k++) colors.push(col.r,col.g,col.b);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    g.computeVertexNormals();
+    cityRoot.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1})));
+  }
+  fuji();
+
   const rand=makeSeededRand(21023);
+  // Replace whole lots, not just facade colours. Narrow shops face the
+  // road, houses share a planted alley, apartments open onto long balconies.
+  const shops=[
+    ['純喫茶','珈琲','#583129'],['らーめん','中華そば','#ac2923'],
+    ['秋葉原','電気商会','#1e568c'],['浅草','御菓子','#254f41'],
+    ['カラオケ','歌広場','#923568'],['新宿','写真館','#343555'],
+    ['築地','江戸前鮨','#273e52'],['東京','書店','#1c625b'],
+  ].map(([name,sub,bg])=>{
+    const map=makeCanvasTex(384,128,(c,w,h)=>{
+      c.fillStyle=bg;c.fillRect(0,0,w,h);
+      c.strokeStyle='#ffdfa0';c.lineWidth=4;c.strokeRect(5,5,w-10,h-10);
+      c.fillStyle='#fff4e3';c.textAlign='center';c.font='bold 64px sans-serif';
+      c.fillText(name,192,72);c.font='bold 30px sans-serif';c.fillText(sub,192,110);
+    });
+    const mat=new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.26});
+    nightPitGlows.push({mat,dayIntensity:.26,nightIntensity:1.5});
+    return mat;
+  });
+  function ward(x,z,variant) {
+    const box=b.boxNoCast, k=kit;
+    const seed=Math.abs(x/40*13+z/40*23);
+    if(variant===0) {
+      for(let i=0;i<4;i++) {
+        const px=x-10.5+i*7, h=10+((seed+i*7)%11)*1.6;
+        b.box([k.facadeGinza,k.facadeShinjuku,k.facadeAkiba][(seed+i)%3],px,h/2+.22,z,6.7,h,18);
+        box(k.roofDeckMat,px,h+.39,z,6.9,.48,18.4);
+        box(k.concreteTrimMat,px-1,h+1.5,z,3,2,5);
+        for(const q of [-1,1]) {
+          box(k.lobbyGlowMat,px,2.15,z+q*9,6.3,3.8,.3);
+          box(k.darkSteelMat,px,5,z+q*9.4,6.7,2.5,.86);
+          b.patch(shops[(seed+i+q+8)%8],px,5,z+q*9.86,6.55,2.32,1,0xffffff,q===1?0:Math.PI);
+          box(i%2?k.vermilionWoodMat:k.kawaraRoofMat,px,3.52,z+q*10,6.65,.2,2.1,0xffffff,0,q*.24);
+          for(const side of [-1,1]) b.cyl(k.neonCrimsonMat,px+side*2.55,2.67,z+q*10.7,.53,1,.53);
+        }
+      }
+    } else if(variant===1) {
+      for(const q of [-1,1]) for(let i=-1;i<=1;i++) {
+        const px=x+9*i,pz=z+q*8,h=5.6+(seed+i+q)%3;
+        b.box(i?k.pagodaPlasterMat:k.cedarTimberMat,px,h*.5+.22,pz,7.9,h,9.5);
+        box(k.lobbyGlowMat,px,2,pz,7.95,2.35,9.62);
+        box(k.cedarTimberMat,px,3.65,pz,8.3,.35,10.4);
+        for(const r of [-1,1]) {
+          box(k.kawaraRoofMat,px,h+.94,pz+r*2.61,8.83,.4,5.82,0xffffff,0,r*.36);
+          box(k.darkSteelMat,px+r*2.1,2,pz,.2,3.5,9.72);
+        }
+        box(k.kawaraRoofMat,px,h+2,pz,9,.38,.42);
+      }
+      addSakuraTree(x,.22,z,7);
+    } else {
+      const h=18+seed%6*3;
+      b.box(k.facadeShinjuku,x,h*.5+.22,z,23,h,12);
+      b.box(k.concreteTrimMat,x-9,h*.5+1,z,4,h+2,15);
+      for(let y=3;y<=h;y+=3) {
+        box(k.concreteTrimMat,x,y,z,23.5,.32,15);
+        box(k.darkSteelMat,x+2,y+.62,z,19,.89,14.87);
+        box(k.facadeShinjuku,x+2,y+1.61,z,18.9,1.15,12.1);
+      }
+      for(const side of [-1,1]) addSakuraTree(x+side*7,.22,z+11,6,false);
+      b.cyl(k.satinAlumMat,x+5,h+2,z,4,3.8,4);
+    }
+  }
+  // The camera passes the upper floors at speed. Carry signage to the
+  // rooftops instead of repeating the same media panel on every glass box.
+  function departmentStore(x,z,h,ad,side) {
+    const k=kit;
+    b.box(k.facadeGinza,x,h/2,z,22,h,19);
+    for(let y=5;y<h-3;y+=6) {
+      b.box(k.concreteTrimMat,x,y,z,22.8,.51,19.8);
+      b.box(k.brushedGoldMat,x,y+.37,z,22.85,.21,19.85);
+    }
+    b.box(k.lobbyGlowMat,x,2,z,22.17,3.8,19.4);
+    b.box(k.roofDeckMat,x,h,z,23,.65,20);
+    b.cyl(k.facadeAsahi,x+6,h+3,z,8,6,8);
+    for(const q of [-1,1]) {
+      b.box(k.darkSteelMat,x+side*9,h+4,z+q*6,.37,8,.45);
+      b.box(k.neonCrimsonMat,x+side*11.32,h*.5,z+q*9.7,.18,h,.22);
+    }
+    b.box(k.darkSteelMat,x+side*9,h+6,z,1,7,19);
+    b.patch(shops[ad],x+side*9.54,h+6,z,18.6,6.6,1,0xffffff,side*Math.PI/2);
+  }
   const landmarks=new Map([
-    ['-120,160',()=>{}], ['200,80',()=>{}], ['-160,120',()=>{}],
-    ['120,40',()=>buildCocoonTower(120,40,83,12)],
+    ['120,-40',()=>departmentStore(120,-40,53,2,-1)],
+    ['200,0',()=>departmentStore(200,0,42,7,-1)],
+    ['-40,240',()=>departmentStore(-40,240,20,4,1)],
+    ['-120,160',()=>buildCocoonTower(-120,160,74,11)], ['200,80',()=>{}], ['-160,120',()=>{}],
+
     ['-200,40',()=>buildMoriOctagonTower(-200,40,12,72)],
     ['-80,120',()=>buildShibuya109(-80,120,38,10)],
     ['-200,160',()=>buildEdoKabukiBlock(-200,160,Math.PI)],
@@ -842,6 +1044,11 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     ['120,160',()=>buildOrigamiSlantTower(120,160,22,19,70,0,kit.facadeAsahi,kit.neonAmberMat,kit.kanjiBlades.ginza)],
     ['-240,120',()=>buildCapsuleTower(-240,120,34)],
   ]);
+  for (const [variant,lots] of [
+    [0,[[80,120],[40,120],[-40,120],[-120,120],[200,160],[-40,200],[-80,240],[0,240],[-200,240],[0,40],[80,40]]],
+    [1,[[-200,80],[-160,160],[-160,80],[-120,80],[-80,80],[-280,160],[-280,200],[-280,80],[-160,240],[-120,240],[-240,240],[0,80],[40,80]]],
+    [2,[[80,160],[200,40],[200,120],[160,240],[-280,40],[-240,-40],[-160,-40],[-80,-40],[0,-40],[80,-40],[160,-40]]],
+  ]) for(const [x,z] of lots) landmarks.set(x+','+z,()=>ward(x,z,variant));
   buildDistrict({cityRoot,spline,hw,b,kit,glows:nightPitGlows,landmarks,rand,
     tree:(x,y,z,h)=>addSakuraTree(x,y,z,h,rand()<.36)});
 
@@ -859,10 +1066,32 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
+  // The low bends leave the neon strip through a procession of torii.
+  // Saddle beams below the deck carry both posts, keeping roads open below.
+  for(const s of [928,938,948,958,968,978]) {
+    const {pos,T,U,R}=spline.sample(s);
+    const span=hw+1.6;
+    const local=(r,h)=>pos.clone().addScaledVector(R,r).addScaledVector(U,h);
+    const part=(mat,r,h,x,y,z)=>b.boxBasis(mat,local(r,h),x,y,z,T,U,R);
+    part(kit.darkSteelMat,0,-.53,.95,.47,span*2+1);
+    for(const q of [-1,1]) {
+      part(kit.vermilionWoodMat,q*span,3.9,.67,8.7,.67);
+      part(kit.darkSteelMat,q*span,.27,.88,1.3,.88);
+      part(kit.brushedGoldMat,q*span,.96,.78,.15,.78);
+      part(kit.warmLampMat,q*(span-.69),5.57,.54,1.04,.54);
+      for(const y of [5.03,6.14]) part(kit.darkSteelMat,q*(span-.69),y,.6,.14,.6);
+      beam(b,kit.kawaraRoofMat,local(q*span,8.55),local(q*(span+1.9),8.96),.5);
+    }
+    part(kit.vermilionWoodMat,0,6.62,.58,.48,span*2+2.6);
+    part(kit.vermilionWoodMat,0,8,.85,.66,span*2+3);
+    part(kit.kawaraRoofMat,0,8.55,1.08,.51,span*2+.18);
+    part(kit.brushedGoldMat,0,7.31,.88,1.35,1);
+  }
+
   const trains=buildRailway(cityRoot,b,kit);
   // Highway wayfinding is mounted on the structure, independent of the roads below.
   for(const [s,sign] of [[348,'rainbow'],[515,'rail'],[600,'roppongi'],[825,'shinjuku']]) {
-    const {pos,T,R,U}=spline.sample(s);
+    const {pos,T,R,U}=spline.sample(s+216);
     const origin=pos.clone().addScaledVector(U,-.41);
     const side=hw+.85;
     b.boxBasis(kit.darkSteelMat,origin,.52,.29,2*side+.32,T,U,R);
@@ -879,7 +1108,7 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
   for (const side of [-1,1]) {
     let previous;
     for(let s=365;s<=455;s+=3) {
-      const {pos,R}=spline.sample(s);
+      const {pos,R}=spline.sample(s+216);
       const edge=pos.clone().addScaledVector(R,side*(hw+.27));
       const anchor=edge.clone().addScaledVector(R,side*.82);
       const over=anchor.clone();

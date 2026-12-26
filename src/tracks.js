@@ -1,9 +1,9 @@
-import { cityPoints } from './cityCircuit.js?v=210';
+import { cityPoints } from './cityCircuit.js?v=211';
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import { buildLasVegasMetropolis } from './vegasCity.js?v=210';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=210';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=211';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -409,8 +409,8 @@ export const TRACK_META = {
     desc: '600m × 5 圈。穿过酒店天廊，沿球幕剧场俯冲，经音乐喷泉旁的低位连弯，穿过灯廊重返主直道。',
   },
   tokyo: {
-    name: '东京 · 云上环线',
-    desc: '1200m × 5 圈。从丸之内高层穿楼出发，沿城市天际线下降，在铁路下方与新干线交错，穿过低区商街再爬升回到云端。',
+    name: '东京 · 赤塔回旋',
+    desc: '1416m × 5 圈。空中大回环、东京塔螺旋下坡、彩虹桥、新干线交汇与东京站隧道。',
   },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
@@ -421,7 +421,7 @@ export const TRACK_META = {
 export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
   const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
-  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 1200 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 1416 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
@@ -994,6 +994,10 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         { a: 2,   b: 54,  targetSpeed: 58.0, accel: 58.0 }, // 起点发车 & 冲环强力加速带 (~208 km/h)
         { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
         { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
+      ]
+    : id === 'tokyo' ? [
+        { a: 2, b: 90, targetSpeed: 58, accel: 64 },
+        { a: 948, b: length - 30, targetSpeed: 38, accel: 55 },
       ]
     : city ? [
         { a: 2, b: 32, targetSpeed: 34, accel: 46 },
