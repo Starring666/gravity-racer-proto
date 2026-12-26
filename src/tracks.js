@@ -2,6 +2,7 @@ import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energ
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import { buildLasVegasMetropolis } from './vegasCity.js?v=204';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=205';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -406,6 +407,10 @@ export const TRACK_META = {
     name: '拉斯维加斯都市 GP (Vegas Strip)',
     desc: '基于无断崖重力五圈环道打造的浓缩拉斯维加斯大道：MSG Sphere 巨球发夹弯、百乐宫音乐喷泉湖、48m 埃菲尔铁塔、凯撒宫罗马柱廊、卢克索金字塔与 60+ 栋高精 PBR 纹理度假酒店 360° 环绕！',
   },
+  tokyo: {
+    name: '东京都市 GP (Tokyo Wangan · 900m)',
+    desc: '原创 900m（1.5 倍无断崖长度）全段 C² 超丝滑闭环街道赛（4 倍车宽零折叠/零突跳）：丸之内发车 → 银座/涩谷高速 S 弯 → 新宿摩天峡谷 → 86m 东京塔 & 芝公园五重塔樱花林 → 东京湾お台场摩天轮 → 彩虹大桥悬索爬坡回 P 房！',
+  },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
     desc: '800m 经典 F1 英国银石赛道立体复刻（62m 高低落差）：汉密尔顿直道 → Abbey/Farm/Village/The Loop → 惠灵顿直道 → Brooklands/Luffield → Copse → 传奇 Maggotts-Becketts-Chapel 连续高速 S 弯 → 机库直道单段爬坡加速 → Stowe/Vale/Club，70% 赛段纯重力奔跑！',
@@ -413,16 +418,16 @@ export const TRACK_META = {
 };
 
 export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
-  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'silverstone';
+  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
-  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 900 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds);
   const pts = id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
 
-  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'tokyo' ? 64 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -454,7 +459,58 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     let isGap = false;
     let widthMult = 1.0;
 
-    if (id === 'silverstone') {
+    if (id === 'tokyo') {
+      // 900m 原创东京都市 GP（1.5× 无断崖长度，全段 C² sin²(πu) 曲率脉冲 + 0.07mm 自然精确闭环，
+      // 最小转弯半径 R_min = 21.65m >> 4 倍车宽最大半宽 3.9m，坡顶离心升力 ≤ 0.58G 绝无凸起与左右颤动！）
+      const deg = Math.PI / 180.0;
+      // 平滑 C² 宽度渐变（1.00× 新宿技术 S 弯 ~ 1.24× 湾岸超车直道，4 倍车宽下亦绝无内缘折叠！）
+      widthMult = 1.12;
+      widthMult -= 0.10 * (smoothC(26, 48, s) - smoothC(108, 130, s));
+      widthMult -= 0.12 * (smoothC(194, 218, s) - smoothC(292, 316, s));
+      widthMult += 0.12 * (smoothC(366, 392, s) - smoothC(608, 634, s));
+
+      const climbSlope = 0.235441;
+      if (s < 22.0) {
+        slope = 0.0;
+      } else if (s < 112.0) {
+        slope = -0.130 * smoothC(22.0, 112.0, s);
+      } else if (s < 485.0) {
+        slope = -0.130 + 0.035 * smoothC(250.0, 485.0, s);
+      } else if (s < 580.0) {
+        const u = smoothC(485.0, 580.0, s);
+        slope = -0.095 * (1.0 - u) + climbSlope * u;
+      } else if (s < 718.0) {
+        slope = climbSlope;
+      } else if (s < 812.0) {
+        slope = climbSlope * (1.0 - smoothC(718.0, 812.0, s));
+      } else {
+        slope = 0.0; // s=812..900 88m 绝对水平平直维修区直道（P 房 100% 精准贴合！）
+      }
+
+      const tokyoTurns = [
+        { a: 28.00,    b: 68.00,    ang: -32.0 * deg }, // T1 银座高速左切
+        { a: 74.00,    b: 114.00,   ang:  32.0 * deg }, // T2 涩谷十字路口右出
+        { a: 128.9776, b: 196.9776, ang:  90.0 * deg }, // T3 新宿摩天大右弯 (R=21.6m)
+        { a: 202.9776, b: 244.9776, ang: -34.0 * deg }, // T4 歌舞伎町高速 S 左
+        { a: 250.9776, b: 292.9776, ang:  34.0 * deg }, // T5 歌舞伎町高速 S 右
+        { a: 298.9776, b: 366.9776, ang:  90.0 * deg }, // T6 东京塔芝公园大右弯 (R=21.6m)
+        { a: 458.4274, b: 500.4274, ang:  34.0 * deg }, // T7 お台场海滨高速右切
+        { a: 506.4274, b: 548.4274, ang: -34.0 * deg }, // T8 お台场海滨高速左出
+        { a: 623.2500, b: 691.2500, ang:  90.0 * deg }, // T9 湾岸彩虹大桥入口大右弯 (R=21.6m)
+        { a: 736.0000, b: 804.0000, ang:  90.0 * deg }, // T10 皇居护城河最终大右弯入直道 (R=21.6m)
+      ];
+      for (const t of tokyoTurns) {
+        if (s >= t.a && s <= t.b) {
+          const len = t.b - t.a;
+          const u = (s - t.a) / len;
+          const sw = Math.sin(Math.PI * u);
+          // C² sin²(πu) 曲率脉冲：入弯与出弯处曲率与曲率导数皆为 0，彻底消除左右突变颤动！
+          curvature = (2.0 * t.ang / len) * (sw * sw);
+          break;
+        }
+      }
+      bank = 0.48 * Math.tanh(-curvature * 8.0);
+    } else if (id === 'silverstone') {
       // 800m 经典 F1 英国银石赛道复刻（顺时针 360° 精准闭环，62m 高低落差，70% 赛段纯重力奔跑！）
       const deg = Math.PI / 180.0;
       // 宽阔超车直道 (1.30x) 与技术 S 弯 (1.02x) 动态宽度变化
@@ -832,17 +888,23 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     yaw += curvature * ds;
   }
 
-  // Exact C² 3D Closed-Loop Closure for f1circuit (0.000m seam error at s=600 -> s=0!)
+  // Exact C² 3D Closed-Loop Closure (0.000m seam error across all closed circuits!)
   if (isLoop) {
     const dxErr = pts[n].pos.x - pts[0].pos.x;
     const dyErr = pts[n].pos.y - pts[0].pos.y;
     const dzErr = pts[n].pos.z - pts[0].pos.z;
+    const hasVertLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas';
     const wArr = new Float64Array(n + 1);
     let acc = 0;
+    const sCloseStart = id === 'tokyo' ? 30 : 148;
+    const sCloseEnd = id === 'tokyo' ? 800 : 592;
     for (let i = 1; i <= n; i++) {
       const s = i * ds;
-      if ((s >= 148 && s <= 308) || (s >= 350 && s <= 592)) {
-        const u = (s - 148) / (592 - 148);
+      const inWindow = id === 'tokyo'
+        ? (s >= sCloseStart && s <= sCloseEnd)
+        : ((s >= 148 && s <= 308) || (s >= 350 && s <= 592));
+      if (inWindow) {
+        const u = (s - sCloseStart) / (sCloseEnd - sCloseStart);
         const sw = Math.sin(Math.PI * u);
         acc += sw * sw;
       }
@@ -855,10 +917,10 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
       pts[i].pos.y -= dyErr * f;
       pts[i].pos.z -= dzErr * f;
     }
-    // Recompute exact orthonormal (T, R, U) outside the 360° vertical loop so seam is 100% C¹ continuous!
+    // Recompute exact orthonormal (T, R, U) outside any 360° vertical loop so seam is 100% C¹ continuous!
     for (let i = 0; i <= n; i++) {
       const s = i * ds;
-      if (s >= 82 && s <= 142) continue;
+      if (hasVertLoop && s >= 82 && s <= 144) continue;
       const iPrev = (i - 1 + n) % n;
       const iNext = (i + 1) % n;
       const Tnew = pts[iNext].pos.clone().sub(pts[iPrev].pos).normalize();
@@ -986,6 +1048,11 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
           { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
           { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
         ]
+      : id === 'tokyo'
+        ? [
+            { a: 2,   b: 22,  targetSpeed: 28.0, accel: 40.0 }, // 丸之内发车格轻推起步（仅首圈静止发车生效，后续圈高速不干预）
+            { a: 552, b: 782, targetSpeed: 37.0, accel: 55.0 }, // 彩虹大桥单段平稳爬坡加速带（65%+ 赛段纯重力奔跑！）
+          ]
       : id === 'silverstone'
         ? [
             { a: 2,   b: 18,  targetSpeed: 28.0, accel: 40.0 }, // 发车格轻推起步（仅首圈静止发车生效，后续圈不干预）
@@ -1153,7 +1220,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     let s = start;
     while (s < end - (spline.isLoop ? 0.01 : 0.5)) {
       const a = path.sample(s);
-      const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'vegas' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
+      const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'vegas' || trackId === 'tokyo' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
       const rawNext = s + segStep;
       const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
       const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
@@ -2146,10 +2213,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     }
   }
 
-  // Build Dense Las Vegas Strip Architectural Metropolis around the `vegas` circuit!
+  // Build Dense Architectural Metropolis around the `vegas` / `tokyo` circuits!
   let vegasCity = null;
+  let tokyoCity = null;
   if (trackId === 'vegas') {
     vegasCity = buildLasVegasMetropolis(group, spline, hw, nightPitGlows);
+  } else if (trackId === 'tokyo') {
+    tokyoCity = buildTokyoMetropolis(group, spline, hw, nightPitGlows);
   }
 
   scene.add(group);
@@ -2176,6 +2246,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   function updateDynamics(dt, carEntities, isNight, director) {
     dynClock += dt;
     if (vegasCity) vegasCity.updateDynamics(dt, isNight);
+    if (tokyoCity) tokyoCity.updateDynamics(dt, isNight);
     // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
     if (boostFiberTexRef) {
       boostFiberTexRef.offset.x = (boostFiberTexRef.offset.x - dt * 0.72) % 1.0;
@@ -2244,7 +2315,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     },
     updateDynamics,
     hasIdleAnimation(camera, cars) {
-      if (vegasCity) return true;
+      if (vegasCity || tokyoCity) return true;
       if (pitBayControllers.some(b => cars[b.carIdx]?.isPitRequested())) return true;
       if (!pulseBounds.length) return false;
       frustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
