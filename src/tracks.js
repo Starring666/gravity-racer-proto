@@ -1,8 +1,8 @@
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
-import { buildLasVegasMetropolis } from './vegasCity.js?v=207';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=207';
+import { buildLasVegasMetropolis } from './vegasCity.js?v=208';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=208';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createDetailedUrbanGroundMat, buildCityGroundDiorama } from './cityGround.js?v=207';
+import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=208';
 
 /**
  * Las Vegas Strip Grand Prix — Museum-Grade Miniature Architectural Metropolis (src/vegasCity.js)
@@ -1099,19 +1099,41 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     b.patch(kit.aoMat, x, y + 0.06, z, w * 1.24, d * 1.24, 1, 0xffffff, 0, -Math.PI * 0.5);
   }
 
-  // --- 1. Natural Mojave Desert Valley + Crisp 680×560 Las Vegas Urban Street-Grid Core + Mountain Ring! ---
-  const desertFloor = new THREE.Mesh(new THREE.PlaneGeometry(1250, 1250), kit.desertGroundMat);
+  // --- 1. Las Vegas Strip Bespoke Valley Road Masterplan (ZERO repeating wallpaper! Organic Mojave transition!) ---
+  const vegasGroundRoads = [
+    // Spring Mountain Rd (Grand 6-lane North Strip Arterial sweeping cleanly north of Caesars/Wynn Terrace Z=-56)
+    { pts: [[-256, -78], [-186, -78], [-92, -78], [18, -78], [116, -78], [194, -78], [262, -78]], width: 13.5, hasTraffic: true },
+    // Tropicana Ave (Grand 6-lane South Strip Boulevard sweeping cleanly south of Bellagio Esplanade Z=135 & Monorail Z=128)
+    { pts: [[-256, 158], [-186, 158], [-104, 158], [-16, 158], [98, 158], [194, 158], [262, 158]], width: 13.5, hasTraffic: true },
+    // Frank Sinatra Dr (West Strip Resort Bypass sweeping cleanly west of Luxor/Horseshoe Terrace X=-161)
+    { pts: [[-186, -144], [-186, -78], [-186, 42], [-186, 158], [-186, 220]], width: 13.0, hasTraffic: true },
+    // Koval Ln (East Strip Resort Bypass sweeping cleanly east of East Strip Skyline Terrace X=171)
+    { pts: [[194, -144], [194, -78], [194, 42], [194, 158], [194, 220]], width: 13.0, hasTraffic: true },
+    // Sands Ave / Desert Inn Rd (Outer North Resort Access)
+    { pts: [[-210, -144], [-186, -144], [-92, -144], [18, -144], [116, -144], [194, -144], [220, -144]], width: 11.0, hasTraffic: true },
+    // Russell Rd (Outer South Desert Frontage)
+    { pts: [[-210, 220], [-186, 220], [-104, 220], [-16, 220], [98, 220], [194, 220], [220, 220]], width: 11.0, hasTraffic: true },
+    // Organic Angled Mojave Desert Perimeter Loop (West & East Strip Frontage — NOT a boring grid!)
+    { pts: [[-210, -144], [-256, -78], [-256, 42], [-256, 158], [-210, 220]], width: 10.5, hasTraffic: true },
+    { pts: [[220, -144], [262, -78], [262, 42], [262, 158], [220, 220]], width: 10.5, hasTraffic: true },
+    { pts: [[-256, 42], [-186, 42]], width: 10.0, hasTraffic: false },
+    { pts: [[194, 42], [262, 42]], width: 10.0, hasTraffic: false },
+    // Dedicated Resort Porte-Cochère Drop-Off Drives connecting North & South Arterials straight to Caesars & Bellagio!
+    { pts: [[-92, -144], [-92, -78]], width: 10.0, hasTraffic: false },
+    { pts: [[18, -144], [18, -78], [18, -58]], width: 11.0, hasTraffic: true },   // Caesars North Grand Porte-Cochère!
+    { pts: [[116, -144], [116, -78]], width: 10.0, hasTraffic: false },
+    { pts: [[-104, 158], [-104, 220]], width: 10.0, hasTraffic: false },
+    { pts: [[-16, 136], [-16, 158], [-16, 220]], width: 11.0, hasTraffic: true }, // Bellagio South Grand Porte-Cochère!
+    { pts: [[98, 158], [98, 220]], width: 10.0, hasTraffic: false },
+  ];
+  const planner = createUrbanPlanner(vegasGroundRoads);
+
+  // Expansive Mojave Desert outer skirt under far mountains (blends seamlessly with the 2048px site-plan Mojave sand!)
+  const desertFloor = new THREE.Mesh(new THREE.PlaneGeometry(1350, 1350), kit.desertGroundMat);
   desertFloor.rotation.x = -Math.PI * 0.5;
-  desertFloor.position.set(10, DESERT_Y, 40);
+  desertFloor.position.set(10, DESERT_Y - 0.12, 40);
   desertFloor.receiveShadow = true;
   cityRoot.add(desertFloor);
-
-  const detailedVegasGroundMat = createDetailedUrbanGroundMat('vegas', nightPitGlows, 5);
-  const vegasUrbanFloor = new THREE.Mesh(new THREE.PlaneGeometry(660, 520), detailedVegasGroundMat);
-  vegasUrbanFloor.rotation.x = -Math.PI * 0.5;
-  vegasUrbanFloor.position.set(10, DESERT_Y + 0.08, 42);
-  vegasUrbanFloor.receiveShadow = true;
-  cityRoot.add(vegasUrbanFloor);
 
   // Subtle distant Mojave / Red Rock Canyon mountain range framing the far horizon
   const mesaColors = [0xb39476, 0xa38264, 0x99795e, 0xc2a282];
@@ -1131,6 +1153,7 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
   // Keep track of real grounded terrace pads so palms & boulevard lamps only stand on solid plazas!
   const terracePads = [];
   function addTerracePad(x, topY, z, w, d) {
+    planner.registerObstacle(x, z, w * 0.5, d * 0.5);
     terracePads.push({ x, topY, z, hw: w * 0.5, hd: d * 0.5 });
     const h = Math.max(2, topY - DESERT_Y);
     b.boxNoCast(kit.retainingWallMat, x, DESERT_Y + h * 0.5, z, w, h, d);
@@ -1940,21 +1963,41 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
   if (isClearOfTrackAndPit(-136, 8, 16, 16))   buildTriWingResort(-136, 8, 16, 8.0, 56, 0.4, kit.facadeBronze, kit.neonGoldMat);
   if (isClearOfTrackAndPit(-136, 76, 16, 11))  buildCurvedWynnCrescent(-136, 76, 30, 50, -Math.PI * 0.5, kit.facadeGlassBlue, null);
 
-  // Second-Ring Varied Horizon Skyline (Alternating Tri-Wing, Curved Crescent, Aria Sails, NYNY & Oasis — ZERO repetitive boxes!)
+  // Register freestanding ground-level landmark footprints into planner so ZERO roads/parcels ever overlap them!
+  planner.registerObstacle(76, 68, 12, 12);     // Paris Eiffel Tower
+  planner.registerObstacle(-112, -20, 16, 12);  // Excalibur NW
+  planner.registerObstacle(138, 76, 16, 11);    // Wynn SE
+  planner.registerObstacle(108, 92, 16, 11);    // Venetian SE
+  planner.registerObstacle(-112, 98, 16, 11);   // Aria SW
+
+  // Second-Ring Bespoke Resorts — STRICTLY PLACED INSIDE ROAD-BOUNDED BLOCKS & ALIGNED TO REAL STRIP AVENUES (ZERO ROAD CLIPPING!)
   const fPool = [kit.facadeBronze, kit.facadeGlassBlue, kit.facadeEmerald, kit.facadeDeco, kit.facadeObsidian];
   const aPool = [kit.neonGoldMat, kit.neonCyanMat, kit.neonCrimsonMat, kit.neonVioletMat];
-  for (let i = 0; i < 24; i++) {
-    const ang = (i / 24) * Math.PI * 2 + 0.08;
-    const rx = 188 + (i % 3) * 28, rz = 112 + ((i * 7) % 3) * 24;
-    const bx = 10 + Math.cos(ang) * rx, bz = 42 + Math.sin(ang) * rz;
-    const bh = 36 + ((i * 13) % 34);
-    if (!isClearOfTrackAndPit(bx, bz, 18, 18, 6.0)) continue;
+  const vegasOuterResortPlots = [
+    // North Strip Outer Blocks (between Spring Mountain Z=-78 & Sands Ave Z=-144)
+    [-140, -112, 54], [-38, -112, 58], [68, -112, 56], [156, -112, 52],
+    // South Strip Outer Blocks (between Tropicana Z=158 & Russell Rd Z=220)
+    [-146, 188, 52], [-60, 188, 56], [42, 188, 58], [146, 188, 54],
+    // West Strip Outer Blocks (between West Loop X=-256 & Frank Sinatra Dr X=-186)
+    [-222, -18, 52], [-222, 102, 56],
+    // East Strip Outer Blocks (between Koval Ln X=194 & East Loop X=262)
+    [228, -18, 56], [228, 102, 54],
+    // Far Desert Resort Anchors framing the Valley Ring cleanly outside roads!
+    [-138, -176, 46], [68, -176, 48], [-60, 250, 44], [140, 250, 46],
+  ];
+  for (let i = 0; i < vegasOuterResortPlots.length; i++) {
+    const [bx, bz, bh] = vegasOuterResortPlots[i];
+    if (!isClearOfTrackAndPit(bx, bz, 15, 15, 6.0)) continue;
+    if (!planner.isClearOfRoads(bx, bz, 14, 14, 3.0)) continue;
+    if (!planner.isClearOfObstacles(bx, bz, 14, 14, 3.0)) continue;
+    planner.registerObstacle(bx, bz, 14, 14);
+    const nr = planner.nearestRoadInfo(bx, bz);
     const kind = i % 5;
-    if (kind === 0) buildTriWingResort(bx, bz, 14, 7.2, bh, ang, fPool[i % 5], aPool[i % 4], DESERT_Y + 0.5);
-    else if (kind === 1) buildCurvedWynnCrescent(bx, bz, 28, bh, -ang + Math.PI * 0.5, fPool[(i + 1) % 5], null, DESERT_Y + 0.5);
-    else if (kind === 2) buildAriaGlassSails(bx, bz, bh, -ang + Math.PI * 0.5, fPool[(i + 2) % 5], aPool[(i + 1) % 4], null, DESERT_Y + 0.5);
-    else if (kind === 3) buildOasisPoolVilla(bx, bz, -ang, DESERT_Y + 0.5);
-    else buildVenetianCampanile(bx, bz, -ang + Math.PI * 0.5, DESERT_Y + 0.5);
+    if (kind === 0) buildTriWingResort(bx, bz, 13.5, 7.0, bh, nr.yaw, fPool[i % 5], aPool[i % 4], DESERT_Y + 0.5);
+    else if (kind === 1) buildCurvedWynnCrescent(bx, bz, 26, bh, nr.yaw, fPool[(i + 1) % 5], null, DESERT_Y + 0.5);
+    else if (kind === 2) buildAriaGlassSails(bx, bz, bh, nr.yaw, fPool[(i + 2) % 5], aPool[(i + 1) % 4], null, DESERT_Y + 0.5);
+    else if (kind === 3) buildOasisPoolVilla(bx, bz, nr.yaw, DESERT_Y + 0.5);
+    else buildVenetianCampanile(bx, bz, nr.yaw, DESERT_Y + 0.5);
   }
 
   // --- 5B. LIVE ELEVATED LAS VEGAS STRIP MONORAIL + DUAL SWEEPING NIGHTCLUB SKYBEAMS! ---
@@ -2163,9 +2206,9 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
-  // E) ULTRA-DETAILED LAS VEGAS STRIP GROUNDSCAPE DIORAMA: BOULEVARDS, SIDEWALKS, OASIS PARKS, RIALTO BRIDGES, WELCOME SIGN & LIVE TRAFFIC!
+  // E) ULTRA-DETAILED LAS VEGAS STRIP BESPOKE SITE-PLAN, REAL ROAD NETWORK, OASIS PARKS, RIALTO BRIDGES, WELCOME SIGN & LIVE TRAFFIC!
   const groundDiorama = buildCityGroundDiorama({
-    cityRoot, b, theme: 'vegas', groundY: DESERT_Y, nightPitGlows,
+    cityRoot, b, theme: 'vegas', groundY: DESERT_Y, planner,
     isClearOfTrackAndPit,
     addTree: (tx, ty, tz, th) => addPalmTree(tx, ty, tz, th, (tx + tz) * 0.21),
     addLamp: addBoulevardLamp,
@@ -2175,36 +2218,64 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     woodMat: kit.teakDeckMat,
     accentMat: kit.neonGoldMat,
     warmLampMat: kit.warmLampMat,
-    boulevardSpecs: [
+    groundRoads: vegasGroundRoads,
+    terraceBoulevards: [
       { x: 15,     y: 58.3, z: -15.5, len: 168, width: 6.8, yaw: 0 },               // North Strip Caesars / Wynn Front Boulevard
-      { x: 15,     y: 58.3, z: -51.5, len: 174, width: 7.4, yaw: 0 },               // North Strip Rear Boulevard (fills entire back terrace!)
+      { x: 15,     y: 58.3, z: -51.5, len: 174, width: 7.4, yaw: 0 },               // North Strip Rear Boulevard
       { x: -15,    y: 10.1, z: 84.2,  len: 174, width: 6.8, yaw: 0 },               // South Bellagio Esplanade Strip
       { x: 28,     y: 36.8, z: 40.2,  len: 64,  width: 6.8, yaw: 0 },               // Upper Central Venetian Avenue
       { x: -24,    y: 24.8, z: 24.8,  len: 66,  width: 6.8, yaw: 0 },               // Mid Central CityCenter Boulevard
       { x: 133.5,  y: 32.3, z: 42.0,  len: 84,  width: 7.2, yaw: Math.PI * 0.5 },   // East Strip Cross-Avenue
       { x: -119.5, y: 22.3, z: 42.0,  len: 88,  width: 7.2, yaw: Math.PI * 0.5 },   // West Strip Horseshoe Avenue
-      // Deep-Valley Ground-Floor Boulevards visible from aerial panoramas!
-      { x: 10,     y: DESERT_Y + 0.14, z: 146, len: 230, width: 11.0, yaw: 0 },
-      { x: 10,     y: DESERT_Y + 0.14, z: -68, len: 220, width: 11.0, yaw: 0 },
     ],
     parkSpecs: [
       { x: 38,  y: 10.1, z: 98,  w: 18, d: 18, hasPond: true, hasBridge: true },    // South Strip Venetian Canal + Marble Rialto Bridge!
       { x: 42,  y: 58.3, z: -42, w: 18, d: 12, hasFountain: true },                 // North Strip Caesars Roman Fountain Garden
-      { x: -10, y: 58.3, z: -42, w: 22, d: 12, hasFountain: true },                 // North Strip Central Oasis Plaza (fills rear terrace!)
+      { x: -10, y: 58.3, z: -42, w: 22, d: 12, hasFountain: true },                 // North Strip Central Oasis Plaza
       { x: -58, y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip Wynn Botanical Lagoon + Bridge
       { x: 76,  y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip East Garden + Marble Bridge!
       { x: 52,  y: 36.8, z: 26,  w: 18, d: 16, hasPond: true, hasBridge: true },    // Central Venetian Grand Canal Courtyard + Bridge!
       { x: -74, y: 10.1, z: 124, w: 20, d: 14, hasFountain: true },                 // South-West Oasis Fountain Plaza
+      // Ground-Level Las Vegas Oasis Resort Parks nestled cleanly inside real road-bounded blocks (100% clear of Porte-Cochère drives!)
+      { x: -6,  y: DESERT_Y + 0.06, z: -112, w: 20, d: 22, hasFountain: true },             // Caesars North Garden Plaza!
+      { x: 8,   y: DESERT_Y + 0.06, z: 188,  w: 22, d: 22, hasPond: true, hasBridge: true },// Bellagio South Lagoon Park!
     ],
     footbridgeSpecs: [
       // Real Elevated Las Vegas Strip Pedestrian Overpasses arching OVER live boulevard traffic (100% clear of Bellagio Lagoon!)
       { x: 15,  y: 58.3, z: -51.5, span: 9.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
       { x: -72, y: 10.1, z: 84.2,  span: 8.4, width: 2.6, yaw: Math.PI * 0.5, style: 'overpass' },
+      { x: 18,  y: DESERT_Y + 0.06, z: -78, span: 15.5, width: 3.2, yaw: Math.PI * 0.5, style: 'overpass' },
     ],
-    neighborhoodRing: {
-      cx: 10, cz: 42, rx: 228, rz: 142, count: 104, baseY: DESERT_Y,
+    parcelBlocks: {
+      minX: -275, maxX: 285, minZ: -190, maxZ: 265, step: 28, baseY: DESERT_Y,
       facadeMats: [kit.facadeClassical, kit.facadeDeco, kit.facadeBronze, kit.facadeGlassBlue],
     },
+  });
+
+  // Paint the 1:1 World-Mapped 2048px Las Vegas Valley Site-Plan Floor AFTER all building footprints are registered!
+  buildBespokeSitePlanGround({
+    cityRoot, theme: 'vegas',
+    bounds: { minX: -360, maxX: 380, minZ: -260, maxZ: 340 },
+    groundY: DESERT_Y + 0.04,
+    nightPitGlows,
+    roads: vegasGroundRoads,
+    roundabouts: [
+      { x: -186, z: -78, r: 10.5 }, // NW Strip Grand Roundabout
+      { x:  194, z: -78, r: 10.5 }, // NE Strip Grand Roundabout
+      { x: -186, z: 158, r: 10.5 }, // SW Strip Grand Roundabout
+      { x:  194, z: 158, r: 10.5 }, // SE Strip Grand Roundabout
+    ],
+    groundParks: [
+      { x: -68, z: -112, w: 24, d: 24, hasPond: true },
+      { x: 74,  z: 188,  w: 24, d: 24, hasPond: true },
+    ],
+    districtPads: [
+      { x: -222, z: 14,  w: 38, d: 28, kind: 'parking' },
+      { x:  228, z: 14,  w: 38, d: 28, kind: 'parking' },
+      { x:  -68, z: 188, w: 32, d: 28, kind: 'plaza' },
+      { x:   42, z: -112, w: 28, d: 28, kind: 'plaza' },
+    ],
+    obstacles: planner.obstacles,
   });
 
   // ICONIC "WELCOME TO FABULOUS LAS VEGAS" ILLUMINATED DIAMOND ROAD SIGN on South Strip Esplanade!

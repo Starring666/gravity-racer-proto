@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createDetailedUrbanGroundMat, buildCityGroundDiorama } from './cityGround.js?v=207';
+import { createUrbanPlanner, buildBespokeSitePlanGround, buildCityGroundDiorama } from './cityGround.js?v=208';
 
 /**
  * Tokyo Metropolitan Grand Prix (1200m Figure-8 + 360° Loop) — Bespoke Living Metropolis (src/tokyoCity.js)
@@ -683,24 +683,53 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     b.patch(kit.aoMat, x, y + 0.06, z, w * 1.24, d * 1.24, 1, 0xffffff, 0, -Math.PI * 0.5);
   }
 
-  // --- 1. Tokyo Ground (Detailed Street-Grid Diorama Base!), Seamless Tokyo Bay Waterfront & Mount Fuji Horizon ---
-  const detailedTokyoGroundMat = createDetailedUrbanGroundMat('tokyo', nightPitGlows, 8);
-  const urbanBase = new THREE.Mesh(new THREE.PlaneGeometry(1450, 1080), detailedTokyoGroundMat);
-  urbanBase.rotation.x = -Math.PI * 0.5;
-  urbanBase.position.set(-40, GROUND_Y, -110);
-  urbanBase.receiveShadow = true;
-  cityRoot.add(urbanBase);
+  // --- 1. Tokyo Bespoke Road Masterplan (100% tailored to actual terraces & skyline — ZERO repeating template!) ---
+  const tokyoGroundRoads = [
+    // Uchibori-dōri (Outer North Grand Ring sweeping cleanly north of Marunouchi & Shibuya, curving west into Wangan!)
+    { pts: [[-355, -24], [-265, -94], [-146, -94], [126, -94], [244, -94], [335, -94]], width: 13.5, hasTraffic: true },
+    // Sotobori-dōri (Far-North Metropolitan Arterial)
+    { pts: [[-355, -172], [-255, -172], [-146, -172], [-44, -172], [58, -172], [126, -172], [244, -172], [335, -172]], width: 12.0, hasTraffic: true },
+    // Akasaka–Wangan Valley Avenue (threads cleanly between Marunouchi/Akasaka terraces and West Wangan Towers!)
+    { pts: [[-146, -172], [-146, -94], [-146, 18], [-146, 146], [-104, 196]], width: 12.5, hasTraffic: true },
+    // Shuto Underpass South-Central Boulevard (sweeps through the open canyon between Central Core and Shiba/Odaiba!)
+    { pts: [[-260, 146], [-146, 146], [0, 146], [126, 146], [142, 146], [142, 198], [244, 198], [325, 198]], width: 13.0, hasTraffic: true },
+    // Shinjuku–Roppongi Valley Arterial (threads cleanly between Roppongi Terrace and East Shinjuku Terrace!)
+    { pts: [[126, -172], [126, -94], [126, 20], [126, 146]], width: 12.5, hasTraffic: true },
+    // East Shinjuku Outer Ring & Branch Streets (east of Shinjuku Terrace X=215)
+    { pts: [[244, -172], [244, -94], [244, 24], [244, 136], [244, 198]], width: 12.5, hasTraffic: true },
+    { pts: [[244, 24], [335, 24]], width: 10.0, hasTraffic: true },
+    { pts: [[244, 136], [335, 136]], width: 10.0, hasTraffic: true },
+    // West Wangan Coastal Collector (threads cleanly between West Skyline X=-238 and Far-West Terrace X=-277!)
+    { pts: [[-260, -94], [-260, 18], [-260, 146]], width: 11.5, hasTraffic: true },
+    { pts: [[-355, -24], [-355, 18], [-355, 146], [-355, 212]], width: 11.5, hasTraffic: true },
+    { pts: [[-355, 18], [-260, 18], [-146, 18]], width: 10.5, hasTraffic: true },
+    // Organic Irregular North-Side Machiya & Ginza Cross-Streets (varied block widths, zero checkerboard!)
+    { pts: [[-255, -240], [-255, -172], [-255, -94]], width: 9.5, hasTraffic: false },
+    { pts: [[-44, -240], [-44, -172], [-44, -94]], width: 10.0, hasTraffic: true },
+    { pts: [[58, -240], [58, -172], [58, -94]], width: 10.0, hasTraffic: true },
+    { pts: [[-255, -240], [-44, -240], [58, -240], [244, -240]], width: 10.5, hasTraffic: false },
+  ];
+  const planner = createUrbanPlanner(tokyoGroundRoads);
+
+  // Extended distant metropolitan base skirt under far fog (muted stone, ZERO repeating grid!)
+  const farSkirt = new THREE.Mesh(
+    new THREE.PlaneGeometry(1650, 1200),
+    new THREE.MeshStandardMaterial({ color: 0x7a828d, roughness: 0.92, metalness: 0.03 })
+  );
+  farSkirt.rotation.x = -Math.PI * 0.5;
+  farSkirt.position.set(-20, GROUND_Y - 0.14, -160);
+  cityRoot.add(farSkirt);
 
   // Seamless L-shaped Tokyo Bay water across South & West Odaiba waterfront (extends cleanly past far horizon!)
-  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1550, 680), kit.tokyoBayMat);
+  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1650, 720), kit.tokyoBayMat);
   baySouth.rotation.x = -Math.PI * 0.5;
-  baySouth.position.set(-40, BAY_Y, 544);
+  baySouth.position.set(-40, BAY_Y, 562);
   baySouth.receiveShadow = true;
   cityRoot.add(baySouth);
 
-  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(460, 420), kit.tokyoBayMat);
+  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(520, 460), kit.tokyoBayMat);
   bayWest.rotation.x = -Math.PI * 0.5;
-  bayWest.position.set(-490, BAY_Y, 20);
+  bayWest.position.set(-535, BAY_Y, 20);
   bayWest.receiveShadow = true;
   cityRoot.add(bayWest);
 
@@ -715,6 +744,7 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
   }
 
   function addTerracePad(x, topY, z, w, d, customMat = null) {
+    planner.registerObstacle(x, z, w * 0.5, d * 0.5);
     const h = Math.max(2, topY - GROUND_Y);
     b.boxNoCast(kit.retainingWallMat, x, GROUND_Y + h * 0.5, z, w, h, d);
     for (let cy = GROUND_Y + 10; cy < topY - 2; cy += 10) {
@@ -1439,33 +1469,45 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
   if (isClearOfTrackAndPit(108, 198, 13, 11))   buildSkyGardenTower(108, 198, 26, 20, 48, Math.PI, 26.3);
   if (isClearOfTrackAndPit(-28, 198, 10, 10))   buildCapsuleTower(-28, 198, 44, 0.0, 26.3);
 
-  // West Wangan & Imperial Skyline (X < -165 & X < -280)
-  if (isClearOfTrackAndPit(-188, 48, 14, 14))   buildMoriOctagonTower(-188, 48, 13.0, 62);
-  if (isClearOfTrackAndPit(-184, 92, 12, 10))   buildOrigamiSlantTower(-184, 92, 24, 18, 56, 0.0, kit.facadeMarunouchi, kit.neonCyanMat, kit.kanjiBlades.wangan);
-  if (isClearOfTrackAndPit(-238, 72, 12, 12))   buildCocoonTower(-238, 72, 66, 11.0);
+  // West Wangan & Imperial Skyline (X < -165 & X < -280) — register ground-level freestanding footprints!
+  if (isClearOfTrackAndPit(-188, 48, 14, 14))   { planner.registerObstacle(-188, 48, 14, 14); buildMoriOctagonTower(-188, 48, 13.0, 62); }
+  if (isClearOfTrackAndPit(-184, 92, 12, 10))   { planner.registerObstacle(-184, 92, 12, 10); buildOrigamiSlantTower(-184, 92, 24, 18, 56, 0.0, kit.facadeMarunouchi, kit.neonCyanMat, kit.kanjiBlades.wangan); }
+  if (isClearOfTrackAndPit(-238, 72, 12, 12))   { planner.registerObstacle(-238, 72, 12, 12); buildCocoonTower(-238, 72, 66, 11.0); }
+  if (isClearOfTrackAndPit(-72, 198, 15, 11))   planner.registerObstacle(-72, 198, 15, 11);
+  if (isClearOfTrackAndPit(108, 198, 13, 11))   planner.registerObstacle(108, 198, 13, 11);
+  if (isClearOfTrackAndPit(168, 152, 12, 10))   planner.registerObstacle(168, 152, 12, 10);
   if (isClearOfTrackAndPit(-298, 112, 18, 11))  buildAsahiComplex(-298, 112, Math.PI * 0.5, 32.3);
   if (isClearOfTrackAndPit(-298, 168, 12, 10))  buildKengoKumaPavilion(-298, 168, 24, 18, 38, Math.PI * 0.5, 32.3);
   if (isClearOfTrackAndPit(-298, 212, 10, 10))  buildShibuya109(-298, 212, 46, 9.6, 32.3);
 
-  // Second-Ring Varied Horizon Skyline (alternating Slant, Octagon, Cocoon, SkyGarden & Capsule — ZERO boring clone boxes!)
+  // Second-Ring Bespoke Skyline Towers — STRICTLY PLACED INSIDE ROAD-BOUNDED BLOCKS & ALIGNED TO STREETS (ZERO ROAD CLIPPING!)
   const fPool = [kit.facadeMarunouchi, kit.facadeShinjuku, kit.facadeGinza, kit.facadeAkiba];
   const aPool = [kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat, kit.neonVioletMat];
-  for (let i = 0; i < 28; i++) {
-    const ang = (i / 28) * Math.PI * 2 + 0.09;
-    // Keep South-West Tokyo Bay water horizon open!
-    if (Math.sin(ang) > 0.52 && Math.cos(ang) < 0.25) continue;
-    const rx = 285 + (i % 3) * 34;
-    const rz = 165 + ((i * 5) % 3) * 28;
-    const bx = -40 + Math.cos(ang) * rx;
-    const bz = 80 + Math.sin(ang) * rz;
-    const bh = 36 + ((i * 13) % 38);
-    if (!isClearOfTrackAndPit(bx, bz, 16, 16, 8.0)) continue;
+  const tokyoOuterTowerPlots = [
+    // North Marunouchi / Ginza Outer Blocks (between Uchibori Z=-94 & Sotobori Z=-172)
+    [-204, -134, 52], [-100, -132, 60], [8, -134, 56], [92, -134, 58], [186, -134, 62], [286, -132, 48],
+    // Far-North Skyline Row (Z=-206)
+    [-196, -206, 46], [-94, -206, 52], [10, -206, 48], [110, -206, 50], [192, -206, 44],
+    // East Shinjuku Outer Blocks (east of X=244)
+    [288, -42, 62], [288, 76, 58], [288, 168, 48],
+    // West Wangan Outer Blocks (between X=-355 & X=-260, north of Wangan Terrace)
+    [-306, -42, 54], [-306, 48, 50], [-204, -46, 58], [-204, -12, 46],
+    // South-East Shiba / Minato Outer Blocks (south of Z=198)
+    [192, 232, 46], [286, 232, 42],
+  ];
+  for (let i = 0; i < tokyoOuterTowerPlots.length; i++) {
+    const [bx, bz, bh] = tokyoOuterTowerPlots[i];
+    if (!isClearOfTrackAndPit(bx, bz, 14, 14, 6.0)) continue;
+    if (!planner.isClearOfRoads(bx, bz, 13, 13, 3.2)) continue;
+    if (!planner.isClearOfObstacles(bx, bz, 13, 13, 3.2)) continue;
+    planner.registerObstacle(bx, bz, 13, 13);
+    const nr = planner.nearestRoadInfo(bx, bz);
     const kind = i % 5;
-    if (kind === 0) buildOrigamiSlantTower(bx, bz, 22, 18, bh, -ang + Math.PI * 0.5, fPool[i % 4], aPool[i % 4], null, GROUND_Y + 0.5);
+    if (kind === 0) buildOrigamiSlantTower(bx, bz, 22, 18, bh, nr.yaw, fPool[i % 4], aPool[i % 4], null, GROUND_Y + 0.5);
     else if (kind === 1) buildMoriOctagonTower(bx, bz, 11.5, bh + 8, GROUND_Y + 0.5);
-    else if (kind === 2) buildSkyGardenTower(bx, bz, 24, 18, bh, -ang + Math.PI * 0.5, GROUND_Y + 0.5);
+    else if (kind === 2) buildSkyGardenTower(bx, bz, 24, 18, bh, nr.yaw, GROUND_Y + 0.5);
     else if (kind === 3) buildCocoonTower(bx, bz, bh + 12, 10.0, GROUND_Y + 0.5);
-    else buildCapsuleTower(bx, bz, bh, -ang, GROUND_Y + 0.5);
+    else buildCapsuleTower(bx, bz, bh, nr.yaw, GROUND_Y + 0.5);
   }
 
   // --- 6. LIVE DYNAMIC N700S SHINKANSEN BULLET TRAIN VIADUCT! ---
@@ -1644,9 +1686,9 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
-  // --- 8B. ULTRA-DETAILED TOKYO URBAN GROUNDSCAPE DIORAMA: BOULEVARDS, SIDEWALKS, KOI PARKS, DRUM BRIDGES, MARINA & LIVE TRAFFIC! ---
+  // --- 8B. ULTRA-DETAILED TOKYO BESPOKE SITE-PLAN, REAL ROAD NETWORK, KOI PARKS, DRUM BRIDGES, MARINA & LIVE TRAFFIC! ---
   const groundDiorama = buildCityGroundDiorama({
-    cityRoot, b, theme: 'tokyo', groundY: GROUND_Y, nightPitGlows,
+    cityRoot, b, theme: 'tokyo', groundY: GROUND_Y, planner,
     isClearOfTrackAndPit,
     addTree: addSakuraTree,
     addLamp: addStreetLamp,
@@ -1656,38 +1698,69 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     woodMat: kit.cedarTimberMat,
     accentMat: kit.neonCyanMat,
     warmLampMat: kit.warmLampMat,
-    boulevardSpecs: [
+    groundRoads: tokyoGroundRoads,
+    terraceBoulevards: [
       { x: -10,   y: 62.3, z: -31.0, len: 224, width: 8.6, yaw: 0 },               // North Marunouchi Front Grand Avenue
-      { x: -10,   y: 62.3, z: -64.2, len: 228, width: 8.2, yaw: 0 },               // North Marunouchi Back Promenade Avenue (fills rear terrace!)
+      { x: -10,   y: 62.3, z: -64.2, len: 228, width: 8.2, yaw: 0 },               // North Marunouchi Back Promenade Avenue
       { x: 32,    y: 38.3, z: 54.0,  len: 112, width: 8.6, yaw: 0 },               // Central-East Roppongi Boulevard
       { x: -74,   y: 28.3, z: 88.5,  len: 48,  width: 8.0, yaw: 0 },               // Central-West Akasaka Street
       { x: 32,    y: 26.3, z: 217.5, len: 118, width: 8.2, yaw: 0 },               // South Shiba Park Promenade
       { x: -188,  y: 26.3, z: 206.5, len: 118, width: 8.2, yaw: 0 },               // South-West Odaiba Front Avenue
-      { x: -188,  y: 26.3, z: 241.0, len: 120, width: 7.4, yaw: 0 },               // South-West Odaiba Seaside Promenade overlooking Marina!
+      { x: -188,  y: 26.3, z: 241.0, len: 120, width: 7.4, yaw: 0 },               // South-West Odaiba Seaside Promenade
       { x: 167.5, y: 46.3, z: 62.0,  len: 144, width: 8.6, yaw: Math.PI * 0.5 },   // East Shinjuku Canyon Boulevard
-      // Deep-Valley Ground-Floor Cross-Boulevards visible directly under the elevated Shuto Viaducts!
-      { x: -40,   y: GROUND_Y + 0.06, z: 152, len: 240, width: 11.5, yaw: 0 },
-      { x: -140,  y: GROUND_Y + 0.06, z: 72,  len: 146, width: 11.5, yaw: Math.PI * 0.5 },
-      { x: 138,   y: GROUND_Y + 0.06, z: 86,  len: 136, width: 11.5, yaw: Math.PI * 0.5 },
     ],
     parkSpecs: [
       { x: 34,   y: 26.3, z: 196, w: 22, d: 18, hasPond: true, hasBridge: true },  // Shiba Park Koi Pond + Vermilion Drum Bridge!
       { x: 12,   y: 62.3, z: -48, w: 22, d: 16, hasPond: true, hasBridge: true },  // Imperial Moat Pond + Drum Bridge!
       { x: -88,  y: 62.3, z: -48, w: 18, d: 14, hasFountain: true },               // Marunouchi West Fountain Courtyard!
       { x: 40,   y: 38.3, z: 92,  w: 22, d: 13, hasFountain: true },               // Roppongi Central Fountain Square
-      { x: -14,  y: 38.3, z: 86,  w: 18, d: 16, hasPond: true, hasBridge: true },  // Roppongi West Zen Garden (fills central terrace!)
+      { x: -14,  y: 38.3, z: 86,  w: 18, d: 16, hasPond: true, hasBridge: true },  // Roppongi West Zen Garden
       { x: -62,  y: 28.3, z: 48,  w: 26, d: 15, hasPond: true, hasBridge: true },  // Akasaka Zen Koi Garden + Drum Bridge!
       { x: -136, y: 26.3, z: 224, w: 18, d: 18, hasFountain: true },               // Odaiba Seaside Fountain Park
+      // Ground-Level Valley Parks nestled cleanly inside real road-bounded blocks (100% clear of roads & towers!)
+      { x: -198, y: GROUND_Y + 0.06, z: 118,  w: 28, d: 22, hasPond: true, hasBridge: true }, // Wangan Waterside Park!
+      { x: 154,  y: GROUND_Y + 0.06, z: -132, w: 22, d: 24, hasFountain: true },             // Shinjuku Gyoen Pocket Park!
     ],
     footbridgeSpecs: [
       // Real Japanese Pedestrian Street Overpasses (歩道橋) arching OVER live moving avenue traffic!
       { x: 32,   y: 38.3, z: 54.0,  span: 10.6, width: 3.0, yaw: Math.PI * 0.5, style: 'overpass' },
       { x: -10,  y: 62.3, z: -64.2, span: 10.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
+      { x: 126,  y: GROUND_Y + 0.06, z: 74.0, span: 14.5, width: 3.2, yaw: 0, style: 'overpass' },
     ],
-    neighborhoodRing: {
-      cx: -40, cz: 80, rx: 325, rz: 195, count: 104, baseY: GROUND_Y,
+    parcelBlocks: {
+      minX: -340, maxX: 330, minZ: -235, maxZ: 215, step: 28, baseY: GROUND_Y,
       facadeMats: [kit.facadeShinjuku, kit.facadeGinza, kit.facadeMarunouchi, kit.facadeAkiba],
+      skipFn: (jx, jz) => jz > 195 && jx < 140, // Keep Tokyo Bay shoreline 100% open!
     },
+  });
+
+  // Paint the 1:1 World-Mapped 2048px Tokyo Architectural Site-Plan Floor AFTER all building footprints are registered!
+  buildBespokeSitePlanGround({
+    cityRoot, theme: 'tokyo',
+    bounds: { minX: -410, maxX: 390, minZ: -290, maxZ: 260 },
+    groundY: GROUND_Y,
+    nightPitGlows,
+    roads: tokyoGroundRoads,
+    roundabouts: [
+      { x: -260, z: 146, r: 10 },
+      { x: 244, z: 198, r: 9.5 },
+    ],
+    scrambleSpots: [
+      { x: 126, z: -94, size: 18 },  // Shinjuku/Shibuya North Scramble Crossing!
+      { x: -146, z: 146, size: 17 }, // Akasaka/Wangan Valley Crossing!
+    ],
+    groundParks: [
+      { x: -68, z: -132, w: 26, d: 28, hasPond: true },
+      { x: 36,  z: -132, w: 22, d: 26, hasPond: false },
+      { x: 192, z: 170,  w: 36, d: 22, hasPond: true },
+    ],
+    districtPads: [
+      { x: -172, z: -134, w: 28, d: 34, kind: 'plaza' },
+      { x: 290,  z: -8,   w: 38, d: 30, kind: 'parking' },
+      { x: -306, z: -12,  w: 38, d: 22, kind: 'parking' },
+      { x: -20,  z: -206, w: 28, d: 24, kind: 'plaza' },
+    ],
+    obstacles: planner.obstacles,
   });
 
   // Stone Shrine Approach Path (石畳参道) & Traditional Stone Lanterns (石灯籠) through Zōjō-ji Torii Gate!
