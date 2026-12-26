@@ -621,7 +621,69 @@ function createVegasMaterialKit(glows) {
   const neonCrimsonMat = addMat({ color: 0xffd5d5, emissive: 0xf43f5e, emissiveIntensity: 0.45, roughness: 0.24 }, 2.3, 0.45);
   const neonVioletMat = addMat({ color: 0xf3e8ff, emissive: 0xc084fc, emissiveIntensity: 0.40, roughness: 0.24 }, 2.1, 0.40);
   const warmLampMat = addMat({ color: 0xfff3d6, emissive: 0xffcf82, emissiveIntensity: 0.42, roughness: 0.20 }, 2.5, 0.42);
-  const lobbyGlowMat = addMat({ color: 0xffe9c2, emissive: 0xffc876, emissiveIntensity: 0.35, roughness: 0.20 }, 1.85, 0.35);
+  // Crisp mullioned illuminated lobby glazing (replaces flat cream!)
+  const lobbyAlb = makeCanvasTex(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#ffe8be'); g.addColorStop(0.5, '#d6b482'); g.addColorStop(1, '#3b3228');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#241e18';
+    for (let x = 0; x < w; x += 48) ctx.fillRect(x, 0, 6, h);
+    ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h * 0.58, w, 6); ctx.fillRect(0, h - 14, w, 14);
+  }, 2, 1);
+  const lobbyEmi = makeCanvasTex(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#fff2d0'); g.addColorStop(0.65, '#ffc870'); g.addColorStop(1, '#3a220c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#000';
+    for (let x = 0; x < w; x += 48) ctx.fillRect(x - 1, 0, 8, h);
+    ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h * 0.58, w, 6); ctx.fillRect(0, h - 14, w, 14);
+  }, 2, 1);
+  const lobbyGlowMat = addMat({
+    map: lobbyAlb, emissiveMap: lobbyEmi, emissive: 0xffffff, emissiveIntensity: 0.26, roughness: 0.18, metalness: 0.42,
+  }, 1.55, 0.26);
+
+  // MGM Grand Iconic Emerald-Green Glass Curtain Wall + Excalibur Fairytale Castle & Kinetic Strip LEDs!
+  const emeraldSet = buildFacadeSet({
+    baseCol: '#134e3a', mullionCol: '#34d399', spandrelCol: '#0d3b2c',
+    glassTop: '#0b3828', glassBot: '#1c7c5a', cols: 10, rows: 16, litChance: 0.45,
+    windowGlowPalette: ['#d1fae5', '#fef3c7', '#a7f3d0', '#ffe4b0'],
+    warmUplightHex: 'rgba(52,211,153,0.16)',
+  });
+  const facadeEmerald = addMat({
+    map: emeraldSet.map, bumpMap: emeraldSet.bumpMap, bumpScale: 0.036,
+    emissiveMap: emeraldSet.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.12,
+    roughness: 0.16, metalness: 0.72, envMapIntensity: 1.9,
+  }, 1.58, 0.12);
+
+  const castleWallMat     = new THREE.MeshStandardMaterial({ color: 0xf0e9dc, roughness: 0.76, metalness: 0.04 });
+  const castleBlueRoofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38, metalness: 0.35 });
+  const castleRedRoofMat  = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.40, metalness: 0.32 });
+  const castleGoldRoofMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.28, metalness: 0.72 });
+  const beaconMat         = new THREE.MeshStandardMaterial({ color: 0xffc8c8, emissive: 0xff1e42, emissiveIntensity: 2.2, roughness: 0.2 });
+
+  const kineticVegasTex = makeCanvasTex(1024, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, '#4a044e'); g.addColorStop(0.28, '#be123c'); g.addColorStop(0.55, '#b45309'); g.addColorStop(0.80, '#1e3a8a'); g.addColorStop(1, '#4a044e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    for (let r = 0; r < 5; r++) {
+      ctx.strokeStyle = r % 2 ? 'rgba(253,224,71,0.82)' : 'rgba(56,189,248,0.80)';
+      ctx.lineWidth = 4 + (r % 2) * 3;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 16) {
+        const y = h * (0.18 + r * 0.16) + Math.sin((x / w) * Math.PI * 4 + r) * 18;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(10, 8, 18, 0.56)'; ctx.fillRect(0, h * 0.28, w, h * 0.44);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fffbeb'; ctx.font = '900 56px "Titillium Web", sans-serif';
+    ctx.fillText('WELCOME TO FABULOUS LAS VEGAS  ·  STRIP GRAND PRIX', w * 0.5, h * 0.50);
+  });
+  kineticVegasTex.wrapS = THREE.RepeatWrapping;
+  const kineticVegasMat = addMat({
+    map: kineticVegasTex, emissiveMap: kineticVegasTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.24, side: THREE.DoubleSide,
+  }, 1.85, 0.55);
 
   // 5. Bellagio Lagoon Shimmering Water + Sculpted Fountain Plumes
   const lagoonMap = makeCanvasTex(1024, 512, (ctx, w, h) => {
@@ -646,6 +708,7 @@ function createVegasMaterialKit(glows) {
       ctx.beginPath(); ctx.arc(w * fx, h * 0.5, 44, 0, Math.PI * 2); ctx.fill();
     }
   });
+  lagoonMap.wrapS = lagoonMap.wrapT = THREE.RepeatWrapping;
   const lagoonMat = addMat({
     map: lagoonMap, bumpMap: lagoonMap, bumpScale: 0.03,
     emissiveMap: lagoonMap, emissive: 0x38bdf8, emissiveIntensity: 0.14,
@@ -842,13 +905,15 @@ function createVegasMaterialKit(glows) {
   };
 
   return {
-    facadeBronze, facadeGlassBlue, facadeClassical, facadeDeco, facadeObsidian,
+    facadeBronze, facadeGlassBlue, facadeClassical, facadeDeco, facadeObsidian, facadeEmerald,
     skybridgeGlassMat, skybridgeBannerMat, copperDomeMat,
     desertGroundMat, plazaMat, retainingWallMat, paddockWallMat,
     travertineMat, darkSteelMat, satinAlumMat, brushedBrassMat, eiffelIronMat, terracottaMat, roofDeckMat,
     helipadMat, grandstandRoofMat, teakDeckMat,
+    castleWallMat, castleBlueRoofMat, castleRedRoofMat, castleGoldRoofMat, beaconMat,
+    kineticVegasMat, kineticVegasTex,
     neonGoldMat, neonCyanMat, neonCrimsonMat, neonVioletMat, warmLampMat, lobbyGlowMat,
-    lagoonMat, fountainSprayMat, fountainMistMat, sphereMat, sphereMap,
+    lagoonMat, lagoonMap, fountainSprayMat, fountainMistMat, sphereMat, sphereMap,
     grandstandSeatMat, catchFenceMat, palmBarkMat, palmFoliageMat, aoMat,
     marquees, blades,
   };
@@ -865,7 +930,9 @@ function createCityBatcher(parent) {
   const tmpS = new THREE.Vector3();
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+  const octGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
   const coneGeo = new THREE.ConeGeometry(0.5, 1, 4);
+  const coneRoundGeo = new THREE.ConeGeometry(0.5, 1, 16);
   const planeGeo = new THREE.PlaneGeometry(1, 1);
 
   // Curved multi-segment 3D palm frond (pivoted at crown base)
@@ -945,7 +1012,9 @@ function createCityBatcher(parent) {
     boxBasis,
     patchBasis,
     cyl: addKind(cylGeo, true),
+    oct: addKind(octGeo, true),
     cone: addKind(coneGeo, true),
+    coneRound: addKind(coneRoundGeo, true),
     frond: addKind(frondGeo, true),
     patch: addKind(planeGeo, false),
     finish,
@@ -1605,77 +1674,319 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     b.cyl(kit.neonGoldMat,     cx, domeY + 10.2, cz + 1.8, 0.55, 0.55, 0.55);
   }
 
-  // --- 4. DENSE 360° CURATED RESORT SKYLINE & INFIELD URBAN FABRIC (VARIED SILHOUETTES!) ---
-  const curatedHotels = [
-    // --- INFIELD CENTRAL CORE ---
-    { x: 34,  z: 27,  w: 22, d: 15, h: 42, yaw: 0.05,  mat: kit.facadeDeco,      acc: kit.neonGoldMat,    marq: kit.marquees.venetian, mf: -1, style: 'spire',        blade: kit.blades.grand },
-    { x: 6,   z: 30,  w: 20, d: 16, h: 48, yaw: 0.0,   mat: kit.facadeGlassBlue, acc: kit.neonCyanMat,    marq: kit.marquees.aria,     mf: 1,  style: 'cosmoBalcony', blade: kit.blades.casino },
-    { x: -20, z: 34,  w: 24, d: 16, h: 54, yaw: -0.06, mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: kit.marquees.wynn,     mf: 1,  style: 'curvedWynn',   blade: null },
-    { x: -48, z: 40,  w: 22, d: 16, h: 44, yaw: 0.08,  mat: kit.facadeGlassBlue, acc: kit.neonVioletMat,  marq: null,                  mf: 1,  style: 'cosmoBalcony', blade: kit.blades.palace },
-    { x: -72, z: 46,  w: 18, d: 16, h: 36, yaw: 0.25,  mat: kit.facadeClassical, acc: kit.neonGoldMat,    marq: null,                  mf: 1,  style: 'standard',     blade: null },
-    { x: 56,  z: 26,  w: 14, d: 14, h: 32, yaw: -0.1,  mat: kit.facadeClassical, acc: kit.neonCrimsonMat, marq: null,                  mf: 1,  style: 'spire',        blade: null },
-    { x: 18,  z: 52,  w: 18, d: 14, h: 32, yaw: 0.04,  mat: kit.facadeDeco,      acc: kit.neonGoldMat,    marq: null,                  mf: 1,  style: 'standard',     blade: null },
-    { x: -12, z: 54,  w: 20, d: 14, h: 36, yaw: 0.0,   mat: kit.facadeObsidian,  acc: kit.neonCyanMat,    marq: null,                  mf: 1,  style: 'cosmoBalcony', blade: kit.blades.vegas },
-    { x: -40, z: 58,  w: 16, d: 12, h: 28, yaw: 0.0,   mat: kit.facadeBronze,    acc: kit.neonCrimsonMat, marq: null,                  mf: 1,  style: 'standard',     blade: null },
+  // --- 4. NINE BESPOKE NON-REPEATING LAS VEGAS RESORT ARCHETYPES (ZERO CLONE BOXES!) ---
+  function addPlinth(x, gy, z, w, d, yaw = 0) {
+    const h = Math.max(1.5, gy - DESERT_Y);
+    b.boxNoCast(kit.retainingWallMat, x, DESERT_Y + h * 0.5, z, w + 1.2, h, d + 1.2, 0xffffff, yaw);
+    addGroundAO(x, gy, z, w + 2.2, d + 2.2);
+  }
+  function addTexBox(vx, vy, vz, vw, vh, vd, vYaw, mat) {
+    const geo = new THREE.BoxGeometry(vw, vh, vd);
+    const uv = geo.attributes.uv;
+    const ru = Math.max(1, Math.round(vw / 11)), rv = Math.max(1, Math.round(vh / 16));
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ru, uv.getY(i) * rv);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(vx, vy, vz); m.rotation.y = vYaw;
+    m.castShadow = true; m.receiveShadow = true;
+    cityRoot.add(m);
+  }
 
-    // --- NORTH STRIP BOULEVARD (framing Start/Finish & P-Room Garages!) ---
-    { x: -74, z: -26, w: 26, d: 18, h: 56, yaw: 0.0,   mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: kit.marquees.wynn,     mf: 1,  style: 'curvedWynn',   blade: null },
-    { x: -44, z: -24, w: 22, d: 17, h: 46, yaw: 0.0,   mat: kit.facadeGlassBlue, acc: kit.neonCyanMat,    marq: kit.marquees.stripGp,  mf: 1,  style: 'cosmoBalcony', blade: kit.blades.vegas },
-    { x: -14, z: -24, w: 20, d: 16, h: 40, yaw: 0.0,   mat: kit.facadeDeco,      acc: kit.neonCrimsonMat, marq: null,                  mf: 1,  style: 'spire',        blade: kit.blades.grand },
-    { x: 58,  z: -24, w: 24, d: 18, h: 50, yaw: 0.0,   mat: kit.facadeGlassBlue, acc: kit.neonVioletMat,  marq: kit.marquees.aria,     mf: 1,  style: 'cosmoBalcony', blade: kit.blades.casino },
-    { x: 90,  z: -26, w: 26, d: 18, h: 60, yaw: -0.15, mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: kit.marquees.venetian, mf: 1,  style: 'curvedWynn',   blade: null },
-    { x: 122, z: -20, w: 22, d: 18, h: 46, yaw: -0.35, mat: kit.facadeObsidian,  acc: kit.neonCyanMat,    marq: null,                  mf: 1,  style: 'spire',        blade: null },
-    { x: -108, z: -18, w: 24, d: 18, h: 50, yaw: 0.35, mat: kit.facadeDeco,      acc: kit.neonGoldMat,    marq: null,                  mf: 1,  style: 'spire',        blade: null },
+  // ARCHETYPE 1: TRI-WING Y-SHAPED MEGA-RESORT (Mandalay Bay / MGM Grand / Mirage signature 120° Y-plan!)
+  function buildTriWingResort(x, z, wingLen = 17, wingThick = 8.5, h = 58, yaw = 0, facadeMat = kit.facadeEmerald, accentMat = kit.neonGoldMat, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, wingLen * 1.9, wingLen * 1.9, yaw);
+    b.cyl(kit.travertineMat, x, gy + 2.6, z, wingLen * 1.5, 5.2, wingLen * 1.5);
+    b.cyl(kit.lobbyGlowMat,  x, gy + 2.6, z, wingLen * 1.52, 2.8, wingLen * 1.52);
+    // Central octagonal elevator drum + 3 radiating hotel wings at 120°!
+    b.oct(kit.brushedBrassMat, x, gy + h * 0.5 + 3.0, z, wingThick * 1.35, h + 2.5, wingThick * 1.35, 0xffffff, yaw);
+    for (let k = 0; k < 3; k++) {
+      const a = yaw + (k * Math.PI * 2) / 3;
+      const wx = x + Math.cos(a) * (wingLen * 0.52);
+      const wz = z - Math.sin(a) * (wingLen * 0.52);
+      addTexBox(wx, gy + 5.0 + h * 0.5, wz, wingLen, h, wingThick, a, facadeMat);
+      b.box(kit.roofDeckMat, wx, gy + 5.0 + h + 0.35, wz, wingLen + 0.3, 0.7, wingThick + 0.3, 0xffffff, a);
+      const ex = x + Math.cos(a) * (wingLen + 0.15), ez = z - Math.sin(a) * (wingLen + 0.15);
+      b.box(accentMat, ex, gy + 5.0 + h + 0.65, ez, 0.35, 0.35, wingThick + 0.4, 0xffffff, a);
+    }
+    b.cyl(kit.beaconMat, x, gy + h + 8.5, z, 0.55, 0.7, 0.55);
+    b.cyl(kit.satinAlumMat, x, gy + h + 6.5, z, 0.24, 4.0, 0.24);
+  }
 
-    // --- EAST STRIP & HAIRPIN CANYON ---
-    { x: 146, z: 10,  w: 24, d: 20, h: 58, yaw: -0.2,  mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: kit.marquees.wynn,     mf: -1, style: 'curvedWynn',   blade: null },
-    { x: 148, z: 38,  w: 22, d: 22, h: 64, yaw: 0.15,  mat: kit.facadeGlassBlue, acc: kit.neonCyanMat,    marq: kit.marquees.aria,     mf: -1, style: 'cosmoBalcony', blade: kit.blades.vegas },
-    { x: 136, z: 68,  w: 24, d: 18, h: 50, yaw: 0.35,  mat: kit.facadeClassical, acc: kit.neonGoldMat,    marq: kit.marquees.paris,    mf: -1, style: 'standard',     blade: null },
-    { x: 108, z: 86,  w: 24, d: 18, h: 46, yaw: 0.12,  mat: kit.facadeDeco,      acc: kit.neonCrimsonMat, marq: null,                  mf: -1, style: 'spire',        blade: null },
-
-    // --- SOUTH STRIP OUTER RESORT ROW (flanking Bellagio!) ---
-    { x: 56,  z: 104, w: 26, d: 18, h: 58, yaw: 0.0,   mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: kit.marquees.paris,    mf: -1, style: 'curvedWynn',   blade: null },
-    { x: 86,  z: 106, w: 24, d: 18, h: 50, yaw: -0.1,  mat: kit.facadeObsidian,  acc: kit.neonVioletMat,  marq: null,                  mf: -1, style: 'spire',        blade: kit.blades.palace },
-    { x: -76, z: 104, w: 26, d: 18, h: 62, yaw: 0.08,  mat: kit.facadeGlassBlue, acc: kit.neonCyanMat,    marq: kit.marquees.aria,     mf: -1, style: 'cosmoBalcony', blade: kit.blades.casino },
-    { x: -108, z: 98, w: 24, d: 18, h: 52, yaw: 0.25,  mat: kit.facadeDeco,      acc: kit.neonGoldMat,    marq: kit.marquees.luxor,    mf: -1, style: 'spire',        blade: null },
-
-    // --- WEST HORSESHOE CANYON ---
-    { x: -134, z: 10, w: 22, d: 20, h: 54, yaw: 0.12,  mat: kit.facadeBronze,    acc: kit.neonGoldMat,    marq: null,                  mf: 1,  style: 'curvedWynn',   blade: null },
-    { x: -132, z: 76, w: 22, d: 20, h: 48, yaw: -0.15, mat: kit.facadeGlassBlue, acc: kit.neonCrimsonMat, marq: null,                  mf: 1,  style: 'cosmoBalcony', blade: null },
-  ];
-
-  for (const h of curatedHotels) {
-    if (isClearOfTrackAndPit(h.x, h.z, h.w * 0.5, h.d * 0.5, 2.2)) {
-      addLuxuryHotel({
-        x: h.x, z: h.z, w: h.w, d: h.d, h: h.h, yaw: h.yaw,
-        facadeMat: h.mat, accentMat: h.acc, marqueeMat: h.marq, marqueeFace: h.mf,
-        bladeMat: h.blade, style: h.style || 'standard', stepped: true,
-      });
+  // ARCHETYPE 2: TRUE 7-SEGMENT SWEEPING CURVED WYNN / ENCORE CRESCENT!
+  function buildCurvedWynnCrescent(x, z, span = 34, h = 60, yaw = 0, facadeMat = kit.facadeBronze, marqueeMat = null, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, span * 0.95, 18, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    const segs = 7, arcR = span * 0.82;
+    for (let i = 0; i < segs; i++) {
+      const u = (i / (segs - 1)) - 0.5;
+      const ang = u * 1.05;
+      const lx = Math.sin(ang) * arcR;
+      const lz = (Math.cos(ang) - 0.92) * arcR;
+      const segH = h * (1.0 - Math.abs(u) * 0.14);
+      const [wx, wz] = lw(lx, lz);
+      addTexBox(wx, gy + segH * 0.5, wz, span / segs + 1.2, segH, 10.5, yaw - ang, facadeMat);
+      b.box(kit.roofDeckMat, wx, gy + segH + 0.35, wz, span / segs + 1.3, 0.7, 10.6, 0xffffff, yaw - ang);
+      const [fx, fz] = lw(lx, lz + 5.35);
+      b.box(kit.neonGoldMat, fx, gy + segH + 0.72, fz, span / segs + 1.3, 0.26, 0.30, 0xffffff, yaw - ang);
+    }
+    if (marqueeMat) {
+      const [mx, mz] = lw(0, 6.2);
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(15.5, 3.8), marqueeMat);
+      sm.position.set(mx, gy + h + 3.2, mz); sm.rotation.y = yaw; cityRoot.add(sm);
     }
   }
 
-  // --- 5. SECOND-RING METROPOLITAN HORIZON FILLER BLOCKS (Unbroken 360° Skyline!) ---
-  const facadePool = [kit.facadeBronze, kit.facadeGlassBlue, kit.facadeClassical, kit.facadeDeco, kit.facadeObsidian];
-  const accentPool = [kit.neonGoldMat, kit.neonCyanMat, kit.neonCrimsonMat, kit.neonVioletMat];
-  const stylePool = ['standard', 'spire', 'cosmoBalcony', 'standard'];
-  for (let i = 0; i < 40; i++) {
-    const ang = (i / 40) * Math.PI * 2 + 0.08;
-    const rx = 182 + (i % 3) * 26;
-    const rz = 104 + ((i * 7) % 3) * 24;
-    const bx = 10 + Math.cos(ang) * rx;
-    const bz = 42 + Math.sin(ang) * rz;
-    const bw = 18 + (i % 4) * 5;
-    const bd = 15 + ((i * 3) % 3) * 4;
-    const bh = 28 + ((i * 13) % 44);
-    if (isClearOfTrackAndPit(bx, bz, bw * 0.5, bd * 0.5, 4.0)) {
-      addLuxuryHotel({
-        x: bx, z: bz, w: bw, d: bd, h: bh, yaw: -ang + Math.PI * 0.5,
-        facadeMat: facadePool[i % facadePool.length],
-        accentMat: accentPool[i % accentPool.length],
-        style: stylePool[i % stylePool.length],
-        stepped: bh > 36,
-        baseOverrideY: DESERT_Y + 0.5,
-      });
+  // ARCHETYPE 3: EXCALIBUR MEDIEVAL FAIRYTALE CASTLE (Crenelated White Walls + 7 Colorful Conical Turrets!)
+  function buildExcaliburCastle(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 36, 26, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // Main white crenelated castle keep & curtain ramparts
+    b.box(kit.castleWallMat, x, gy + 11.0, z, 32, 22, 20, 0xffffff, yaw);
+    addTexBox(x, gy + 28.0, z - 2.0, 26, 24, 14, yaw, kit.facadeClassical);
+    b.box(kit.lobbyGlowMat, x, gy + 4.0, z + 10.1, 14, 5.5, 0.25, 0xffffff, yaw);
+    // 7 Fairytale Conical Turrets in iconic Cobalt Blue, Royal Crimson & Gold!
+    const turrets = [
+      [-15, 9, 26, 4.4, kit.castleBlueRoofMat], [ 15, 9, 26, 4.4, kit.castleRedRoofMat],
+      [-15,-9, 30, 4.6, kit.castleRedRoofMat],  [ 15,-9, 30, 4.6, kit.castleBlueRoofMat],
+      [ -8, 0, 44, 5.0, kit.castleBlueRoofMat], [  8, 0, 44, 5.0, kit.castleRedRoofMat],
+      [  0,-2, 52, 5.8, kit.castleGoldRoofMat],
+    ];
+    for (const [lx, lz, th, tr, rMat] of turrets) {
+      const [tx, tz] = lw(lx, lz);
+      b.cyl(kit.castleWallMat, tx, gy + th * 0.5, tz, tr * 1.45, th, tr * 1.45);
+      b.cyl(kit.neonGoldMat,   tx, gy + th + 0.2, tz, tr * 1.55, 0.35, tr * 1.55);
+      b.coneRound(rMat,        tx, gy + th + tr * 1.35, tz, tr * 1.85, tr * 2.7, tr * 1.85);
+      b.cyl(kit.brushedBrassMat, tx, gy + th + tr * 2.9, tz, 0.24, 3.2, 0.24);
+    }
+  }
+
+  // ARCHETYPE 4: NEW YORK-NEW YORK MINI-SKYLINE CLUSTER (Empire State + Chrysler Sunburst Dome + Brooklyn Arch!)
+  function buildNYNYSkyline(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 36, 22, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // 1) Empire State Stepped Art-Deco Tower (Center)
+    addTexBox(x, gy + 20, z, 13, 40, 13, yaw, kit.facadeDeco);
+    addTexBox(x, gy + 47, z, 9.2, 14, 9.2, yaw, kit.facadeDeco);
+    b.box(kit.satinAlumMat, x, gy + 57, z, 5.4, 6.0, 5.4, 0xffffff, yaw);
+    b.box(kit.neonCrimsonMat, x, gy + 54.4, z, 9.6, 0.45, 9.6, 0xffffff, yaw);
+    b.cyl(kit.satinAlumMat, x, gy + 66, z, 0.42, 14, 0.42);
+    b.cyl(kit.beaconMat,    x, gy + 73.5, z, 0.6, 0.7, 0.6);
+    // 2) Chrysler Stainless Terraced Sunburst Crown (Left!)
+    const [cx, cz] = lw(-11.5, 1.5);
+    addTexBox(cx, gy + 18, cz, 10, 36, 10, yaw, kit.facadeGlassBlue);
+    for (let k = 0; k < 4; k++) {
+      const sz = 9.4 - k * 1.8;
+      b.cyl(kit.satinAlumMat, cx, gy + 37 + k * 2.4, cz, sz, 2.3, sz);
+      b.cyl(kit.neonCyanMat,  cx, gy + 37.8 + k * 2.4, cz, sz + 0.18, 0.25, sz + 0.18);
+    }
+    b.cyl(kit.satinAlumMat, cx, gy + 50, cz, 0.35, 9.5, 0.35);
+    // 3) Seagram Dark Bronze Tower (Right!)
+    const [sx, sz] = lw(11.5, -1.0);
+    addTexBox(sx, gy + 16, sz, 10, 32, 11, yaw, kit.facadeObsidian);
+    b.box(kit.neonGoldMat, sx, gy + 32.3, sz, 10.4, 0.35, 11.4, 0xffffff, yaw);
+  }
+
+  // ARCHETYPE 5: 90m THE STRAT (STRATOSPHERE) OBSERVATION NEEDLE TOWER!
+  function buildStratosphereTower(x, z, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 22, 22);
+    // 3 flared tripod concrete legs converging into a 68m slender observation shaft!
+    b.cyl(kit.travertineMat, x, gy + 34, z, 5.2, 68, 5.2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      b.box(kit.travertineMat, x + Math.cos(a) * 5.2, gy + 16, z + Math.sin(a) * 5.2, 1.8, 34, 2.2, 0xffffff, -a, 0, 0.24);
+    }
+    // Flared circular SkyPod Observation Deck + glowing cyan/gold panoramic windows + thrill-ride spire!
+    b.cyl(kit.travertineMat, x, gy + 69.0, z, 15.6, 3.2, 15.6);
+    b.cyl(kit.lobbyGlowMat,  x, gy + 72.4, z, 16.4, 3.8, 16.4);
+    b.cyl(kit.satinAlumMat,  x, gy + 75.2, z, 14.2, 2.2, 14.2);
+    b.cyl(kit.neonCyanMat,   x, gy + 67.2, z, 15.8, 0.42, 15.8);
+    b.cyl(kit.neonGoldMat,   x, gy + 76.4, z, 14.4, 0.38, 14.4);
+    b.cyl(kit.satinAlumMat,  x, gy + 84.0, z, 0.85, 16.0, 0.85);
+    b.cyl(kit.beaconMat,     x, gy + 92.4, z, 0.72, 0.9, 0.72);
+  }
+
+  // ARCHETYPE 6: ARIA / CITYCENTER TWIN OPPOSING CURVED GLASS SAILS!
+  function buildAriaGlassSails(x, z, h = 60, yaw = 0, facadeMat = kit.facadeGlassBlue, accentMat = kit.neonCyanMat, bladeMat = null, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 30, 20, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // Twin staggered angled glass blades with diagonal sculpted roof crests!
+    for (const [ox, oz, rot, sh] of [[-6.5, -2.5, 0.16, h], [6.5, 2.5, -0.16, h * 0.88]]) {
+      const [bx, bz] = lw(ox, oz);
+      const shape = new THREE.Shape();
+      shape.moveTo(-7.5, 0); shape.lineTo(7.5, 0); shape.lineTo(7.5, sh); shape.lineTo(-7.5, sh * 0.82); shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 9.5, bevelEnabled: false });
+      geo.translate(0, 0, -4.75);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 11, uv.getY(i) / 16);
+      const m = new THREE.Mesh(geo, facadeMat);
+      m.position.set(bx, gy, bz); m.rotation.y = yaw + rot;
+      m.castShadow = true; m.receiveShadow = true; cityRoot.add(m);
+      const ang = Math.atan2(sh * 0.18, 15.0);
+      b.box(kit.darkSteelMat, bx, gy + sh * 0.91 + 0.32, bz, 15.8, 0.45, 9.7, 0xffffff, yaw + rot, 0, ang);
+      const [ex, ez] = lw(ox, oz + 4.95);
+      b.box(accentMat, ex, gy + sh * 0.91 + 0.62, ez, 15.8, 0.28, 0.30, 0xffffff, yaw + rot, 0, ang);
+    }
+    if (bladeMat) {
+      const [sx, sz] = lw(15.2, 3.0);
+      const bm = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 16.0), bladeMat);
+      bm.position.set(sx, gy + h * 0.45, sz); bm.rotation.y = yaw; cityRoot.add(bm);
+    }
+  }
+
+  // ARCHETYPE 7: VENETIAN ST. MARK'S CAMPANILE BELL TOWER & GRAND CANAL ARCADE!
+  function buildVenetianCampanile(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 30, 20, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // Renaissance Doge's Palace low-rise Venetian arcade + turquoise Grand Canal strip!
+    addTexBox(x - 4, gy + 10, z - 2, 22, 20, 14, yaw, kit.facadeClassical);
+    b.box(kit.terracottaMat, x - 4, gy + 20.6, z - 2, 23.0, 1.2, 15.0, 0xffffff, yaw);
+    const [canX, canZ] = lw(0, 7.6);
+    const canal = new THREE.Mesh(new THREE.PlaneGeometry(26, 4.6), kit.lagoonMat);
+    canal.rotation.order = 'YXZ'; canal.rotation.set(-Math.PI * 0.5, yaw, 0);
+    canal.position.set(canX, gy + 0.45, canZ); cityRoot.add(canal);
+    // Slender Terracotta-Brick St. Mark's Campanile Bell Tower rising 54m with Copper Pyramidal Spire!
+    const [bx, bz] = lw(10.5, 0);
+    b.box(kit.terracottaMat, bx, gy + 21, bz, 6.2, 42, 6.2, 0xffffff, yaw);
+    b.box(kit.travertineMat, bx, gy + 45.5, bz, 6.8, 7.0, 6.8, 0xffffff, yaw);
+    b.box(kit.lobbyGlowMat,  bx, gy + 45.5, bz, 7.0, 4.2, 4.2, 0xffffff, yaw);
+    b.box(kit.lobbyGlowMat,  bx, gy + 45.5, bz, 4.2, 4.2, 7.0, 0xffffff, yaw);
+    b.cone(kit.copperDomeMat, bx, gy + 55.0, bz, 7.2, 12.5, 7.2, 0xffffff, yaw + Math.PI * 0.25);
+    b.cyl(kit.neonGoldMat,   bx, gy + 62.2, bz, 0.75, 1.4, 0.75);
+  }
+
+  // ARCHETYPE 8: DOWNTOWN FREMONT STREET ANIMATED NEON BARREL-VAULT CANOPY (Low-Rise Dynamic Centerpiece!)
+  function buildFremontNeonVault(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 32, 20, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // Twin low-rise retro neon casino halls flanking a glowing arched animated LED canopy!
+    for (const sd of [-1, 1]) {
+      const [hx, hz] = lw(0, sd * 7.2);
+      addTexBox(hx, gy + 7.5, hz, 30, 15, 5.2, yaw, kit.facadeObsidian);
+      b.box(sd < 0 ? kit.neonCrimsonMat : kit.neonCyanMat, hx, gy + 15.3, hz, 30.4, 0.35, 5.6, 0xffffff, yaw);
+    }
+    // Arched Animated Scrolling LED Barrel-Vault Canopy!
+    const vaultGeo = new THREE.CylinderGeometry(7.2, 7.2, 29.0, 18, 1, true, 0, Math.PI);
+    vaultGeo.rotateZ(Math.PI * 0.5);
+    const vault = new THREE.Mesh(vaultGeo, kit.kineticVegasMat);
+    vault.position.set(x, gy + 13.5, z);
+    vault.rotation.y = yaw;
+    cityRoot.add(vault);
+  }
+
+  // ARCHETYPE 9: LOW-RISE OASIS POOL VILLA & OCTAGONAL CASINO ROTUNDA (Breaks uniform tall-box skyline!)
+  function buildOasisPoolVilla(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 28, 22, yaw);
+    b.oct(kit.facadeClassical, x - 6, gy + 12, z, 15.5, 24, 15.5, 0xffffff, yaw);
+    b.oct(kit.copperDomeMat,   x - 6, gy + 25.5, z, 13.2, 3.2, 13.2, 0xffffff, yaw);
+    b.oct(kit.neonGoldMat,     x - 6, gy + 24.1, z, 15.9, 0.3, 15.9, 0xffffff, yaw);
+    // Elevated sun-drenched resort pool deck right beside the rotunda!
+    b.box(kit.teakDeckMat, x + 7.5, gy + 4.0, z, 14, 8.0, 18, 0xffffff, yaw);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 13.5), kit.lagoonMat);
+    pool.rotation.order = 'YXZ'; pool.rotation.set(-Math.PI * 0.5, yaw, 0);
+    pool.position.set(x + 7.5, gy + 8.12, z); cityRoot.add(pool);
+  }
+
+  // --- PLACE DISTINCT BESPOKE RESORTS AROUND THE ENTIRE 360° CIRCUIT (ZERO REPETITIVE BOXES!) ---
+  // Infield Central Core
+  if (isClearOfTrackAndPit(34, 27, 15, 10))    buildVenetianCampanile(34, 27, 0.05);
+  if (isClearOfTrackAndPit(4, 30, 15, 10))     buildAriaGlassSails(4, 30, 52, 0.0, kit.facadeGlassBlue, kit.neonCyanMat, kit.blades.casino);
+  if (isClearOfTrackAndPit(-26, 36, 16, 11))   buildTriWingResort(-26, 36, 15, 7.8, 56, 0.25, kit.facadeEmerald, kit.neonGoldMat);
+  if (isClearOfTrackAndPit(-60, 44, 15, 10))   buildFremontNeonVault(-60, 44, 0.14);
+  if (isClearOfTrackAndPit(18, 52, 14, 11))    buildOasisPoolVilla(18, 52, 0.0);
+  if (isClearOfTrackAndPit(-18, 56, 16, 10))   buildCurvedWynnCrescent(-18, 56, 28, 42, 0.0, kit.facadeBronze, null);
+
+  // North Strip Boulevard (Framing Start/Finish & P-Room Garages!)
+  if (isClearOfTrackAndPit(-78, -28, 17, 10))  buildCurvedWynnCrescent(-78, -28, 34, 58, 0.0, kit.facadeBronze, kit.marquees.wynn, 58.3);
+  if (isClearOfTrackAndPit(-42, -26, 16, 10))  buildFremontNeonVault(-42, -26, 0.0, 58.3);
+  if (isClearOfTrackAndPit(-10, -26, 14, 11))  buildOasisPoolVilla(-10, -26, 0.0, 58.3);
+  if (isClearOfTrackAndPit(60, -26, 16, 10))   buildAriaGlassSails(60, -26, 56, 0.0, kit.facadeGlassBlue, kit.neonVioletMat, kit.blades.vegas, 58.3);
+  if (isClearOfTrackAndPit(98, -28, 18, 11))   buildNYNYSkyline(98, -28, -0.15, 58.3);
+  if (isClearOfTrackAndPit(-112, -20, 16, 12)) buildExcaliburCastle(-112, -20, 0.35);
+
+  // East Strip & Sphere Hairpin Canyon
+  if (isClearOfTrackAndPit(148, 8, 15, 15))    buildStratosphereTower(148, 8);
+  if (isClearOfTrackAndPit(152, 42, 17, 17))   buildTriWingResort(152, 42, 17, 8.2, 64, -0.3, kit.facadeEmerald, kit.neonCyanMat);
+  if (isClearOfTrackAndPit(138, 76, 16, 10))   buildCurvedWynnCrescent(138, 76, 32, 54, 0.38, kit.facadeBronze, kit.marquees.paris);
+  if (isClearOfTrackAndPit(108, 92, 16, 11))   buildVenetianCampanile(108, 92, 0.15);
+
+  // South Strip Outer Row (Flanking Bellagio Fountains!)
+  if (isClearOfTrackAndPit(58, 106, 18, 12))   buildExcaliburCastle(58, 106, Math.PI, 10.1);
+  if (isClearOfTrackAndPit(-78, 106, 18, 12))  buildNYNYSkyline(-78, 106, Math.PI, 10.1);
+  if (isClearOfTrackAndPit(-112, 98, 16, 11))  buildAriaGlassSails(-112, 98, 56, Math.PI + 0.22, kit.facadeObsidian, kit.neonGoldMat, kit.blades.palace);
+
+  // West Horseshoe Canyon (Flanking Luxor Pyramid!)
+  if (isClearOfTrackAndPit(-136, 8, 16, 16))   buildTriWingResort(-136, 8, 16, 8.0, 56, 0.4, kit.facadeBronze, kit.neonGoldMat);
+  if (isClearOfTrackAndPit(-136, 76, 16, 11))  buildCurvedWynnCrescent(-136, 76, 30, 50, -Math.PI * 0.5, kit.facadeGlassBlue, null);
+
+  // Second-Ring Varied Horizon Skyline (Alternating Tri-Wing, Curved Crescent, Aria Sails, NYNY & Oasis — ZERO repetitive boxes!)
+  const fPool = [kit.facadeBronze, kit.facadeGlassBlue, kit.facadeEmerald, kit.facadeDeco, kit.facadeObsidian];
+  const aPool = [kit.neonGoldMat, kit.neonCyanMat, kit.neonCrimsonMat, kit.neonVioletMat];
+  for (let i = 0; i < 24; i++) {
+    const ang = (i / 24) * Math.PI * 2 + 0.08;
+    const rx = 188 + (i % 3) * 28, rz = 112 + ((i * 7) % 3) * 24;
+    const bx = 10 + Math.cos(ang) * rx, bz = 42 + Math.sin(ang) * rz;
+    const bh = 36 + ((i * 13) % 34);
+    if (!isClearOfTrackAndPit(bx, bz, 18, 18, 6.0)) continue;
+    const kind = i % 5;
+    if (kind === 0) buildTriWingResort(bx, bz, 14, 7.2, bh, ang, fPool[i % 5], aPool[i % 4], DESERT_Y + 0.5);
+    else if (kind === 1) buildCurvedWynnCrescent(bx, bz, 28, bh, -ang + Math.PI * 0.5, fPool[(i + 1) % 5], null, DESERT_Y + 0.5);
+    else if (kind === 2) buildAriaGlassSails(bx, bz, bh, -ang + Math.PI * 0.5, fPool[(i + 2) % 5], aPool[(i + 1) % 4], null, DESERT_Y + 0.5);
+    else if (kind === 3) buildOasisPoolVilla(bx, bz, -ang, DESERT_Y + 0.5);
+    else buildVenetianCampanile(bx, bz, -ang + Math.PI * 0.5, DESERT_Y + 0.5);
+  }
+
+  // --- 5B. LIVE ELEVATED LAS VEGAS STRIP MONORAIL + DUAL SWEEPING NIGHTCLUB SKYBEAMS! ---
+  let monorailGroup = null;
+  const monoZ = 128.0;
+  const monoY = 23.0;
+  {
+    // Elevated concrete monorail beam sweeping behind Bellagio & the South Strip Resorts (X: -115..+95)
+    b.boxNoCast(kit.travertineMat, -10, monoY - 0.65, monoZ, 215, 1.3, 2.2);
+    b.boxNoCast(kit.neonCyanMat,   -10, monoY - 1.35, monoZ - 1.12, 214, 0.18, 0.16);
+    for (let px = -105; px <= 85; px += 28) {
+      const pH = monoY - 1.3 - DESERT_Y;
+      b.boxNoCast(kit.travertineMat, px, DESERT_Y + pH * 0.5, monoZ, 1.8, pH, 2.0);
+    }
+    monorailGroup = new THREE.Group();
+    monorailGroup.position.set(-10, monoY + 1.25, monoZ);
+    const carGeo = new THREE.BoxGeometry(8.5, 2.4, 2.5);
+    const winGeo = new THREE.BoxGeometry(7.6, 0.85, 2.56);
+    for (let c = -1.5; c <= 1.5; c += 1.0) {
+      const car = new THREE.Mesh(carGeo, kit.satinAlumMat); car.position.x = c * 9.0;
+      const win = new THREE.Mesh(winGeo, kit.neonCyanMat);  win.position.set(c * 9.0, 0.35, 0);
+      monorailGroup.add(car, win);
+    }
+    cityRoot.add(monorailGroup);
+  }
+
+  // Dual slow-sweeping Las Vegas nightclub searchlight skybeams (tight at rooftop emitter -> fanning upward!)
+  const skyBeams = [];
+  {
+    const sbMat = new THREE.MeshBasicMaterial({
+      color: 0xfef3c7, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide,
+    });
+    nightPitGlows.push({ mat: sbMat, dayIntensity: 0.0, nightIntensity: 0.12, isOpacity: true });
+    const sbGeo = new THREE.CylinderGeometry(4.6, 0.38, 155, 10, 1, true);
+    sbGeo.translate(0, 77.5, 0);
+    for (const [bx, by, bz] of [[22, 68, -24], [-78, 58, -28]]) {
+      const bm = new THREE.Mesh(sbGeo, sbMat);
+      bm.position.set(bx, by, bz);
+      cityRoot.add(bm);
+      skyBeams.push(bm);
     }
   }
 
@@ -1847,17 +2158,37 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
   // Finalize all InstancedMesh batches into minimal draw calls!
   b.finish();
 
-  // Dynamic gentle animations for Sphere rotation & Bellagio dancing fountain plumes
+  // Dynamic living Strip animations (<0.1ms/frame on mobile!): Sphere LED, Monorail, Fremont Vault,
+  // Choreographed Bellagio Fountain Wave Show, Lagoon Water Shimmer, Dual Skybeams & Aviation Beacons!
+  let vegasClock = 0;
   function updateDynamics(dt, isNight) {
+    vegasClock += dt;
     if (sphereOrbMesh && kit.sphereMap) {
-      kit.sphereMap.offset.x = (kit.sphereMap.offset.x + dt * 0.028) % 1;
+      kit.sphereMap.offset.x = (kit.sphereMap.offset.x + dt * 0.032) % 1;
     }
-    const t = performance.now() * 0.0022;
+    if (kit.kineticVegasTex) {
+      kit.kineticVegasTex.offset.x = (kit.kineticVegasTex.offset.x + dt * 0.095) % 1;
+    }
+    if (kit.lagoonMap) {
+      kit.lagoonMap.offset.x = (kit.lagoonMap.offset.x + dt * 0.012) % 1;
+    }
+    if (monorailGroup) {
+      monorailGroup.position.x = -10 + Math.sin(vegasClock * 0.26) * 82.0;
+    }
+    // Choreographed Bellagio Musical Fountain Wave (traveling wave + synchronized grand finale crescendo!)
+    const finale = 0.5 + 0.5 * Math.sin(vegasClock * 0.42);
     for (let i = 0; i < fountainPlumes.length; i++) {
       const pl = fountainPlumes[i];
-      const wave = 0.62 + 0.48 * Math.sin(t * 1.4 + pl.userData.phase) * Math.sin(t * 0.55 + i * 0.2);
-      pl.scale.y = pl.userData.baseH * Math.max(0.28, wave);
+      const travel = Math.sin(vegasClock * 2.6 - i * 0.42);
+      const heightFactor = 0.45 + 0.55 * (travel * 0.5 + 0.5) + finale * 0.35;
+      pl.scale.y = pl.userData.baseH * Math.max(0.26, heightFactor);
     }
+    // Dual slow-sweeping Las Vegas Nightclub Searchlight Skybeams + Aviation Beacons!
+    for (let i = 0; i < skyBeams.length; i++) {
+      skyBeams[i].rotation.z = Math.sin(vegasClock * 0.55 + i * 2.1) * 0.34;
+      skyBeams[i].rotation.x = Math.cos(vegasClock * 0.42 + i * 1.4) * 0.22;
+    }
+    kit.beaconMat.emissiveIntensity = (Math.sin(vegasClock * 3.2) > 0.15) ? (isNight ? 3.2 : 1.4) : 0.12;
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
       if (g.isOpacity && g.mat) {

@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 
 /**
- * Tokyo Metropolitan Grand Prix — Museum-Grade Condensed Urban Metropolis (src/tokyoCity.js)
- * Built on the craft discipline of src/pitSuite.js & src/vegasCity.js:
- *  - High-resolution 1024px procedural PBR CanvasTextures (albedo + bump + night emissive maps)
- *  - Unified InstancedMesh architectural batcher with exact 3D quaternion orientation
- *  - Guaranteed 4×-car-width (hw up to 4.2m) structural clearance everywhere along the 900m circuit
- *  - 6 Iconic Tokyo Landmarks: Tokyo Tower (86m), Tokyo Skytree (112m), Odaiba Rainbow Bridge,
- *    Zōjō-ji Vermilion Five-Story Pagoda & Torii Gate, Tokyo Metropolitan Gov. Twin Towers,
- *    and Tokyo Bay Waterfront with animated 48m Odaiba Ferris Wheel + Sakura Boulevards!
- *  - Seamless Day / Night mode lighting integration via tracks.js `nightPitGlows`
+ * Tokyo Metropolitan Grand Prix (1200m Figure-8 + 360° Loop) — Bespoke Living Metropolis (src/tokyoCity.js)
+ * Zero generic box-clones: 14 genuinely distinct Japanese architectural archetypes, track-piercing
+ * Gate Tower Skyscraper, Shuto Figure-8 Crossover Super-Piers, 6 Mega-Landmarks, and 6 ultra-light
+ * mobile-friendly live animations (N700S Shinkansen Bullet Train, scrolling Shibuya 3D LED screens,
+ * drifting Sakura petals, breathing Skytree/Tower light show, spinning Ferris Wheel & aviation beacons).
  */
 
 function makeCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
@@ -27,7 +23,7 @@ function makeCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   return tex;
 }
 
-function makeSeededRand(seedInit = 20260900) {
+function makeSeededRand(seedInit = 20261200) {
   let s = seedInit >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -35,11 +31,8 @@ function makeSeededRand(seedInit = 20260900) {
   };
 }
 
-/**
- * Procedural PBR Material & Texture Kit tailored for Authentic Modern + Traditional Tokyo
- */
 function createTokyoMaterialKit(glows) {
-  const rand = makeSeededRand(888901);
+  const rand = makeSeededRand(991207);
 
   function addMat(opts, nightEmissive = 0, dayEmissive = null) {
     const mat = new THREE.MeshStandardMaterial(opts);
@@ -53,34 +46,35 @@ function createTokyoMaterialKit(glows) {
     return mat;
   }
 
-  // 1. High-Res (1024×1024) Authentic Tokyo Curtain-Wall & Japanese Architectural Tile Facade Builder
+  // 1024px Procedural Tokyo PBR Curtain-Wall & Japanese Architectural Tile Facade Builder
   function buildTokyoFacade({
     baseCol, mullionCol, spandrelCol, glassTop, glassBot,
-    cols = 10, rows = 18, officeClusterChance = 0.44,
+    cols = 10, rows = 18, litChance = 0.44,
     glowPalette = ['#e6f4ff', '#fff2cc', '#c7e9ff', '#ffe4b5'],
-    tileLines = false, diagBrace = false, uplightHex = 'rgba(185,225,255,0.11)',
+    tileLines = false, diagBrace = false, amberMug = false, uplightHex = 'rgba(185,225,255,0.11)',
   }) {
     const W = 1024, H = 1024;
-    const albC = document.createElement('canvas');
-    albC.width = W; albC.height = H;
+    const albC = document.createElement('canvas'); albC.width = W; albC.height = H;
     const aCtx = albC.getContext('2d');
+    const emiC = document.createElement('canvas'); emiC.width = W; emiC.height = H;
+    const eCtx = emiC.getContext('2d'); eCtx.fillStyle = '#000'; eCtx.fillRect(0, 0, W, H);
+    const bmpC = document.createElement('canvas'); bmpC.width = W; bmpC.height = H;
+    const bCtx = bmpC.getContext('2d'); bCtx.fillStyle = '#909090'; bCtx.fillRect(0, 0, W, H);
 
-    const emiC = document.createElement('canvas');
-    emiC.width = W; emiC.height = H;
-    const eCtx = emiC.getContext('2d');
-    eCtx.fillStyle = '#000000';
-    eCtx.fillRect(0, 0, W, H);
+    if (amberMug) {
+      // Asahi Beer Tower iconic golden amber glass graduating into white foam crown!
+      const mg = aCtx.createLinearGradient(0, 0, 0, H);
+      mg.addColorStop(0, '#f4f6f9');
+      mg.addColorStop(0.16, '#ebe8df');
+      mg.addColorStop(0.20, '#d99626');
+      mg.addColorStop(1, '#a86510');
+      aCtx.fillStyle = mg;
+      aCtx.fillRect(0, 0, W, H);
+    } else {
+      aCtx.fillStyle = baseCol;
+      aCtx.fillRect(0, 0, W, H);
+    }
 
-    const bmpC = document.createElement('canvas');
-    bmpC.width = W; bmpC.height = H;
-    const bCtx = bmpC.getContext('2d');
-    bCtx.fillStyle = '#909090';
-    bCtx.fillRect(0, 0, W, H);
-
-    aCtx.fillStyle = baseCol;
-    aCtx.fillRect(0, 0, W, H);
-
-    // Subtle Japanese ceramic micro-tile / architectural concrete panel grain
     if (tileLines) {
       for (let i = 0; i < 950; i++) {
         aCtx.fillStyle = i % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(30,36,44,0.05)';
@@ -90,21 +84,19 @@ function createTokyoMaterialKit(glows) {
 
     const cw = W / cols;
     const ch = H / rows;
-
     for (let r = 0; r < rows; r++) {
       const y = r * ch;
-      const isMech = r === Math.floor(rows * 0.50);
-      // Tokyo late-night office floors often glow in coherent horizontal strips!
+      const isMech = !amberMug && r === Math.floor(rows * 0.50);
       const floorBusy = rand() < 0.42;
 
-      aCtx.fillStyle = spandrelCol;
-      aCtx.fillRect(0, y, W, ch * 0.28);
+      aCtx.fillStyle = amberMug ? 'rgba(120,66,12,0.28)' : spandrelCol;
+      aCtx.fillRect(0, y, W, ch * 0.26);
       aCtx.fillStyle = 'rgba(255,255,255,0.11)';
       aCtx.fillRect(0, y + 1, W, 2);
-      aCtx.fillStyle = 'rgba(8,12,20,0.28)';
-      aCtx.fillRect(0, y + ch * 0.28, W, 3.5);
+      aCtx.fillStyle = 'rgba(8,12,20,0.26)';
+      aCtx.fillRect(0, y + ch * 0.26, W, 3.5);
       bCtx.fillStyle = '#dadada';
-      bCtx.fillRect(0, y, W, ch * 0.27);
+      bCtx.fillRect(0, y, W, ch * 0.26);
 
       eCtx.fillStyle = uplightHex;
       eCtx.fillRect(0, y + ch * 0.22, W, 3.5);
@@ -112,10 +104,7 @@ function createTokyoMaterialKit(glows) {
       for (let c = 0; c < cols; c++) {
         const x = c * cw;
         const padX = cw * 0.11;
-        const wx = x + padX;
-        const wy = y + ch * 0.31;
-        const ww = cw - padX * 2;
-        const wh = ch * 0.63;
+        const wx = x + padX, wy = y + ch * 0.30, ww = cw - padX * 2, wh = ch * 0.64;
 
         if (isMech) {
           aCtx.fillStyle = '#242a34';
@@ -123,83 +112,68 @@ function createTokyoMaterialKit(glows) {
           for (let ly = wy + 3; ly < wy + wh - 2; ly += 5) {
             aCtx.fillStyle = 'rgba(255,255,255,0.11)';
             aCtx.fillRect(wx + 2, ly, ww - 4, 1.8);
-            bCtx.fillStyle = '#525252';
-            bCtx.fillRect(wx + 2, ly, ww - 4, 2);
           }
           continue;
         }
 
-        const gGrad = aCtx.createLinearGradient(wx, wy, wx, wy + wh);
-        gGrad.addColorStop(0, glassTop);
-        gGrad.addColorStop(0.58, glassBot);
-        gGrad.addColorStop(1, glassTop);
-        aCtx.fillStyle = gGrad;
-        aCtx.fillRect(wx, wy, ww, wh);
+        if (!amberMug) {
+          const gGrad = aCtx.createLinearGradient(wx, wy, wx, wy + wh);
+          gGrad.addColorStop(0, glassTop);
+          gGrad.addColorStop(0.58, glassBot);
+          gGrad.addColorStop(1, glassTop);
+          aCtx.fillStyle = gGrad;
+          aCtx.fillRect(wx, wy, ww, wh);
+        }
 
-        // Crisp pitSuite-style slanted specular sky sheen across office glazing
         aCtx.save();
+        aCtx.beginPath(); aCtx.rect(wx, wy, ww, wh); aCtx.clip();
+        aCtx.fillStyle = 'rgba(232, 246, 255, 0.14)';
         aCtx.beginPath();
-        aCtx.rect(wx, wy, ww, wh);
-        aCtx.clip();
-        aCtx.fillStyle = 'rgba(232, 246, 255, 0.15)';
-        aCtx.beginPath();
-        aCtx.moveTo(wx + ww * 0.10, wy);
-        aCtx.lineTo(wx + ww * 0.36, wy);
-        aCtx.lineTo(wx + ww * 0.15, wy + wh);
-        aCtx.lineTo(wx - ww * 0.10, wy + wh);
-        aCtx.closePath();
-        aCtx.fill();
+        aCtx.moveTo(wx + ww * 0.10, wy); aCtx.lineTo(wx + ww * 0.36, wy);
+        aCtx.lineTo(wx + ww * 0.15, wy + wh); aCtx.lineTo(wx - ww * 0.10, wy + wh);
+        aCtx.closePath(); aCtx.fill();
         aCtx.restore();
 
         bCtx.fillStyle = '#303030';
         bCtx.fillRect(wx, wy, ww, wh);
 
-        // Coherent Tokyo corporate office / Shibuya apartment lighting!
-        const litProb = floorBusy ? Math.min(0.82, officeClusterChance + 0.34) : officeClusterChance * 0.48;
-        if (rand() < litProb) {
+        const pLit = floorBusy ? Math.min(0.82, litChance + 0.34) : litChance * 0.48;
+        if (rand() < pLit) {
           const glowCol = glowPalette[Math.floor(rand() * glowPalette.length)];
           const dim = 0.56 + rand() * 0.44;
-          const blind = 0.40 + rand() * 0.52;
+          const blind = 0.42 + rand() * 0.50;
           const wGrad = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
-          wGrad.addColorStop(0, glowCol);
-          wGrad.addColorStop(0.55, glowCol);
-          wGrad.addColorStop(1, '#1a202c');
+          wGrad.addColorStop(0, glowCol); wGrad.addColorStop(0.55, glowCol); wGrad.addColorStop(1, '#1a202c');
           eCtx.save();
           eCtx.globalAlpha = dim;
           eCtx.fillStyle = wGrad;
           eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh * blind);
-          // Ceiling fluorescent strip bar inside Tokyo office
           eCtx.fillStyle = '#ffffff';
           eCtx.fillRect(wx + 4, wy + 4, ww - 8, 3);
           eCtx.restore();
-
-          aCtx.fillStyle = 'rgba(240, 248, 255, 0.14)';
+          aCtx.fillStyle = 'rgba(240,248,255,0.14)';
           aCtx.fillRect(wx + 2, wy + 2, ww - 4, wh * blind);
-        } else {
-          aCtx.fillStyle = 'rgba(10, 14, 24, 0.26)';
+        } else if (!amberMug) {
+          aCtx.fillStyle = 'rgba(10,14,24,0.26)';
           aCtx.fillRect(wx, wy, ww, wh * (0.28 + rand() * 0.35));
         }
 
-        // Thin aluminum mullion + highlight edge
         aCtx.fillStyle = mullionCol;
         aCtx.fillRect(x, y, cw * 0.08, ch);
-        aCtx.fillStyle = 'rgba(255,255,255,0.14)';
-        aCtx.fillRect(x + cw * 0.08, y, 1.8, ch);
         bCtx.fillStyle = '#e6e6e6';
         bCtx.fillRect(x, y, cw * 0.08, ch);
       }
     }
 
-    // Optional architectural steel diagrid bracing overlay (Mode Gakuen / Toranomon aesthetic!)
     if (diagBrace) {
-      aCtx.strokeStyle = 'rgba(220, 232, 246, 0.42)';
-      aCtx.lineWidth = 10;
+      aCtx.strokeStyle = 'rgba(236, 244, 252, 0.72)';
+      aCtx.lineWidth = 14;
       for (let k = -4; k <= 8; k++) {
         aCtx.beginPath(); aCtx.moveTo(k * 256, 0); aCtx.lineTo(k * 256 + 1024, 1024); aCtx.stroke();
         aCtx.beginPath(); aCtx.moveTo(k * 256 + 1024, 0); aCtx.lineTo(k * 256, 1024); aCtx.stroke();
       }
       eCtx.strokeStyle = '#000000';
-      eCtx.lineWidth = 10;
+      eCtx.lineWidth = 14;
       for (let k = -4; k <= 8; k++) {
         eCtx.beginPath(); eCtx.moveTo(k * 256, 0); eCtx.lineTo(k * 256 + 1024, 1024); eCtx.stroke();
         eCtx.beginPath(); eCtx.moveTo(k * 256 + 1024, 0); eCtx.lineTo(k * 256, 1024); eCtx.stroke();
@@ -216,12 +190,10 @@ function createTokyoMaterialKit(glows) {
     return { map: wrap(albC, true), emissiveMap: wrap(emiC, true), bumpMap: wrap(bmpC, false) };
   }
 
-  // Facade 1: Marunouchi / Roppongi Sleek Silver-Slate Corporate Glass Tower
   const marunouchiSet = buildTokyoFacade({
     baseCol: '#384654', mullionCol: '#a8b7c7', spandrelCol: '#293440',
-    glassTop: '#1f364c', glassBot: '#537794', cols: 10, rows: 18, officeClusterChance: 0.48,
+    glassTop: '#1f364c', glassBot: '#537794', cols: 10, rows: 18, litChance: 0.48,
     glowPalette: ['#e6f4ff', '#fff3cf', '#cbeeff', '#ffe6b8'],
-    uplightHex: 'rgba(148,215,255,0.12)',
   });
   const facadeMarunouchi = addMat({
     map: marunouchiSet.map, bumpMap: marunouchiSet.bumpMap, bumpScale: 0.036,
@@ -229,13 +201,10 @@ function createTokyoMaterialKit(glows) {
     roughness: 0.16, metalness: 0.68, envMapIntensity: 1.85,
   }, 1.55, 0.11);
 
-  // Facade 2: Shinjuku Metropolitan Granite & Micro-Tile Grid Tower (Tochō aesthetic!)
   const shinjukuSet = buildTokyoFacade({
     baseCol: '#cfd3d8', mullionCol: '#e8ecf0', spandrelCol: '#9ea6b0',
-    glassTop: '#24303e', glassBot: '#46586b', cols: 10, rows: 16, officeClusterChance: 0.46,
-    tileLines: true,
+    glassTop: '#24303e', glassBot: '#46586b', cols: 10, rows: 16, litChance: 0.46, tileLines: true,
     glowPalette: ['#fff4d4', '#e0f2fe', '#ffe4b0'],
-    uplightHex: 'rgba(255,232,190,0.14)',
   });
   const facadeShinjuku = addMat({
     map: shinjukuSet.map, bumpMap: shinjukuSet.bumpMap, bumpScale: 0.055,
@@ -243,27 +212,33 @@ function createTokyoMaterialKit(glows) {
     roughness: 0.56, metalness: 0.14,
   }, 1.45, 0.09);
 
-  // Facade 3: Shibuya / Shiodome Diagrid Smoked Glass Skyscraper (Cocoon / Toranomon style!)
-  const diagridSet = buildTokyoFacade({
-    baseCol: '#1b2432', mullionCol: '#64768c', spandrelCol: '#222d3e',
-    glassTop: '#101d2e', glassBot: '#294563', cols: 12, rows: 18, officeClusterChance: 0.42,
-    diagBrace: true,
-    glowPalette: ['#7dd3fc', '#fef3c7', '#f9a8d4', '#e0f2fe'],
-    uplightHex: 'rgba(100,205,255,0.14)',
+  const cocoonSet = buildTokyoFacade({
+    baseCol: '#1f2b3c', mullionCol: '#98adc4', spandrelCol: '#243347',
+    glassTop: '#16283e', glassBot: '#395a7e', cols: 12, rows: 18, litChance: 0.46, diagBrace: true,
+    glowPalette: ['#7dd3fc', '#fef3c7', '#e0f2fe'],
   });
-  const facadeDiagrid = addMat({
-    map: diagridSet.map, bumpMap: diagridSet.bumpMap, bumpScale: 0.04,
-    emissiveMap: diagridSet.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.13,
-    roughness: 0.14, metalness: 0.78, envMapIntensity: 2.0,
+  const facadeCocoon = addMat({
+    map: cocoonSet.map, bumpMap: cocoonSet.bumpMap, bumpScale: 0.045,
+    emissiveMap: cocoonSet.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.13,
+    roughness: 0.16, metalness: 0.72, envMapIntensity: 1.95,
   }, 1.65, 0.13);
 
-  // Facade 4: Ginza Luxury Champagne-Timber & Limestone Boutique Tower
+  const asahiSet = buildTokyoFacade({
+    baseCol: '#c48118', mullionCol: '#f2ca7e', spandrelCol: '#a66810',
+    glassTop: '#c48118', glassBot: '#e3a73b', cols: 10, rows: 16, litChance: 0.45, amberMug: true,
+    glowPalette: ['#fff2b2', '#ffd166', '#ffffff'],
+    uplightHex: 'rgba(255,215,110,0.18)',
+  });
+  const facadeAsahi = addMat({
+    map: asahiSet.map, bumpMap: asahiSet.bumpMap, bumpScale: 0.03,
+    emissiveMap: asahiSet.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.15,
+    roughness: 0.14, metalness: 0.72, envMapIntensity: 1.95,
+  }, 1.55, 0.15);
+
   const ginzaSet = buildTokyoFacade({
     baseCol: '#c6baa8', mullionCol: '#9e8462', spandrelCol: '#594b3c',
-    glassTop: '#2a2e36', glassBot: '#535e6c', cols: 8, rows: 14, officeClusterChance: 0.50,
-    tileLines: true,
+    glassTop: '#2a2e36', glassBot: '#535e6c', cols: 8, rows: 14, litChance: 0.50, tileLines: true,
     glowPalette: ['#ffe3a8', '#fff0cf', '#ffcf80'],
-    uplightHex: 'rgba(255,216,154,0.15)',
   });
   const facadeGinza = addMat({
     map: ginzaSet.map, bumpMap: ginzaSet.bumpMap, bumpScale: 0.05,
@@ -271,12 +246,10 @@ function createTokyoMaterialKit(glows) {
     roughness: 0.48, metalness: 0.22,
   }, 1.46, 0.09);
 
-  // Facade 5: Akihabara / Kabukicho Dark Charcoal Neon Commercial Building
   const akibaSet = buildTokyoFacade({
     baseCol: '#1c2028', mullionCol: '#454e5e', spandrelCol: '#282e3a',
-    glassTop: '#121824', glassBot: '#263448', cols: 10, rows: 16, officeClusterChance: 0.52,
+    glassTop: '#121824', glassBot: '#263448', cols: 10, rows: 16, litChance: 0.54,
     glowPalette: ['#f9a8d4', '#67e8f9', '#fde68a', '#c4b5fd', '#ffffff'],
-    uplightHex: 'rgba(244,114,182,0.14)',
   });
   const facadeAkiba = addMat({
     map: akibaSet.map, bumpMap: akibaSet.bumpMap, bumpScale: 0.032,
@@ -284,310 +257,230 @@ function createTokyoMaterialKit(glows) {
     roughness: 0.24, metalness: 0.62, envMapIntensity: 1.7,
   }, 1.72, 0.14);
 
-  // 2. Shuto Expressway Bilingual Overhead Highway Gantry Signs & Skybridge Glazing
+  // ANIMATED SCROLLING SHIBUYA / SHINJUKU 3D NEON MEDIA SCREEN (kinetic UV scroll!)
+  const kineticScreenTex = makeCanvasTex(1024, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, '#3b0764');
+    g.addColorStop(0.28, '#be185d');
+    g.addColorStop(0.55, '#0369a1');
+    g.addColorStop(0.80, '#4c1d95');
+    g.addColorStop(1, '#3b0764');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sweeping kinetic cyber-ribbons & speed chevrons
+    for (let r = 0; r < 5; r++) {
+      ctx.strokeStyle = r % 2 ? 'rgba(103,232,249,0.78)' : 'rgba(251,191,36,0.78)';
+      ctx.lineWidth = 4 + (r % 2) * 3;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 16) {
+        const y = h * (0.18 + r * 0.16) + Math.sin((x / w) * Math.PI * 4 + r) * 18;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.56)';
+    ctx.fillRect(0, h * 0.28, w, h * 0.44);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 58px "Noto Sans JP", "Titillium Web", sans-serif';
+    ctx.fillText('渋谷 109  ·  TOKYO GRAND PRIX 1200M  ·  新宿', w * 0.5, h * 0.50);
+    ctx.fillStyle = 'rgba(0,0,0,0.20)';
+    for (let y = 0; y < h; y += 5) ctx.fillRect(0, y, w, 1.5);
+  });
+  kineticScreenTex.wrapS = THREE.RepeatWrapping;
+  const kineticScreenMat = addMat({
+    map: kineticScreenTex, emissiveMap: kineticScreenTex, emissive: 0xffffff, emissiveIntensity: 0.58,
+    roughness: 0.22,
+  }, 1.80, 0.58);
+
+  // Shuto Expressway Bilingual Overhead Highway Gantry Signs
   function createExpresswaySignMat(jpText, enText, routeCode, accentHex = '#22c55e') {
     const tex = makeCanvasTex(1024, 160, (ctx, w, h) => {
-      // Classic authentic Japanese Shuto Expressway deep emerald-green sign board!
       const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, '#0a5c36');
-      bg.addColorStop(1, '#064026');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(10, 10, w - 20, h - 20);
-
-      // Left route badge (e.g. C1 / B / 11)
-      ctx.fillStyle = accentHex;
-      ctx.fillRect(28, 28, 124, h - 56);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(28, 28, 124, h - 56);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 54px "Titillium Web", sans-serif';
+      bg.addColorStop(0, '#0a5c36'); bg.addColorStop(1, '#064026');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = accentHex; ctx.fillRect(28, 28, 124, h - 56);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.strokeRect(28, 28, 124, h - 56);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff'; ctx.font = '900 54px "Titillium Web", sans-serif';
       ctx.fillText(routeCode, 90, h * 0.52);
-
-      // Bilingual Japanese + English destination typography
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 56px "Noto Sans JP", "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left'; ctx.font = '900 56px "Noto Sans JP", "PingFang SC", sans-serif';
       ctx.fillText(jpText, 182, h * 0.42);
-      ctx.fillStyle = '#d1fae5';
-      ctx.font = '700 32px "Titillium Web", sans-serif';
+      ctx.fillStyle = '#d1fae5'; ctx.font = '700 32px "Titillium Web", sans-serif';
       ctx.fillText(enText, 184, h * 0.78);
-
-      // Right downward lane arrows
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 58px sans-serif';
-      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff'; ctx.font = '900 58px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('↓  ↓', w - 102, h * 0.54);
     });
-    return addMat({
-      map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.36,
-      roughness: 0.28, metalness: 0.15,
-    }, 1.40, 0.36);
+    return addMat({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.36, roughness: 0.28 }, 1.42, 0.36);
   }
-
   const expressSigns = {
-    ginza:    createExpresswaySignMat('銀座 · 渋谷',     'GINZA  ·  SHIBUYA  ·  TOKYO GP', 'C1', '#0ea5e9'),
-    shinjuku: createExpresswaySignMat('新宿 · 東京タワー', 'SHINJUKU  ·  TOKYO TOWER',       '4',  '#ef4444'),
-    odaiba:   createExpresswaySignMat('お台場 · 湾岸線',  'ODAIBA  ·  WANGAN BAYFRONT',     'B',  '#3b82f6'),
-    rainbow:  createExpresswaySignMat('レインボーブリッジ', 'RAINBOW BRIDGE  ·  MARUNOUCHI',  '11', '#f59e0b'),
+    gate:     createExpresswaySignMat('丸の内 · ゲート貫通', 'GATE TOWER PORTAL · 360° LOOP', 'C1', '#ef4444'),
+    shinjuku: createExpresswaySignMat('新宿 · 歌舞伎町',    'SHINJUKU · KABUKICHO ESSES',     '4',  '#f43f5e'),
+    roppongi: createExpresswaySignMat('六本木 · 東京タワー', 'ROPPONGI · TOKYO TOWER',         '2',  '#f59e0b'),
+    odaiba:   createExpresswaySignMat('お台場 · 湾岸線',    'ODAIBA · FUJI TV · WANGAN',      'B',  '#0ea5e9'),
+    rainbow:  createExpresswaySignMat('レインボーブリッジ',  'RAINBOW BRIDGE · JCT OVERPASS', '11', '#10b981'),
   };
 
-  // Authentic Japanese Vertical Kanji / Katakana Neon Blade Signs!
   function createKanjiBladeMat(chars, bgHex, borderHex, textHex = '#ffffff') {
     const tex = makeCanvasTex(160, 640, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, 0);
-      g.addColorStop(0, '#090b12');
-      g.addColorStop(0.5, bgHex);
-      g.addColorStop(1, '#090b12');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = borderHex;
-      ctx.lineWidth = 9;
-      ctx.strokeRect(10, 10, w - 20, h - 20);
-      ctx.fillStyle = textHex;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      g.addColorStop(0, '#090b12'); g.addColorStop(0.5, bgHex); g.addColorStop(1, '#090b12');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = borderHex; ctx.lineWidth = 9; ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = textHex; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const step = (h - 60) / Math.max(1, chars.length);
-      ctx.font = `900 ${Math.min(82, Math.floor(step * 0.80))}px "Noto Sans JP", "PingFang SC", "Microsoft YaHei", sans-serif`;
-      for (let i = 0; i < chars.length; i++) {
-        ctx.fillText(chars[i], w * 0.5, 36 + step * (i + 0.5));
-      }
+      ctx.font = `900 ${Math.min(82, Math.floor(step * 0.80))}px "Noto Sans JP", "PingFang SC", sans-serif`;
+      for (let i = 0; i < chars.length; i++) ctx.fillText(chars[i], w * 0.5, 36 + step * (i + 0.5));
     });
-    return addMat({
-      map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.48, roughness: 0.22,
-    }, 1.85, 0.48);
+    return addMat({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.48, roughness: 0.22 }, 1.85, 0.48);
   }
-
   const kanjiBlades = {
-    tokyo:    createKanjiBladeMat(['東', '京', 'G', 'P'],       '#280d18', '#f43f5e', '#fff5f7'),
-    shinjuku: createKanjiBladeMat(['新', '宿', '大', '通'],      '#0d1d36', '#38bdf8', '#f0f9ff'),
-    shibuya:  createKanjiBladeMat(['渋', '谷', '駅', '前'],      '#2a142c', '#f472b6', '#fdf2f8'),
-    ginza:    createKanjiBladeMat(['銀', '座', '中', '央'],      '#261c0e', '#fbbf24', '#fffbeb'),
-    wangan:   createKanjiBladeMat(['湾', '岸', '高', '速'],      '#0b242a', '#2dd4bf', '#f0fdfa'),
-    akiba:    createKanjiBladeMat(['秋', '葉', '原'],           '#221032', '#c084fc', '#faf5ff'),
+    tokyo:    createKanjiBladeMat(['東', '京', 'G', 'P'],  '#280d18', '#f43f5e', '#fff5f7'),
+    shinjuku: createKanjiBladeMat(['新', '宿', '大', '通'], '#0d1d36', '#38bdf8', '#f0f9ff'),
+    shibuya:  createKanjiBladeMat(['渋', '谷', '1', '0', '9'], '#2a142c', '#f472b6', '#fdf2f8'),
+    ginza:    createKanjiBladeMat(['銀', '座', '中', '央'], '#261c0e', '#fbbf24', '#fffbeb'),
+    wangan:   createKanjiBladeMat(['湾', '岸', '高', '速'], '#0b242a', '#2dd4bf', '#f0fdfa'),
+    akiba:    createKanjiBladeMat(['秋', '葉', '原'],      '#221032', '#c084fc', '#faf5ff'),
   };
 
-  // Shibuya / Ginza Glowing Corner Media Billboards!
-  function createMediaScreenMat(title, subtitle, c1, c2, accent) {
-    const tex = makeCanvasTex(768, 256, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, w, h);
-      g.addColorStop(0, c1);
-      g.addColorStop(1, c2);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      // Dynamic Japanese cyberpunk / F1 diagonal accent slashes
-      ctx.fillStyle = accent;
-      ctx.fillRect(0, 0, w, 12);
-      ctx.fillRect(0, h - 12, w, 12);
-      for (let i = 0; i < 4; i++) {
-        ctx.save();
-        ctx.translate(32 + i * 24, 28);
-        ctx.transform(1, 0, -0.35, 1, 0, 0);
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.fillRect(0, 0, 12, h - 56);
-        ctx.restore();
-      }
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 72px "Noto Sans JP", "Titillium Web", sans-serif';
-      ctx.fillText(title, w * 0.5, h * 0.42, w - 80);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 30px "Titillium Web", sans-serif';
-      ctx.fillText(subtitle, w * 0.5, h * 0.76, w - 90);
-      // Subtle LED pixel scanlines
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
-      for (let y = 0; y < h; y += 5) ctx.fillRect(0, y, w, 1.5);
-    });
-    return addMat({
-      map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.48, roughness: 0.24,
-    }, 1.65, 0.48);
-  }
-
-  const billboards = {
-    shibuya: createMediaScreenMat('渋谷 · TOKYO GP', 'SHIBUYA SCRAMBLE · 900M CIRCUIT', '#4c1d95', '#be185d', '#38bdf8'),
-    ginza:   createMediaScreenMat('GINZA GRAND PRIX', '丸の内 · 銀座 · 首都高 C1', '#111827', '#1e3a5f', '#f59e0b'),
-    wangan:  createMediaScreenMat('東京湾岸 · ODAIBA', 'RAINBOW BRIDGE NIGHT SECTOR', '#0c4a6e', '#1e1b4b', '#22d3ee'),
-    tower:   createMediaScreenMat('TOKYO TOWER', '芝公園 · 増上寺 · SHIBA SECTOR', '#450a0a', '#7c2d12', '#fbbf24'),
-  };
-
-  // 3. Tokyo Bay Shimmering Waterfront, Shibuya Scramble Asphalt & Urban Granite Paving
+  // Shimmering Tokyo Bay Waterfront (animated UV ripple!)
   const tokyoBayTex = makeCanvasTex(1024, 1024, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#0c5270');
-    g.addColorStop(0.5, '#0a435e');
-    g.addColorStop(1, '#072d42');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    g.addColorStop(0, '#0c5270'); g.addColorStop(0.5, '#0a435e'); g.addColorStop(1, '#072d42');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 2400; i++) {
       ctx.fillStyle = i % 3 === 0 ? 'rgba(186,236,255,0.14)' : 'rgba(6,24,38,0.16)';
       ctx.fillRect(rand() * w, rand() * h, 16 + rand() * 52, 1.8);
     }
-    // Subtle city-skyline water shimmer reflections
     for (let i = 0; i < 14; i++) {
       const rx = (i + 0.5) * (w / 14);
       const rg = ctx.createRadialGradient(rx, h * 0.28, 6, rx, h * 0.28, 86);
       rg.addColorStop(0, i % 2 ? 'rgba(255,214,148,0.22)' : 'rgba(125,211,252,0.22)');
       rg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = rg;
-      ctx.fillRect(rx - 86, 0, 172, h * 0.65);
+      ctx.fillStyle = rg; ctx.fillRect(rx - 86, 0, 172, h * 0.65);
     }
   }, 4, 3);
   const tokyoBayMat = addMat({
     map: tokyoBayTex, bumpMap: tokyoBayTex, bumpScale: 0.035,
     emissiveMap: tokyoBayTex, emissive: 0x38bdf8, emissiveIntensity: 0.06,
     roughness: 0.08, metalness: 0.34, envMapIntensity: 2.2,
-  }, 0.65, 0.06);
+  }, 0.68, 0.06);
 
-  // Crisp Japanese Urban Granite Plaza & Asphalt City Ground
   const cityGroundTex = makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#363b44';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#363b44'; ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 3600; i++) {
       ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)';
       ctx.fillRect(rand() * w, rand() * h, 2, 2);
     }
-    // Clean Tokyo avenue grid markings
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.14)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(203,213,225,0.14)'; ctx.lineWidth = 2;
     for (let i = 0; i <= w; i += 64) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
     }
-  }, 16, 16);
+  }, 18, 18);
   const cityGroundMat = new THREE.MeshStandardMaterial({
     map: cityGroundTex, bumpMap: cityGroundTex, bumpScale: 0.025, roughness: 0.86, metalness: 0.06,
   });
 
-  // Shibuya Scramble Diagonal Zebra Crossing Texture!
   const scrambleTex = makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#2b303a';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2500; i++) {
-      ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
-      ctx.fillRect(rand() * w, rand() * h, 2, 2);
-    }
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
-    // 4 perimeter crosswalks + iconic central X diagonal scramble stripes!
+    ctx.fillStyle = '#2b303a'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(248,250,252,0.86)';
     for (let x = 80; x < 432; x += 26) {
-      ctx.fillRect(x, 34, 14, 52);
-      ctx.fillRect(x, h - 86, 14, 52);
-      ctx.fillRect(34, x, 52, 14);
-      ctx.fillRect(w - 86, x, 52, 14);
+      ctx.fillRect(x, 34, 14, 52); ctx.fillRect(x, h - 86, 14, 52);
+      ctx.fillRect(34, x, 52, 14); ctx.fillRect(w - 86, x, 52, 14);
     }
-    ctx.save();
-    ctx.translate(w * 0.5, h * 0.5);
+    ctx.save(); ctx.translate(w * 0.5, h * 0.5);
     for (const rot of [Math.PI * 0.25, -Math.PI * 0.25]) {
-      ctx.save();
-      ctx.rotate(rot);
-      for (let d = -180; d <= 180; d += 26) {
-        ctx.fillRect(d - 6, -24, 13, 48);
-      }
+      ctx.save(); ctx.rotate(rot);
+      for (let d = -180; d <= 180; d += 26) ctx.fillRect(d - 6, -24, 13, 48);
       ctx.restore();
     }
     ctx.restore();
   });
-  const scrambleMat = new THREE.MeshStandardMaterial({
-    map: scrambleTex, roughness: 0.82, metalness: 0.05,
-  });
+  const scrambleMat = new THREE.MeshStandardMaterial({ map: scrambleTex, roughness: 0.82, metalness: 0.05 });
 
   const plazaTex = makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#b9bcc2';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#b9bcc2'; ctx.fillRect(0, 0, w, h);
     const tile = 32;
-    for (let y = 0; y < h; y += tile) {
-      for (let x = 0; x < w; x += tile) {
-        const sh = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0 ? 10 : -8;
-        ctx.fillStyle = `rgb(${182 + sh}, ${186 + sh}, ${192 + sh})`;
-        ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
-      }
+    for (let y = 0; y < h; y += tile) for (let x = 0; x < w; x += tile) {
+      const sh = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0 ? 10 : -8;
+      ctx.fillStyle = `rgb(${182 + sh}, ${186 + sh}, ${192 + sh})`;
+      ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
     }
   }, 8, 8);
-  const plazaMat = new THREE.MeshStandardMaterial({
-    map: plazaTex, bumpMap: plazaTex, bumpScale: 0.02, roughness: 0.76, metalness: 0.06,
-  });
+  const plazaMat = new THREE.MeshStandardMaterial({ map: plazaTex, bumpMap: plazaTex, bumpScale: 0.02, roughness: 0.76, metalness: 0.06 });
 
-  // Architectural Japanese Concrete & Stone Retaining Wall (with Imperial Moat / Shuto Express panels!)
   const wallAlb = makeCanvasTex(1024, 512, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#c8ccd2');
-    g.addColorStop(0.82, '#9fa6b0');
-    g.addColorStop(1, '#717882');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    g.addColorStop(0, '#c8ccd2'); g.addColorStop(0.82, '#9fa6b0'); g.addColorStop(1, '#717882');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 32) {
-      ctx.fillStyle = 'rgba(30,36,44,0.22)';
-      ctx.fillRect(0, y, w, 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.fillRect(0, y + 2, w, 1.5);
+      ctx.fillStyle = 'rgba(30,36,44,0.22)'; ctx.fillRect(0, y, w, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(0, y + 2, w, 1.5);
     }
     for (let x = 0; x < w; x += 128) {
-      ctx.fillStyle = 'rgba(26,32,40,0.26)';
-      ctx.fillRect(x, 0, 4, h);
-      ctx.fillStyle = 'rgba(24, 30, 38, 0.20)';
-      ctx.fillRect(x + 20, 44, 88, h - 88);
-      for (let lx = x + 28; lx < x + 104; lx += 8) {
-        ctx.fillStyle = 'rgba(15,20,28,0.15)';
-        ctx.fillRect(lx, 48, 3, h - 96);
-      }
+      ctx.fillStyle = 'rgba(26,32,40,0.26)'; ctx.fillRect(x, 0, 4, h);
+      ctx.fillStyle = 'rgba(24,30,38,0.20)'; ctx.fillRect(x + 20, 44, 88, h - 88);
     }
   }, 6, 2);
   const wallEmi = makeCanvasTex(1024, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
     for (let x = 0; x < w; x += 128) {
       const wg = ctx.createRadialGradient(x + 64, 48, 4, x + 64, 130, 115);
-      wg.addColorStop(0, 'rgba(215, 236, 255, 0.52)');
-      wg.addColorStop(0.6, 'rgba(148, 200, 255, 0.16)');
-      wg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = wg;
-      ctx.fillRect(x + 14, 32, 100, 220);
+      wg.addColorStop(0, 'rgba(215,236,255,0.52)'); wg.addColorStop(0.6, 'rgba(148,200,255,0.16)'); wg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = wg; ctx.fillRect(x + 14, 32, 100, 220);
     }
   }, 6, 2);
   const retainingWallMat = addMat({
     map: wallAlb, bumpMap: wallAlb, bumpScale: 0.04,
-    emissiveMap: wallEmi, emissive: 0xffffff, emissiveIntensity: 0.0,
-    roughness: 0.78, metalness: 0.08,
+    emissiveMap: wallEmi, emissive: 0xffffff, emissiveIntensity: 0.0, roughness: 0.78, metalness: 0.08,
   }, 0.78, 0.0);
 
-  // 4. Signature Materials (Tokyo Tower Vermilion/White, Skytree White, Pagoda Kawara Slate, Sakura, Helipad)
-  const concreteTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xdce1e8, map: wallAlb, bumpMap: wallAlb, bumpScale: 0.015, roughness: 0.68, metalness: 0.08,
-  });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x242a34, roughness: 0.34, metalness: 0.78 });
-  const satinAlumMat = new THREE.MeshStandardMaterial({ color: 0xd0d8e2, roughness: 0.26, metalness: 0.78, envMapIntensity: 1.5 });
-  const towerRedMat = new THREE.MeshStandardMaterial({ color: 0xe63b24, roughness: 0.36, metalness: 0.45 });
-  const towerWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.34, metalness: 0.38 });
+  // Mullioned Illuminated Lobby / Observation Deck Glass (never flat cream!)
+  const lobbyGlassAlb = makeCanvasTex(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#ffe8be'); g.addColorStop(0.5, '#d6b482'); g.addColorStop(1, '#3b3228');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#1f252f';
+    for (let x = 0; x < w; x += 48) ctx.fillRect(x, 0, 6, h);
+    ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h * 0.58, w, 6); ctx.fillRect(0, h - 14, w, 14);
+  }, 2, 1);
+  const lobbyGlassEmi = makeCanvasTex(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#fff2d0'); g.addColorStop(0.65, '#ffc870'); g.addColorStop(1, '#3a220c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#000';
+    for (let x = 0; x < w; x += 48) ctx.fillRect(x - 1, 0, 8, h);
+    ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h * 0.58, w, 6); ctx.fillRect(0, h - 14, w, 14);
+  }, 2, 1);
+  const lobbyGlowMat = addMat({
+    map: lobbyGlassAlb, emissiveMap: lobbyGlassEmi, emissive: 0xffffff, emissiveIntensity: 0.25,
+    roughness: 0.16, metalness: 0.48,
+  }, 1.55, 0.25);
+
+  const concreteTrimMat = new THREE.MeshStandardMaterial({ color: 0xdce1e8, map: wallAlb, bumpMap: wallAlb, bumpScale: 0.015, roughness: 0.68, metalness: 0.08 });
+  const darkSteelMat    = new THREE.MeshStandardMaterial({ color: 0x242a34, roughness: 0.34, metalness: 0.78 });
+  const satinAlumMat    = new THREE.MeshStandardMaterial({ color: 0xd0d8e2, roughness: 0.26, metalness: 0.78, envMapIntensity: 1.5 });
+  const titaniumOrbMat  = new THREE.MeshStandardMaterial({ color: 0xd8e2ec, roughness: 0.14, metalness: 0.92, envMapIntensity: 2.1 });
+  const cedarTimberMat  = new THREE.MeshStandardMaterial({ color: 0xbd8954, roughness: 0.68, metalness: 0.04 });
+  const towerRedMat     = new THREE.MeshStandardMaterial({ color: 0xe63b24, roughness: 0.36, metalness: 0.45 });
+  const towerWhiteMat   = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.34, metalness: 0.38 });
   const skytreeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xeaf1f7, roughness: 0.28, metalness: 0.52, envMapIntensity: 1.4 });
   const vermilionWoodMat = new THREE.MeshStandardMaterial({ color: 0xc83222, roughness: 0.52, metalness: 0.08 });
   const pagodaPlasterMat = new THREE.MeshStandardMaterial({ color: 0xf2ede4, roughness: 0.80, metalness: 0.02 });
-  const kawaraRoofMat = new THREE.MeshStandardMaterial({ color: 0x2f3640, roughness: 0.58, metalness: 0.22 });
-  const brushedGoldMat = new THREE.MeshStandardMaterial({ color: 0xe2b755, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.6 });
-
-  const roofDeckTex = makeCanvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#4e545e';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1600; i++) {
-      ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
-      ctx.fillRect(rand() * w, rand() * h, 2, 2);
-    }
-  }, 2, 2);
-  const roofDeckMat = new THREE.MeshStandardMaterial({ map: roofDeckTex, roughness: 0.88, metalness: 0.06 });
+  const kawaraRoofMat   = new THREE.MeshStandardMaterial({ color: 0x2f3640, roughness: 0.58, metalness: 0.22 });
+  const brushedGoldMat  = new THREE.MeshStandardMaterial({ color: 0xe6ba50, roughness: 0.18, metalness: 0.90, envMapIntensity: 1.8 });
+  const shinkansenBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.24, metalness: 0.55 });
+  const roofDeckMat     = new THREE.MeshStandardMaterial({ color: 0x4b515c, roughness: 0.88, metalness: 0.06 });
 
   const helipadTex = makeCanvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#343b46';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 10;
+    ctx.fillStyle = '#343b46'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 10;
     ctx.beginPath(); ctx.arc(w * 0.5, h * 0.5, w * 0.39, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 14;
+    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 14;
     ctx.beginPath();
     ctx.moveTo(w * 0.36, h * 0.27); ctx.lineTo(w * 0.36, h * 0.73);
     ctx.moveTo(w * 0.64, h * 0.27); ctx.lineTo(w * 0.64, h * 0.73);
@@ -598,23 +491,18 @@ function createTokyoMaterialKit(glows) {
 
   const canopyTex = makeCanvasTex(256, 256, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#f4f7fb');
-    g.addColorStop(0.5, '#e2e8f0');
-    g.addColorStop(1, '#cbd5e1');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    g.addColorStop(0, '#f4f7fb'); g.addColorStop(0.5, '#e2e8f0'); g.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(30,41,59,0.22)';
     for (let x = 0; x < w; x += 32) ctx.fillRect(x, 0, 3, h);
   }, 4, 1);
   const grandstandRoofMat = new THREE.MeshStandardMaterial({ map: canopyTex, roughness: 0.40, metalness: 0.14 });
 
   const standTex = makeCanvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#2b313c';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#2b313c'; ctx.fillRect(0, 0, w, h);
     const pal = ['#e11d48', '#f8fafc', '#1e293b', '#0ea5e9'];
     for (let y = 0; y < h; y += 16) {
-      ctx.fillStyle = '#181c24';
-      ctx.fillRect(0, y, w, 5);
+      ctx.fillStyle = '#181c24'; ctx.fillRect(0, y, w, 5);
       for (let x = 0; x < w; x += 12) {
         ctx.fillStyle = ((x / 12) % 10 === 0) ? '#9ca3af' : pal[(Math.floor(y / 16) + Math.floor(x / 36)) % pal.length];
         ctx.fillRect(x + 1, y + 5, 9, 9);
@@ -623,92 +511,50 @@ function createTokyoMaterialKit(glows) {
   }, 4, 2);
   const grandstandSeatMat = new THREE.MeshStandardMaterial({ map: standTex, roughness: 0.72, metalness: 0.08 });
 
-  // Single-plane semi-transparent FIA Catch Fence
   const fenceTex = makeCanvasTex(256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(218, 226, 238, 0.36)';
-    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = 'rgba(218,226,238,0.36)'; ctx.lineWidth = 1.0;
     for (let x = 0; x < w; x += 12) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
     for (let y = 0; y < h; y += 12) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(232, 238, 246, 0.78)';
-    ctx.fillRect(0, 0, w, 5);
-    ctx.fillRect(0, h - 5, w, 5);
-    ctx.fillStyle = 'rgba(232, 238, 246, 0.52)';
+    ctx.fillStyle = 'rgba(232,238,246,0.78)'; ctx.fillRect(0, 0, w, 5); ctx.fillRect(0, h - 5, w, 5);
+    ctx.fillStyle = 'rgba(232,238,246,0.52)';
     for (const fy of [0.28, 0.54, 0.78]) ctx.fillRect(0, h * fy, w, 2);
   }, 4, 1);
-  const catchFenceMat = new THREE.MeshBasicMaterial({
-    map: fenceTex, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false,
-  });
+  const catchFenceMat = new THREE.MeshBasicMaterial({ map: fenceTex, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
 
-  // Sakura Cherry-Blossom Canopy, Ginkgo Green & Bark + Ground Contact AO Decal
   const barkMat = new THREE.MeshStandardMaterial({ color: 0x4f3e33, roughness: 0.90, metalness: 0.02 });
   const sakuraMat = new THREE.MeshStandardMaterial({ color: 0xf7b8cc, roughness: 0.72, metalness: 0.02 });
   const parkGreenMat = new THREE.MeshStandardMaterial({ color: 0x3b7a48, roughness: 0.76, metalness: 0.02 });
 
   const aoTex = makeCanvasTex(64, 64, (ctx) => {
     const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-    g.addColorStop(0, 'rgba(8, 10, 14, 0.62)');
-    g.addColorStop(0.55, 'rgba(8, 10, 14, 0.26)');
-    g.addColorStop(1, 'rgba(8, 10, 14, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
+    g.addColorStop(0, 'rgba(8,10,14,0.62)'); g.addColorStop(0.55, 'rgba(8,10,14,0.26)'); g.addColorStop(1, 'rgba(8,10,14,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   });
   const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
 
-  // 5. Luminous Tokyo Neon & Landmark Night Illumination Accents
+  // Dynamic Light-Show Emissive Materials (modulated smoothly in updateDynamics!)
   const neonCyanMat    = addMat({ color: 0xcffafe, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.22 }, 2.3, 0.45);
   const neonSakuraMat  = addMat({ color: 0xfce7f3, emissive: 0xf472b6, emissiveIntensity: 0.44, roughness: 0.24 }, 2.3, 0.44);
   const neonCrimsonMat = addMat({ color: 0xffe4e6, emissive: 0xf43f5e, emissiveIntensity: 0.46, roughness: 0.24 }, 2.4, 0.46);
   const neonAmberMat   = addMat({ color: 0xfff3c4, emissive: 0xffa726, emissiveIntensity: 0.46, roughness: 0.24 }, 2.4, 0.46);
   const neonVioletMat  = addMat({ color: 0xf3e8ff, emissive: 0xa855f7, emissiveIntensity: 0.42, roughness: 0.24 }, 2.2, 0.42);
   const warmLampMat    = addMat({ color: 0xfff5dc, emissive: 0xffd28a, emissiveIntensity: 0.42, roughness: 0.20 }, 2.5, 0.42);
-  // Crisp Architectural Illuminated Lobby & Observation Deck Glazing (replaces flat solid cream blocks!)
-  const lobbyGlassAlb = makeCanvasTex(512, 256, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#ffe8be');
-    g.addColorStop(0.5, '#d6b482');
-    g.addColorStop(1, '#3b3228');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#1f252f';
-    for (let x = 0; x < w; x += 48) ctx.fillRect(x, 0, 6, h);
-    ctx.fillRect(0, 0, w, 14);
-    ctx.fillRect(0, h * 0.58, w, 6);
-    ctx.fillRect(0, h - 14, w, 14);
-  }, 2, 1);
-  const lobbyGlassEmi = makeCanvasTex(512, 256, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#fff2d0');
-    g.addColorStop(0.65, '#ffc870');
-    g.addColorStop(1, '#3a220c');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#000000';
-    for (let x = 0; x < w; x += 48) ctx.fillRect(x - 1, 0, 8, h);
-    ctx.fillRect(0, 0, w, 14);
-    ctx.fillRect(0, h * 0.58, w, 6);
-    ctx.fillRect(0, h - 14, w, 14);
-  }, 2, 1);
-  const lobbyGlowMat = addMat({
-    map: lobbyGlassAlb, emissiveMap: lobbyGlassEmi, emissive: 0xffffff, emissiveIntensity: 0.25,
-    roughness: 0.16, metalness: 0.48,
-  }, 1.55, 0.25);
+  const beaconMat      = new THREE.MeshStandardMaterial({ color: 0xffc8c8, emissive: 0xff1e42, emissiveIntensity: 2.2, roughness: 0.2 });
+  const skytreeRingMat = new THREE.MeshStandardMaterial({ color: 0xd8f3ff, emissive: 0x22d3ee, emissiveIntensity: 1.8, roughness: 0.2 });
 
   return {
-    facadeMarunouchi, facadeShinjuku, facadeDiagrid, facadeGinza, facadeAkiba,
-    expressSigns, kanjiBlades, billboards,
-    tokyoBayMat, tokyoBayTex, cityGroundMat, scrambleMat, plazaMat, retainingWallMat,
-    concreteTrimMat, darkSteelMat, satinAlumMat, towerRedMat, towerWhiteMat, skytreeWhiteMat,
-    vermilionWoodMat, pagodaPlasterMat, kawaraRoofMat, brushedGoldMat,
-    roofDeckMat, helipadMat, grandstandRoofMat, grandstandSeatMat, catchFenceMat,
-    barkMat, sakuraMat, parkGreenMat, aoMat,
-    neonCyanMat, neonSakuraMat, neonCrimsonMat, neonAmberMat, neonVioletMat, warmLampMat, lobbyGlowMat,
+    facadeMarunouchi, facadeShinjuku, facadeCocoon, facadeAsahi, facadeGinza, facadeAkiba,
+    kineticScreenMat, kineticScreenTex, expressSigns, kanjiBlades,
+    tokyoBayMat, tokyoBayTex, cityGroundMat, scrambleMat, plazaMat, retainingWallMat, lobbyGlowMat,
+    concreteTrimMat, darkSteelMat, satinAlumMat, titaniumOrbMat, cedarTimberMat,
+    towerRedMat, towerWhiteMat, skytreeWhiteMat, vermilionWoodMat, pagodaPlasterMat, kawaraRoofMat,
+    brushedGoldMat, shinkansenBlueMat, roofDeckMat, helipadMat, grandstandRoofMat, grandstandSeatMat,
+    catchFenceMat, barkMat, sakuraMat, parkGreenMat, aoMat,
+    neonCyanMat, neonSakuraMat, neonCrimsonMat, neonAmberMat, neonVioletMat, warmLampMat, beaconMat, skytreeRingMat,
   };
 }
 
-/**
- * InstancedMesh Architectural Batcher (supporting Euler + Exact 3D Orthonormal-Basis Placement!)
- */
 function createCityBatcher(parent) {
   const batches = new Map();
   const pose = new THREE.Object3D();
@@ -716,6 +562,7 @@ function createCityBatcher(parent) {
   const tmpS = new THREE.Vector3();
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+  const octGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
   const sphereGeo = new THREE.IcosahedronGeometry(0.5, 1);
   const planeGeo = new THREE.PlaneGeometry(1, 1);
 
@@ -725,7 +572,6 @@ function createCityBatcher(parent) {
     if (!byGeo.has(geo)) byGeo.set(geo, { list: [], castShad });
     byGeo.get(geo).list.push([matrix.clone(), new THREE.Color(color)]);
   }
-
   function addKind(geo, castShad = true) {
     return (mat, x, y, z, sx, sy, sz, color = 0xffffff, yaw = 0, pitch = 0, roll = 0) => {
       pose.position.set(x, y, z);
@@ -735,7 +581,6 @@ function createCityBatcher(parent) {
       pushMatrix(geo, castShad, mat, pose.matrix, color);
     };
   }
-
   function boxBasis(mat, pos, sx, sy, sz, axisX, axisY, axisZ, color = 0xffffff, castShad = true) {
     tmpM.makeBasis(axisX, axisY, axisZ);
     tmpS.set(sx, sy, sz);
@@ -743,7 +588,6 @@ function createCityBatcher(parent) {
     tmpM.setPosition(pos);
     pushMatrix(boxGeo, castShad, mat, tmpM, color);
   }
-
   function patchBasis(mat, pos, sx, sy, axisX, axisY, axisZ, color = 0xffffff) {
     tmpM.makeBasis(axisX, axisY, axisZ);
     tmpS.set(sx, sy, 1);
@@ -751,7 +595,6 @@ function createCityBatcher(parent) {
     tmpM.setPosition(pos);
     pushMatrix(planeGeo, false, mat, tmpM, color);
   }
-
   function finish() {
     for (const [mat, byGeo] of batches) {
       for (const [geo, entry] of byGeo) {
@@ -770,23 +613,18 @@ function createCityBatcher(parent) {
       }
     }
   }
-
   return {
     box: addKind(boxGeo, true),
     boxNoCast: addKind(boxGeo, false),
-    boxBasis,
-    patchBasis,
+    boxBasis, patchBasis,
     cyl: addKind(cylGeo, true),
+    oct: addKind(octGeo, true),
     blossom: addKind(sphereGeo, true),
     patch: addKind(planeGeo, false),
     finish,
   };
 }
 
-/**
- * Main Tokyo Metropolitan Grand Prix Builder — tightly wraps the entire 900m `tokyo` circuit
- * Strictly respects MAX 4× car width (hw up to 4.2m) + Pit Lane & P-Room Garage envelope!
- */
 export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
   const cityRoot = new THREE.Group();
   cityRoot.name = 'TokyoMetropolis';
@@ -794,120 +632,90 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
 
   const kit = createTokyoMaterialKit(nightPitGlows);
   const b = createCityBatcher(cityRoot);
-
-  // Enforce clearance assuming AT LEAST 4× car width (CAR_WIDTH=1.5 -> max base hw=3.0m) so widening to 4× NEVER clips!
-  const safeBaseHW = Math.max(hw, 3.05);
+  const safeBaseHW = Math.max(hw, 3.05); // Always clears MAX 4× car width!
 
   const samples = [];
   for (let s = 0; s < spline.length; s += 2.0) {
     const fr = spline.sample(s);
-    samples.push({
-      s,
-      x: fr.pos.x,
-      y: fr.pos.y,
-      z: fr.pos.z,
-      w: safeBaseHW * (fr.widthMult || 1.0),
-    });
+    samples.push({ s, x: fr.pos.x, y: fr.pos.y, z: fr.pos.z, w: safeBaseHW * (fr.widthMult || 1.0) });
   }
 
   function minDistToTrack(x, z) {
-    let bestD = Infinity;
-    let bestY = 14;
+    let bestD = Infinity, bestY = 18;
     for (let i = 0; i < samples.length; i++) {
       const p = samples[i];
       const d = Math.hypot(x - p.x, z - p.z) - p.w;
-      if (d < bestD) {
-        bestD = d;
-        bestY = p.y;
-      }
+      if (d < bestD) { bestD = d; bestY = p.y; }
     }
     return { dist: bestD, trackY: bestY };
   }
 
   function isClearOfTrackAndPit(x, z, halfW, halfD, margin = 3.2) {
     const rad = Math.hypot(halfW, halfD);
-    // Keep 900m Pit Lane & 5 P-Room Garages (s=806..900 -> X in [-98, +10], Z in [-6, +26]) 100% clear even at 4× width!
-    if (x + halfW > -98 && x - halfW < 10 && z + halfD > -6 && z - halfD < 26) return false;
-
+    // Keep 1200m Pit Lane & 5 P-Room Garages (s=1104..1200 -> X in [-100, +10], Z in [-6, +26]) 100% clear!
+    if (x + halfW > -100 && x - halfW < 10 && z + halfD > -6 && z - halfD < 26) return false;
+    // Keep 360° Vertical Loop envelope (s=92..156 -> X in [82, 128], Z in [-10, +24]) clear of random buildings!
+    if (x + halfW > 82 && x - halfW < 128 && z + halfD > -10 && z - halfD < 24) return false;
     const testPts = [
-      [x, z],
-      [x - halfW, z - halfD], [x + halfW, z - halfD],
-      [x - halfW, z + halfD], [x + halfW, z + halfD],
+      [x, z], [x - halfW, z - halfD], [x + halfW, z - halfD], [x - halfW, z + halfD], [x + halfW, z + halfD],
     ];
     for (const [tx, tz] of testPts) {
       for (let i = 0; i < samples.length; i++) {
         const p = samples[i];
-        const d = Math.hypot(tx - p.x, tz - p.z) - p.w;
-        if (d < margin) return false;
+        if (Math.hypot(tx - p.x, tz - p.z) - p.w < margin) return false;
       }
     }
     if (rad > 10 && minDistToTrack(x, z).dist < rad * 0.45) return false;
     return true;
   }
 
-  const GROUND_Y = 5.0;
-  const BAY_Y = 6.2;
+  const GROUND_Y = 6.0;
+  const BAY_Y = 7.4;
 
   function getTerraceY(x, z) {
     const info = minDistToTrack(x, z);
-    if (info.dist < 54) {
-      return Math.max(GROUND_Y + 2.0, info.trackY - 1.5);
-    }
-    const u = THREE.MathUtils.clamp((info.dist - 54) / 72, 0, 1);
+    if (info.dist < 56) return Math.max(GROUND_Y + 2.0, info.trackY - 1.8);
+    const u = THREE.MathUtils.clamp((info.dist - 56) / 76, 0, 1);
     return THREE.MathUtils.lerp(Math.max(GROUND_Y + 2.5, info.trackY - 2.0), GROUND_Y + 1.5, u);
   }
-
   function addGroundAO(x, y, z, w, d) {
     b.patch(kit.aoMat, x, y + 0.06, z, w * 1.24, d * 1.24, 1, 0xffffff, 0, -Math.PI * 0.5);
   }
 
-  // --- 1. Tokyo Urban Ground Plane + Shimmering Tokyo Bay Waterfront + Stepped City Terraces ---
-  const urbanBase = new THREE.Mesh(new THREE.PlaneGeometry(1300, 1300), kit.cityGroundMat);
+  // --- 1. Tokyo Ground, Seamless Tokyo Bay Waterfront & Mount Fuji Horizon ---
+  const urbanBase = new THREE.Mesh(new THREE.PlaneGeometry(1450, 1450), kit.cityGroundMat);
   urbanBase.rotation.x = -Math.PI * 0.5;
-  urbanBase.position.set(25, GROUND_Y, 60);
+  urbanBase.position.set(-40, GROUND_Y, 80);
   urbanBase.receiveShadow = true;
   cityRoot.add(urbanBase);
 
-  // Shimmering Tokyo Bay extending seamlessly across South & South-West waterfront (ZERO plane overlap!)
-  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1300, 440), kit.tokyoBayMat);
+  // Seamless L-shaped Tokyo Bay water across South & West Odaiba waterfront (ZERO plane overlap!)
+  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1400, 440), kit.tokyoBayMat);
   baySouth.rotation.x = -Math.PI * 0.5;
-  baySouth.position.set(20, BAY_Y, 378);
+  baySouth.position.set(-40, BAY_Y, 424);
   baySouth.receiveShadow = true;
   cityRoot.add(baySouth);
 
-  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(360, 218), kit.tokyoBayMat);
+  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(420, 320), kit.tokyoBayMat);
   bayWest.rotation.x = -Math.PI * 0.5;
-  bayWest.position.set(-290, BAY_Y, 49);
+  bayWest.position.set(-470, BAY_Y, 44);
   bayWest.receiveShadow = true;
   cityRoot.add(bayWest);
 
-  // Concrete seawall promenade separating Tokyo Bay from the South Odaiba Track Esplanade
-  b.boxNoCast(kit.concreteTrimMat, 25, GROUND_Y + 2.2, 160, 420, 4.4, 3.6);
-  b.boxNoCast(kit.neonCyanMat,     25, GROUND_Y + 4.45, 161.6, 418, 0.20, 0.22);
-
-  // Subtle distant Mount Fuji silhouette on the far Western horizon (iconic Tokyo clear-day postcard touch!)
+  // Distant Snow-Capped Mount Fuji on the West Horizon
   {
-    const fujiBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(24, 165, 92, 16),
-      new THREE.MeshStandardMaterial({ color: 0x6c7c94, roughness: 0.94, metalness: 0.02 })
-    );
-    fujiBase.position.set(-465, GROUND_Y + 42, -165);
-    cityRoot.add(fujiBase);
-    const fujiSnow = new THREE.Mesh(
-      new THREE.CylinderGeometry(23.5, 58, 28, 16),
-      new THREE.MeshStandardMaterial({ color: 0xeef4fb, roughness: 0.85, metalness: 0.02 })
-    );
-    fujiSnow.position.set(-465, GROUND_Y + 76, -165);
-    cityRoot.add(fujiSnow);
+    const fuji = new THREE.Mesh(new THREE.CylinderGeometry(28, 185, 108, 18), new THREE.MeshStandardMaterial({ color: 0x677892, roughness: 0.94 }));
+    fuji.position.set(-540, GROUND_Y + 48, -140);
+    cityRoot.add(fuji);
+    const snow = new THREE.Mesh(new THREE.CylinderGeometry(27.5, 66, 32, 18), new THREE.MeshStandardMaterial({ color: 0xf0f6fc, roughness: 0.85 }));
+    snow.position.set(-540, GROUND_Y + 86, -140);
+    cityRoot.add(snow);
   }
 
-  // Real Grounded Terraced Urban Pads (with horizontal cornice belts so tall walls never stretch!)
-  const terracePads = [];
   function addTerracePad(x, topY, z, w, d, customMat = null) {
-    terracePads.push({ x, topY, z, hw: w * 0.5, hd: d * 0.5 });
     const h = Math.max(2, topY - GROUND_Y);
     b.boxNoCast(kit.retainingWallMat, x, GROUND_Y + h * 0.5, z, w, h, d);
-    for (let cy = GROUND_Y + 9; cy < topY - 2; cy += 9) {
+    for (let cy = GROUND_Y + 10; cy < topY - 2; cy += 10) {
       b.boxNoCast(kit.concreteTrimMat, x, cy, z, w + 0.85, 0.52, d + 0.85);
       b.boxNoCast(kit.darkSteelMat,    x, cy - 0.36, z, w + 0.55, 0.22, d + 0.55);
     }
@@ -919,228 +727,475 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     cityRoot.add(surf);
   }
 
-  // Terraces tightly filling Tokyo's Infield & Perimeter Districts (clear of all 900m track grades!)
-  addTerracePad(15,  55.0, -48, 225, 42);             // North Marunouchi & Tochō Government Plaza
-  addTerracePad(85,  42.0, 48,  106, 52);             // Central-East Roppongi Hills Courtyard
-  addTerracePad(-18, 30.0, 68,  122, 66);             // Central-West Akasaka / Imperial Garden Terrace
-  addTerracePad(96,  23.5, 102, 86,  42, kit.parkGreenMat); // Shiba Park & Zōjō-ji Temple / Tokyo Tower Park!
-  addTerracePad(218, 36.0, 56,  52,  148);            // East Shinjuku & Skytree Skyline Terrace
-  addTerracePad(-182, 34.0, 52, 48,  120);            // West Imperial / Wangan Horizon Terrace
-  // Shibuya Scramble Crossing Plaza right beside the Ginza/Shibuya North-East corner!
-  addTerracePad(122, 54.0, -44, 34, 34, kit.scrambleMat);
-  // Odaiba Island Waterfront Promenade (home of the Giant Ferris Wheel!)
-  addTerracePad(-92, 9.2, 182, 86, 44);
-  addTerracePad(48,  9.2, 184, 118, 42);
+  // Stepped Urban Terraces wrapping the 1200m Figure-8 footprint cleanly!
+  addTerracePad(-10,  62.0, -48, 240, 44);                   // North Marunouchi & Government Plaza
+  addTerracePad(158,  52.0, -28, 36,  36, kit.scrambleMat);  // Shibuya Scramble Crossing Plaza!
+  addTerracePad(28,   38.0, 74,  126, 78);                   // Central-East Roppongi & Cocoon Courtyard
+  addTerracePad(-64,  28.0, 68,  72,  66);                   // Central-West Akasaka / Edo Machiya Terrace
+  addTerracePad(32,   26.0, 198, 128, 48, kit.parkGreenMat); // South Shiba Park (Tokyo Tower & Pagoda!)
+  addTerracePad(-188, 26.0, 224, 128, 46);                   // South-West Odaiba Fuji-TV & Ferris Wheel Island!
+  addTerracePad(188,  46.0, 62,  54,  160);                  // East Shinjuku & Skytree Skyline Terrace
+  addTerracePad(-300, 32.0, 140, 46,  140);                  // Far-West Wangan Skyline Terrace
 
-  // --- 2. Sculpted Tokyo Micro-Architecture: Sakura Trees, Ginkgo Trees & Street Lamps ---
+  // --- 2. Track-Piercing & Crossover Hero Architecture (True Interactive Track-City Integration!) ---
 
-  function addSakuraTree(x, baseY, z, height = 7.4, isSakura = true) {
-    addGroundAO(x, baseY, z, 3.8, 3.8);
-    b.box(kit.concreteTrimMat, x, baseY + 0.32, z, 1.5, 0.64, 1.5);
-    b.cyl(kit.barkMat, x, baseY + height * 0.34, z, 0.36, height * 0.56, 0.36);
+  // HERO A: GATE TOWER SKYSCRAPER PORTAL (The race track literally plunges THROUGH floors 4–7 at s=42..64!)
+  {
+    const fr = spline.sample(53);
+    const cx = fr.pos.x, cy = fr.pos.y, cz = fr.pos.z;
+    const yaw = Math.atan2(-fr.T.z, fr.T.x);
+    const portalSpan = safeBaseHW * 1.15 * 2 + 6.4; // >= 13.5m clear opening (4× width safe!)
+    const pierW = 24.0; // Length of building tunnel along track
+    const colThick = 9.5;
+    const upperStartY = cy + 12.0; // 12m generous headroom above track!
+    const towerTopY = upperStartY + 34.0;
+
+    // Twin massive flanking office tower legs straddling the track cleanly down to GROUND_Y
+    for (const side of [-1, 1]) {
+      const px = cx + fr.R.x * side * (portalSpan * 0.5 + colThick * 0.5);
+      const pz = cz + fr.R.z * side * (portalSpan * 0.5 + colThick * 0.5);
+      const legH = upperStartY - GROUND_Y;
+      const legGeo = new THREE.BoxGeometry(pierW, legH, colThick);
+      const uv = legGeo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 4);
+      const legMesh = new THREE.Mesh(legGeo, kit.facadeCocoon);
+      legMesh.position.set(px, GROUND_Y + legH * 0.5, pz);
+      legMesh.rotation.y = yaw;
+      legMesh.castShadow = true; legMesh.receiveShadow = true;
+      cityRoot.add(legMesh);
+      // Warm glowing interior tunnel office windows looking onto the race cars!
+      const ix = cx + fr.R.x * side * (portalSpan * 0.5 + 0.15);
+      const iz = cz + fr.R.z * side * (portalSpan * 0.5 + 0.15);
+      b.box(kit.lobbyGlowMat, ix, cy + 5.2, iz, pierW - 2.0, 5.2, 0.25, 0xffffff, yaw);
+    }
+
+    // Upper Skyscraper Bridge Volume spanning cleanly OVER the track (floors 8–18!)
+    const totalD = portalSpan + colThick * 2;
+    const upH = towerTopY - upperStartY;
+    const upGeo = new THREE.BoxGeometry(pierW, upH, totalD);
+    const uUv = upGeo.attributes.uv;
+    for (let i = 0; i < uUv.count; i++) uUv.setXY(i, uUv.getX(i) * 3, uUv.getY(i) * 2);
+    const upMesh = new THREE.Mesh(upGeo, kit.facadeCocoon);
+    upMesh.position.set(cx, upperStartY + upH * 0.5, cz);
+    upMesh.rotation.y = yaw;
+    upMesh.castShadow = true; upMesh.receiveShadow = true;
+    cityRoot.add(upMesh);
+
+    // Sculpted tunnel portal steel ceiling ribs & glowing cyan/crimson speed strips inside the building!
+    for (let k = -9; k <= 9; k += 4.5) {
+      b.box(kit.darkSteelMat, cx + fr.T.x * k, upperStartY - 0.55, cz + fr.T.z * k, 0.8, 0.9, portalSpan + 0.6, 0xffffff, yaw);
+      b.box(kit.neonCyanMat,  cx + fr.T.x * k, upperStartY - 1.05, cz + fr.T.z * k, 0.35, 0.22, portalSpan - 1.0, 0xffffff, yaw);
+    }
+    // Illuminated Gate Tower Rooftop Crown (dark architectural roof deck + crisp neon perimeter edge!)
+    b.box(kit.roofDeckMat, cx, towerTopY + 0.5, cz, pierW + 0.4, 1.0, totalD + 0.4, 0xffffff, yaw);
+    b.box(kit.neonCrimsonMat, cx + fr.T.x * (pierW * 0.5 + 0.15), towerTopY + 1.1, cz + fr.T.z * (pierW * 0.5 + 0.15), 0.36, 0.36, totalD + 0.6, 0xffffff, yaw);
+    b.box(kit.neonCrimsonMat, cx - fr.T.x * (pierW * 0.5 + 0.15), towerTopY + 1.1, cz - fr.T.z * (pierW * 0.5 + 0.15), 0.36, 0.36, totalD + 0.6, 0xffffff, yaw);
+    b.cyl(kit.beaconMat, cx, towerTopY + 5.5, cz, 0.55, 0.7, 0.55);
+    b.cyl(kit.satinAlumMat, cx, towerTopY + 3.4, cz, 0.24, 4.2, 0.24);
+
+    // Entry & Exit glowing Shuto Portal Signboard + Animated LED Ticker right above the tunnel mouth!
+    const hLen = Math.hypot(fr.T.x, fr.T.z) || 1;
+    const htx = fr.T.x / hLen, htz = fr.T.z / hLen;
+    for (const faceSign of [-1, 1]) {
+      const bx = cx + htx * faceSign * (pierW * 0.5 + 0.35);
+      const bz = cz + htz * faceSign * (pierW * 0.5 + 0.35);
+      const bYaw = Math.atan2(htx * faceSign, htz * faceSign);
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(portalSpan + 4.0, 2.8), kit.expressSigns.gate);
+      sm.position.set(bx, upperStartY + 2.2, bz);
+      sm.rotation.y = bYaw;
+      cityRoot.add(sm);
+      const km = new THREE.Mesh(new THREE.PlaneGeometry(totalD - 4.0, 5.2), kit.kineticScreenMat);
+      km.position.set(bx, upperStartY + 11.5, bz);
+      km.rotation.y = bYaw;
+      cityRoot.add(km);
+    }
+  }
+
+  // HERO B: DOUBLE-DECK SHUTO FIGURE-8 CROSSOVER SUPER-PIERS (s1=580.5 Y=19.3m UNDER s2=957 Y=60.0m!)
+  {
+    const frLow = spline.sample(580.5);
+    const frHigh = spline.sample(957.0);
+    const cx = frHigh.pos.x, cz = frHigh.pos.z;
+    const spanLow = safeBaseHW * 1.28 * 2 + 7.5;
+    // Twin colossal Y-shaped concrete-and-steel Shuto JCT Portal Piers straddling the lower deck
+    // and rising 40.6m straight up to cradle the Rainbow Bridge Overpass!
+    for (const side of [-1, 1]) {
+      const px = cx + frLow.R.x * side * (spanLow * 0.5 + 1.8);
+      const pz = cz + frLow.R.z * side * (spanLow * 0.5 + 1.8);
+      const pH = frHigh.pos.y - 0.8 - GROUND_Y;
+      b.box(kit.concreteTrimMat, px, GROUND_Y + pH * 0.5, pz, 3.2, pH, 3.2);
+      b.box(kit.neonCyanMat,     px, frLow.pos.y + 18.0, pz, 3.38, 28.0, 0.32);
+    }
+    // Cross-head beam directly under the upper deck + dramatic glowing cyan/sakura underside ribs
+    b.box(kit.darkSteelMat, cx, frHigh.pos.y - 1.4, cz, safeBaseHW * 2.6 + 6.0, 1.8, spanLow + 4.4);
+    b.box(kit.neonSakuraMat, cx, frHigh.pos.y - 2.45, cz, safeBaseHW * 2.4 + 4.0, 0.28, spanLow + 4.2);
+  }
+
+  // HERO C: NEON HALO TRUSS FRAMING THE 360° VERTICAL LOOP (s=92..156, X≈104, Z≈5)
+  {
+    const lpMid = spline.sample(124);
+    // Flanking Shinjuku curved media towers cleanly OUTSIDE the 360° loop envelope (Z=-22 & Z=+32)
+    const loopWallZ = [-20, 32];
+    for (const lz of loopWallZ) {
+      const bx = 104;
+      const by = 46;
+      const sc = new THREE.Mesh(new THREE.PlaneGeometry(28, 8.5), kit.kineticScreenMat);
+      sc.position.set(bx, by + 24, lz + (lz < 0 ? 5.6 : -5.6));
+      sc.rotation.y = lz < 0 ? 0 : Math.PI;
+      cityRoot.add(sc);
+      b.box(kit.darkSteelMat, bx, GROUND_Y + (by + 28 - GROUND_Y) * 0.5, lz, 30, by + 28 - GROUND_Y, 10.5);
+      b.box(kit.neonCyanMat,  bx, by + 29, lz, 30.4, 0.4, 10.9);
+    }
+    // Subtle overhead neon ring framing the top apex of the 360° loop!
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(13.5, 0.32, 8, 36), kit.neonSakuraMat);
+    halo.position.set(lpMid.pos.x, lpMid.pos.y - 10.5, lpMid.pos.z);
+    cityRoot.add(halo);
+  }
+
+  // --- 3. TWELVE BESPOKE NON-REPEATING TOKYO ARCHITECTURAL ARCHETYPES! ---
+
+  function addSakuraTree(x, baseY, z, height = 7.2, isSakura = true) {
+    addGroundAO(x, baseY, z, 3.6, 3.6);
+    b.box(kit.concreteTrimMat, x, baseY + 0.30, z, 1.45, 0.60, 1.45);
+    b.cyl(kit.barkMat, x, baseY + height * 0.34, z, 0.34, height * 0.56, 0.34);
     const mat = isSakura ? kit.sakuraMat : kit.parkGreenMat;
     const c1 = isSakura ? 0xfbcfe8 : 0x4d9458;
     const c2 = isSakura ? 0xf9a8d4 : 0x367342;
     const cy = baseY + height * 0.68;
-    // Layered organic cloud canopy clusters (iconic blooming Japanese Sakura silhouette!)
-    b.blossom(mat, x, cy + 0.85, z, 3.4, 2.3, 3.4, c1);
-    b.blossom(mat, x + 1.35, cy + 0.15, z + 0.65, 2.7, 1.9, 2.7, c2);
-    b.blossom(mat, x - 1.30, cy + 0.25, z + 0.80, 2.6, 1.8, 2.6, c1);
-    b.blossom(mat, x + 0.35, cy + 0.20, z - 1.35, 2.7, 1.9, 2.7, c2);
-    b.blossom(mat, x - 0.95, cy - 0.10, z - 1.05, 2.3, 1.6, 2.3, c1);
+    b.blossom(mat, x, cy + 0.85, z, 3.3, 2.2, 3.3, c1);
+    b.blossom(mat, x + 1.3, cy + 0.15, z + 0.6, 2.6, 1.8, 2.6, c2);
+    b.blossom(mat, x - 1.25, cy + 0.25, z + 0.75, 2.5, 1.8, 2.5, c1);
+    b.blossom(mat, x + 0.35, cy + 0.20, z - 1.3, 2.6, 1.8, 2.6, c2);
   }
 
-  function addTokyoStreetLamp(x, baseY, z, yaw = 0) {
-    addGroundAO(x, baseY, z, 1.3, 1.3);
-    b.cyl(kit.darkSteelMat, x, baseY + 0.45, z, 0.36, 0.90, 0.36);
-    b.cyl(kit.darkSteelMat, x, baseY + 3.0, z, 0.14, 5.1, 0.14);
-    b.box(kit.satinAlumMat, x, baseY + 5.55, z, 1.45, 0.12, 0.14, 0xffffff, yaw);
-    const dx = Math.cos(yaw) * 0.66;
-    const dz = Math.sin(yaw) * 0.66;
-    b.box(kit.warmLampMat, x + dx, baseY + 5.45, z + dz, 0.42, 0.12, 0.22, 0xffffff, yaw);
-    b.box(kit.warmLampMat, x - dx, baseY + 5.45, z - dz, 0.42, 0.12, 0.22, 0xffffff, yaw);
+  function addStreetLamp(x, baseY, z, yaw = 0) {
+    addGroundAO(x, baseY, z, 1.2, 1.2);
+    b.cyl(kit.darkSteelMat, x, baseY + 0.45, z, 0.34, 0.90, 0.34);
+    b.cyl(kit.darkSteelMat, x, baseY + 3.0, z, 0.13, 5.1, 0.13);
+    b.box(kit.satinAlumMat, x, baseY + 5.55, z, 1.4, 0.12, 0.14, 0xffffff, yaw);
+    const dx = Math.cos(yaw) * 0.64, dz = Math.sin(yaw) * 0.64;
+    b.box(kit.warmLampMat, x + dx, baseY + 5.45, z + dz, 0.40, 0.12, 0.22, 0xffffff, yaw);
+    b.box(kit.warmLampMat, x - dx, baseY + 5.45, z - dz, 0.40, 0.12, 0.22, 0xffffff, yaw);
   }
 
-  // Sleek F1 Street-Circuit Cantilever Floodlight Stanchion mounted cleanly to outer deck edge!
-  function addTrackCantileverLamp(fr, side, wTrack) {
-    const basePos = fr.pos.clone().addScaledVector(fr.R, side * (wTrack + 0.92));
-    const yaw = Math.atan2(-fr.T.z, fr.T.x);
-    b.cyl(kit.darkSteelMat, basePos.x, basePos.y + 3.1, basePos.z, 0.13, 6.4, 0.13);
-    b.cyl(kit.satinAlumMat, basePos.x, basePos.y + 0.45, basePos.z, 0.21, 0.65, 0.21);
-    const armX = basePos.x - fr.R.x * side * 1.15;
-    const armZ = basePos.z - fr.R.z * side * 1.15;
-    b.box(kit.darkSteelMat, armX, basePos.y + 6.15, armZ, 0.14, 0.12, 2.35, 0xffffff, yaw);
-    const headX = basePos.x - fr.R.x * side * 2.15;
-    const headZ = basePos.z - fr.R.z * side * 2.15;
-    b.box(kit.darkSteelMat, headX, basePos.y + 6.12, headZ, 0.85, 0.14, 0.48, 0xffffff, yaw);
-    b.box(kit.warmLampMat,  headX, basePos.y + 6.02, headZ, 0.72, 0.08, 0.36, 0xffffff, yaw);
-  }
-
-  /**
-   * Detailed Multi-Tiered Tokyo High-Rise Skyscraper Builder:
-   *  - Grounded plinth with cornice bands + illuminated retail podium & awning
-   *  - 1024px PBR textured curtain-wall shaft (supports 'standard' | 'setback' | 'spire' | 'twin')
-   *  - 4 real perimeter parapet rim walls revealing recessed dark roof membrane + helipads / rooftop gardens / chillers
-   *  - Optional Vertical Japanese Kanji Neon Blade Sign & Glowing Media Billboard!
-   */
-  function addTokyoSkyscraper({
-    x, z, w, d, h, yaw = 0,
-    facadeMat, trimMat = kit.concreteTrimMat, accentMat = kit.neonCyanMat,
-    bladeMat = null, billboardMat = null, faceSign = 1,
-    style = 'setback', baseOverrideY = null,
-  }) {
-    const groundY = baseOverrideY !== null ? baseOverrideY : getTerraceY(x, z);
-    const foundH = Math.max(1.5, groundY - GROUND_Y);
-    b.boxNoCast(kit.retainingWallMat, x, GROUND_Y + foundH * 0.5, z, w + 1.2, foundH, d + 1.2, 0xffffff, yaw);
+  function addPlinth(x, groundY, z, w, d, yaw = 0) {
+    const h = Math.max(1.5, groundY - GROUND_Y);
+    b.boxNoCast(kit.retainingWallMat, x, GROUND_Y + h * 0.5, z, w + 1.2, h, d + 1.2, 0xffffff, yaw);
     addGroundAO(x, groundY, z, w + 2.2, d + 2.2);
+  }
 
+  // ARCHETYPE 1: MODE GAKUEN COCOON TOWER (Sculpted Ellipsoidal White-Diagrid Cocoon Shell!)
+  function buildCocoonTower(x, z, h = 72, rMax = 11.5, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, rMax * 2.1, rMax * 2.1);
+    const pts = [];
+    for (let i = 0; i <= 14; i++) {
+      const u = i / 14;
+      const r = rMax * (0.58 + 0.44 * Math.sin(u * Math.PI * 0.92 + 0.14));
+      pts.push(new THREE.Vector2(r, u * h));
+    }
+    const geo = new THREE.LatheGeometry(pts, 20);
+    const m = new THREE.Mesh(geo, kit.facadeCocoon);
+    m.position.set(x, gy, z);
+    m.castShadow = true; m.receiveShadow = true;
+    cityRoot.add(m);
+    // Glowing vertical spine ribs + apex crown ring + blinking beacon
+    b.cyl(kit.neonCyanMat, x, gy + h + 0.4, z, rMax * 1.15, 0.5, rMax * 1.15);
+    b.cyl(kit.satinAlumMat, x, gy + h + 4.5, z, 0.28, 7.5, 0.28);
+    b.cyl(kit.beaconMat, x, gy + h + 8.5, z, 0.55, 0.7, 0.55);
+  }
+
+  // ARCHETYPE 2: ASAHI BEER HALL & SCULPTED GOLDEN FLAME (アサヒビール吾妻橋!)
+  function buildAsahiComplex(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 36, 20, yaw);
     const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
-    const localToW = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
 
-    // 1) Illuminated Tokyo Retail Podium & Recessed Glass Lobby Entrance
-    const podH = Math.min(5.6, h * 0.20);
-    b.box(trimMat, x, groundY + podH * 0.5, z, w + 0.8, podH, d + 0.8, 0xffffff, yaw);
-    const [lobX, lobZ] = localToW(0, faceSign * (d * 0.5 + 0.42));
-    b.box(kit.lobbyGlowMat, lobX, groundY + podH * 0.44, lobZ, w * 0.72, podH * 0.64, 0.16, 0xffffff, yaw);
-    const [awnX, awnZ] = localToW(0, faceSign * (d * 0.5 + 1.35));
-    b.box(kit.darkSteelMat, awnX, groundY + podH * 0.78, awnZ, w * 0.62, 0.28, 2.0, 0xffffff, yaw);
-    b.box(accentMat, x, groundY + podH + 0.22, z, w + 1.0, 0.16, d + 1.0, 0xffffff, yaw);
+    // Golden Amber Beer-Mug Tower with white foam parapet!
+    const [tx, tz] = lw(-8.5, 0);
+    const mugGeo = new THREE.BoxGeometry(15, 48, 15);
+    const mug = new THREE.Mesh(mugGeo, kit.facadeAsahi);
+    mug.position.set(tx, gy + 24, tz);
+    mug.rotation.y = yaw;
+    mug.castShadow = true; mug.receiveShadow = true;
+    cityRoot.add(mug);
+    b.box(kit.towerWhiteMat, tx, gy + 49.2, tz, 15.8, 2.4, 15.8, 0xffffff, yaw);
+    b.box(kit.neonAmberMat,  tx, gy + 47.8, tz, 16.0, 0.28, 16.0, 0xffffff, yaw);
 
-    // 2) Main Architectural Curtain-Wall Shaft (UV-proportional per building!)
-    function addTexturedBox(vx, vy, vz, vw, vh, vd, vYaw) {
-      const geo = new THREE.BoxGeometry(vw, vh, vd);
-      const uv = geo.attributes.uv;
-      const repU = Math.max(1, Math.round(vw / 10.5));
-      const repV = Math.max(1, Math.round(vh / 16.5));
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * repU, uv.getY(i) * repV);
-      const m = new THREE.Mesh(geo, facadeMat);
-      m.position.set(vx, vy, vz);
-      m.rotation.y = vYaw;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      cityRoot.add(m);
-    }
+    // Adjacent Black Granite Asahi Beer Hall crowned by the iconic sweeping Golden Flame!
+    const [hx, hz] = lw(10.0, 0);
+    b.box(kit.darkSteelMat, hx, gy + 10.0, hz, 16, 20, 16, 0xffffff, yaw);
+    b.box(kit.lobbyGlowMat, hx, gy + 3.2, hz, 16.2, 4.2, 16.2, 0xffffff, yaw);
+    const flamePts = [
+      new THREE.Vector3(-4.5, 0.0, 0),
+      new THREE.Vector3(-2.0, 3.8, 0),
+      new THREE.Vector3( 3.2, 5.2, 0),
+      new THREE.Vector3( 8.5, 3.6, 0),
+      new THREE.Vector3(12.2, 6.4, 0),
+    ];
+    const fCurve = new THREE.CatmullRomCurve3(flamePts);
+    const fGeo = new THREE.TubeGeometry(fCurve, 22, 1.85, 10, false);
+    const fMesh = new THREE.Mesh(fGeo, kit.brushedGoldMat);
+    fMesh.position.set(hx, gy + 21.2, hz);
+    fMesh.rotation.y = yaw;
+    fMesh.castShadow = true;
+    cityRoot.add(fMesh);
+  }
 
-    const shaftH = style === 'setback' || style === 'spire' ? (h - podH) * 0.74 : (h - podH);
-    const shaftY = groundY + podH + shaftH * 0.5;
-    addTexturedBox(x, shaftY, z, w, shaftH, d, yaw);
+  // ARCHETYPE 3: SHIBUYA 109 CYLINDRICAL NEON DRUM TOWER (Animated Wrap-Around Media Facade!)
+  function buildShibuya109(x, z, h = 44, r = 9.5, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, r * 2.2, r * 2.2);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, h, 24), kit.facadeAkiba);
+    body.position.set(x, gy + h * 0.5, z);
+    body.castShadow = true; body.receiveShadow = true;
+    cityRoot.add(body);
+    // Wrap-around animated kinetic neon media band around the cylinder!
+    const mediaRing = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.35, r + 0.35, 9.5, 28, 1, true), kit.kineticScreenMat);
+    mediaRing.position.set(x, gy + h * 0.58, z);
+    cityRoot.add(mediaRing);
+    b.cyl(kit.neonSakuraMat, x, gy + h * 0.58 + 5.0, z, (r + 0.45) * 2, 0.42, (r + 0.45) * 2);
+    b.cyl(kit.neonCyanMat,   x, gy + h * 0.58 - 5.0, z, (r + 0.45) * 2, 0.42, (r + 0.45) * 2);
+    // Iconic rounded conical crown + beacon
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r * 0.96, 7.5, 24), kit.satinAlumMat);
+    cap.position.set(x, gy + h + 3.75, z);
+    cityRoot.add(cap);
+    b.cyl(kit.beaconMat, x, gy + h + 9.2, z, 0.5, 0.65, 0.5);
+  }
 
-    // Structural vertical corner fins & mechanical belt band
+  // ARCHETYPE 4: FUJI TV ODAIBA BUILDING (Twin Towers + Open Lattice Bridges + 18m Suspended Titanium Orb!)
+  function buildFujiTVBuilding(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 44, 22, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+
+    // Stepped podium base
+    b.box(kit.concreteTrimMat, x, gy + 5.0, z, 42, 10, 20, 0xffffff, yaw);
+    b.box(kit.lobbyGlowMat, x, gy + 4.5, z, 42.3, 4.5, 16, 0xffffff, yaw);
+
+    // Twin open-frame glass towers flanking the central sky-void
     for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const [cx, cz] = localToW(sx * (w * 0.5 + 0.06), sz * (d * 0.5 + 0.06));
-        b.box(trimMat, cx, shaftY, cz, 0.75, shaftH + 0.3, 0.75, 0xffffff, yaw);
+      const [tx, tz] = lw(sx * 14.5, 0);
+      const tGeo = new THREE.BoxGeometry(12, 36, 18);
+      const tMesh = new THREE.Mesh(tGeo, kit.facadeMarunouchi);
+      tMesh.position.set(tx, gy + 10 + 18, tz);
+      tMesh.rotation.y = yaw;
+      tMesh.castShadow = true; tMesh.receiveShadow = true;
+      cityRoot.add(tMesh);
+    }
+    // 3 iconic horizontal sky-corridors linking the twin towers!
+    for (const cy of [18, 28, 38]) {
+      b.box(kit.satinAlumMat, x, gy + cy, z, 20, 2.2, 5.2, 0xffffff, yaw);
+      b.box(kit.neonCyanMat,  x, gy + cy + 1.25, z, 19.6, 0.25, 5.4, 0xffffff, yaw);
+    }
+    // Iconic gleaming 17m Titanium Geodesic Sphere ("Hachitama") suspended in the open center frame!
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(8.5, 2), kit.titaniumOrbMat);
+    orb.position.set(x, gy + 31.5, z);
+    orb.castShadow = true;
+    cityRoot.add(orb);
+    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(8.7, 0.24, 8, 32), kit.neonCyanMat);
+    orbRing.position.set(x, gy + 31.5, z);
+    orbRing.rotation.x = Math.PI * 0.42;
+    cityRoot.add(orbRing);
+  }
+
+  // ARCHETYPE 5: KENGO KUMA TIMBER-LATTICE PAVILION (Interlocking 3D Cedar Diagrid over Glowing Glass!)
+  function buildKengoKumaPavilion(x, z, w = 22, d = 18, h = 34, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, w, d, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+
+    // Inner warm glowing glass core
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w - 1.6, h, d - 1.6), kit.facadeGinza);
+    core.position.set(x, gy + h * 0.5, z);
+    core.rotation.y = yaw;
+    core.castShadow = true; core.receiveShadow = true;
+    cityRoot.add(core);
+    // Warm glowing timber-framed ground atrium
+    b.box(kit.lobbyGlowMat, x, gy + 3.2, z, w - 0.8, 5.2, d - 0.8, 0xffffff, yaw);
+
+    // 3D Interlocking Japanese Cedar-Timber Vertical & Horizontal Louver Cage!
+    const nV = Math.floor(w / 2.6);
+    for (let i = 0; i <= nV; i++) {
+      const lx = -w * 0.48 + (w * 0.96 * i) / nV;
+      for (const sd of [-1, 1]) {
+        const [px, pz] = lw(lx, sd * (d * 0.5 + 0.15));
+        b.box(kit.cedarTimberMat, px, gy + h * 0.5, pz, 0.42, h + 0.6, 0.55, 0xffffff, yaw);
       }
     }
-    if (shaftH > 20) {
-      b.box(kit.darkSteelMat, x, groundY + podH + shaftH * 0.52, z, w + 0.55, 0.60, d + 0.55, 0xffffff, yaw);
+    for (let ry = 5.5; ry < h; ry += 5.2) {
+      b.box(kit.cedarTimberMat, x, gy + ry, z, w + 0.9, 0.42, d + 0.9, 0xffffff, yaw);
     }
+    // Overhanging Japanese modern wooden eave roof + rooftop garden!
+    b.box(kit.cedarTimberMat, x, gy + h + 0.45, z, w + 2.6, 0.55, d + 2.6, 0xffffff, yaw);
+    b.box(kit.parkGreenMat,   x, gy + h + 0.85, z, w * 0.78, 0.25, d * 0.76, 0xffffff, yaw);
+  }
 
-    // 3) Stepped Upper Crown / Penthouse + Real 4-Wall Recessed Parapet Rooftop!
-    let roofTopY = groundY + podH + shaftH;
-    let roofW = w, roofD = d;
-    if ((style === 'setback' || style === 'spire') && h > 18) {
-      const crownH = (h - podH) * 0.26;
-      roofW = w * 0.76;
-      roofD = d * 0.76;
-      addTexturedBox(x, roofTopY + crownH * 0.5, z, roofW, crownH, roofD, yaw);
-      b.box(trimMat, x, roofTopY + 0.34, z, w + 0.4, 0.68, d + 0.4, 0xffffff, yaw);
-      b.box(accentMat, x, roofTopY + 0.74, z, w + 0.22, 0.20, d + 0.22, 0xffffff, yaw);
-      roofTopY += crownH;
-    }
+  // ARCHETYPE 6: ROPPONGI HILLS MORI OCTAGONAL SUPER-TOWER (Chamfered 8-Sided Drum + Flared Sky-Deck!)
+  function buildMoriOctagonTower(x, z, r = 13.5, h = 68, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, r * 2.1, r * 2.1);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, h * 0.78, 8), kit.facadeMarunouchi);
+    body.position.set(x, gy + h * 0.39, z);
+    body.rotation.y = Math.PI / 8;
+    body.castShadow = true; body.receiveShadow = true;
+    cityRoot.add(body);
+    // Flared octagonal sky-gallery crown & glowing rim
+    b.oct(kit.satinAlumMat, x, gy + h * 0.80, z, r * 2.15, 2.2, r * 2.15, 0xffffff, Math.PI / 8);
+    b.oct(kit.lobbyGlowMat, x, gy + h * 0.85, z, r * 1.92, 4.8, r * 1.92, 0xffffff, Math.PI / 8);
+    b.oct(kit.satinAlumMat, x, gy + h * 0.90, z, r * 2.18, 2.0, r * 2.18, 0xffffff, Math.PI / 8);
+    b.oct(kit.neonAmberMat, x, gy + h * 0.92, z, r * 2.20, 0.36, r * 2.20, 0xffffff, Math.PI / 8);
+    // Rooftop red-circle helipad!
+    const hp = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.1, r * 1.1), kit.helipadMat);
+    hp.rotation.x = -Math.PI * 0.5;
+    hp.position.set(x, gy + h * 0.92 + 1.05, z);
+    cityRoot.add(hp);
+  }
 
-    // Recessed dark roof deck + 4 real parapet walls + neon rim
-    b.box(kit.roofDeckMat, x, roofTopY + 0.14, z, roofW - 0.5, 0.28, roofD - 0.5, 0xffffff, yaw);
-    const parT = 0.52, parH = 0.84;
-    const [pNx, pNz] = localToW(0, -roofD * 0.5 + parT * 0.5);
-    const [pSx, pSz] = localToW(0,  roofD * 0.5 - parT * 0.5);
-    const [pWx, pWz] = localToW(-roofW * 0.5 + parT * 0.5, 0);
-    const [pEx, pEz] = localToW( roofW * 0.5 - parT * 0.5, 0);
-    b.box(trimMat, pNx, roofTopY + parH * 0.5, pNz, roofW + 0.28, parH, parT, 0xffffff, yaw);
-    b.box(trimMat, pSx, roofTopY + parH * 0.5, pSz, roofW + 0.28, parH, parT, 0xffffff, yaw);
-    b.box(trimMat, pWx, roofTopY + parH * 0.5, pWz, parT, parH, roofD - parT, 0xffffff, yaw);
-    b.box(trimMat, pEx, roofTopY + parH * 0.5, pEz, parT, parH, roofD - parT, 0xffffff, yaw);
-    b.box(accentMat, pNx, roofTopY + parH + 0.11, pNz, roofW + 0.14, 0.18, 0.24, 0xffffff, yaw);
-    b.box(accentMat, pSx, roofTopY + parH + 0.11, pSz, roofW + 0.14, 0.18, 0.24, 0xffffff, yaw);
-    b.box(accentMat, pWx, roofTopY + parH + 0.11, pWz, 0.24, 0.18, roofD + 0.14, 0xffffff, yaw);
-    b.box(accentMat, pEx, roofTopY + parH + 0.11, pEz, 0.24, 0.18, roofD + 0.14, 0xffffff, yaw);
+  // ARCHETYPE 7: GINZA ORIGAMI SLANTED-CROWN GLASS PRISM TOWER (Dramatic 35° Diagonal Sliced Roof!)
+  function buildOrigamiSlantTower(x, z, w = 22, d = 18, h = 58, yaw = 0, facadeMat = kit.facadeMarunouchi, accentMat = kit.neonCyanMat, bladeMat = null, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, w, d, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
 
-    // Authentic Tokyo Rooftop Variety: Helipads (R!), Rooftop Zen Gardens, Broadcast Spires & Cooling Units!
-    const rHash = Math.abs(Math.round(x * 11 + z * 17)) % 4;
-    if (style === 'spire') {
-      b.box(kit.satinAlumMat, x, roofTopY + 1.8, z, roofW * 0.44, 2.8, roofD * 0.44, 0xffffff, yaw);
-      b.cyl(kit.satinAlumMat, x, roofTopY + 7.2, z, 0.24, 8.2, 0.24);
-      b.cyl(kit.neonCrimsonMat, x, roofTopY + 11.4, z, 0.45, 0.55, 0.45);
-    } else if (rHash === 0 && roofW >= 12 && roofD >= 10) {
-      // Japanese Skyscraper Red-Circle Emergency Helipad!
-      const padSz = Math.min(roofW, roofD) * 0.58;
-      const padMesh = new THREE.Mesh(new THREE.PlaneGeometry(padSz, padSz), kit.helipadMat);
-      padMesh.rotation.order = 'YXZ';
-      padMesh.rotation.set(-Math.PI * 0.5, yaw, 0);
-      padMesh.position.set(x, roofTopY + 0.42, z);
-      cityRoot.add(padMesh);
-    } else if (rHash === 1 && roofW >= 12 && roofD >= 10) {
-      // Japanese Urban Rooftop Park / Green Terrace + Glass Skylight
-      b.box(kit.parkGreenMat, x, roofTopY + 0.34, z, roofW * 0.72, 0.20, roofD * 0.68, 0xffffff, yaw);
-      const [gx, gz] = localToW(-roofW * 0.22, 0);
-      b.box(kit.satinAlumMat, gx, roofTopY + 1.05, gz, roofW * 0.22, 1.4, roofD * 0.44, 0xffffff, yaw);
-    } else {
-      const [hx1, hz1] = localToW(-roofW * 0.22, -roofD * 0.12);
-      const [hx2, hz2] = localToW(roofW * 0.20, roofD * 0.12);
-      b.box(kit.satinAlumMat, hx1, roofTopY + 1.05, hz1, Math.min(4.0, roofW * 0.32), 1.6, Math.min(3.2, roofD * 0.34), 0xffffff, yaw);
-      b.cyl(kit.darkSteelMat, hx1, roofTopY + 1.92, hz1, 1.5, 0.22, 1.5);
-      b.box(kit.darkSteelMat, hx2, roofTopY + 0.92, hz2, Math.min(3.0, roofW * 0.26), 1.3, Math.min(2.6, roofD * 0.28), 0xffffff, yaw);
-    }
+    // Custom slanted-crown prism BufferGeometry (extruded trapezoid profile along Z!)
+    const shape = new THREE.Shape();
+    shape.moveTo(-w * 0.5, 0);
+    shape.lineTo( w * 0.5, 0);
+    shape.lineTo( w * 0.5, h);
+    shape.lineTo(-w * 0.5, h * 0.76);
+    shape.closePath();
+    const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+    extrudeGeo.translate(0, 0, -d * 0.5);
+    // Scale UVs cleanly so windows match 1:64 scale!
+    const uv = extrudeGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 11.0, uv.getY(i) / 16.0);
+    const m = new THREE.Mesh(extrudeGeo, facadeMat);
+    m.position.set(x, gy, z);
+    m.rotation.y = yaw;
+    m.castShadow = true; m.receiveShadow = true;
+    cityRoot.add(m);
 
-    // Optional Perpendicular Vertical Japanese Kanji Neon Blade Sign!
+    // Dark architectural slanted roof deck + crisp glowing neon edge ribs along front & back edges (not a solid glowing slab!)
+    const slopeAng = Math.atan2(h * 0.24, w);
+    const diagLen = Math.hypot(w, h * 0.24);
+    b.box(kit.darkSteelMat, x, gy + h * 0.88 + 0.35, z, diagLen + 0.6, 0.55, d + 0.5, 0xffffff, yaw, 0, slopeAng);
+    const [efx, efz] = lw(0,  d * 0.5 + 0.18);
+    const [ebx, ebz] = lw(0, -d * 0.5 - 0.18);
+    b.box(accentMat, efx, gy + h * 0.88 + 0.65, efz, diagLen + 0.5, 0.28, 0.30, 0xffffff, yaw, 0, slopeAng);
+    b.box(accentMat, ebx, gy + h * 0.88 + 0.65, ebz, diagLen + 0.5, 0.28, 0.30, 0xffffff, yaw, 0, slopeAng);
+    const [bx, bz] = lw(w * 0.45, 0);
+    b.cyl(kit.satinAlumMat, bx, gy + h + 4.5, bz, 0.24, 9.0, 0.24);
+    b.cyl(kit.beaconMat,    bx, gy + h + 9.2, bz, 0.50, 0.65, 0.50);
+
     if (bladeMat) {
-      const bladeH = Math.min(shaftH * 0.65, 17.5);
-      const bladeW = bladeH * 0.25;
-      const [bx, bz] = localToW(w * 0.5 + bladeW * 0.54, faceSign * (d * 0.28));
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(bladeW + 0.35, bladeH + 0.35, 0.44), kit.darkSteelMat);
-      frame.position.set(bx, shaftY + 1.0, bz);
-      frame.rotation.y = yaw;
-      cityRoot.add(frame);
+      const bH = Math.min(h * 0.50, 17.0), bW = bH * 0.25;
+      const [sx, sz] = lw(w * 0.5 + bW * 0.54, d * 0.24);
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(bW + 0.3, bH + 0.3, 0.4), kit.darkSteelMat);
+      fr.position.set(sx, gy + h * 0.45, sz); fr.rotation.y = yaw; cityRoot.add(fr);
       for (const sf of [-1, 1]) {
-        const [fx, fz] = localToW(w * 0.5 + bladeW * 0.54, faceSign * (d * 0.28) + sf * 0.25);
-        const bm = new THREE.Mesh(new THREE.PlaneGeometry(bladeW, bladeH), bladeMat);
-        bm.position.set(fx, shaftY + 1.0, fz);
-        bm.rotation.y = sf > 0 ? yaw : yaw + Math.PI;
-        cityRoot.add(bm);
+        const [fx, fz] = lw(w * 0.5 + bW * 0.54, d * 0.24 + sf * 0.24);
+        const bm = new THREE.Mesh(new THREE.PlaneGeometry(bW, bH), bladeMat);
+        bm.position.set(fx, gy + h * 0.45, fz); bm.rotation.y = sf > 0 ? yaw : yaw + Math.PI; cityRoot.add(bm);
       }
-    }
-
-    // Optional Glowing Shibuya / Ginza Media Billboard mounted on the lower/mid facade!
-    if (billboardMat) {
-      const bw = Math.min(w * 0.88, 17.0);
-      const bh = bw * 0.33;
-      const [sx, sz] = localToW(0, faceSign * (d * 0.5 + 0.34));
-      const bFrame = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.5, bh + 0.5, 0.40), kit.darkSteelMat);
-      bFrame.position.set(sx, groundY + podH + bh * 0.55 + 1.6, sz);
-      bFrame.rotation.y = yaw;
-      cityRoot.add(bFrame);
-      const bScreen = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), billboardMat);
-      const [fx, fz] = localToW(0, faceSign * (d * 0.5 + 0.58));
-      bScreen.position.set(fx, groundY + podH + bh * 0.55 + 1.6, fz);
-      bScreen.rotation.y = faceSign > 0 ? yaw : yaw + Math.PI;
-      cityRoot.add(bScreen);
     }
   }
 
-  // --- 3. SIX ICONIC TOKYO LANDMARKS ---
+  // ARCHETYPE 8: AZABUDAI STEPPED SKY-GARDEN TERRACE TOWER (Cascading Green & Sakura Terraces!)
+  function buildSkyGardenTower(x, z, w = 26, d = 22, h = 48, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, w, d, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
 
-  // LANDMARK 1: TOKYO TOWER (東京タワー — 86m tall iconic red-and-white lattice spire in Shiba Park!)
+    const steps = 6;
+    const stepH = h / steps;
+    for (let i = 0; i < steps; i++) {
+      const curD = d * (1.0 - i * 0.11);
+      const curW = w * (1.0 - i * 0.05);
+      const zShift = -i * (d * 0.055);
+      const [sx, sz] = lw(0, zShift);
+      const geo = new THREE.BoxGeometry(curW, stepH, curD);
+      const uv = geo.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k));
+      const m = new THREE.Mesh(geo, kit.facadeShinjuku);
+      m.position.set(sx, gy + i * stepH + stepH * 0.5, sz);
+      m.rotation.y = yaw; m.castShadow = true; m.receiveShadow = true;
+      cityRoot.add(m);
+      // Lush green garden strip + pink sakura clusters on every cascading terrace ledge!
+      const [gx, gz] = lw(0, zShift + curD * 0.5 - 0.6);
+      b.box(kit.parkGreenMat, gx, gy + (i + 1) * stepH + 0.18, gz, curW - 0.6, 0.36, 2.2, 0xffffff, yaw);
+      if (i % 2 === 0) {
+        const [blx, blz] = lw((i % 4 === 0 ? -1 : 1) * curW * 0.25, zShift + curD * 0.48);
+        b.blossom(kit.sakuraMat, blx, gy + (i + 1) * stepH + 1.35, blz, 2.6, 1.8, 2.6, 0xfbcfe8);
+      }
+    }
+  }
+
+  // ARCHETYPE 9: NAKAGIN METABOLIST CAPSULE POD TOWER (Asymmetric Cantilevered White Pods!)
+  function buildCapsuleTower(x, z, h = 46, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 18, 18, yaw);
+    // Exposed dark charcoal brutalist elevator core
+    b.box(kit.darkSteelMat, x, gy + h * 0.5, z, 7.2, h, 7.2, 0xffffff, yaw);
+    b.box(kit.neonCyanMat,  x, gy + h + 0.4, z, 7.6, 0.35, 7.6, 0xffffff, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+    // Staggered protruding modular white residential pods wrapping all 4 sides!
+    for (let yOff = 4.5; yOff < h - 3; yOff += 4.2) {
+      const idx = Math.round(yOff);
+      const pods = [
+        [-5.2, (idx % 2) ? 2.4 : -2.2],
+        [ 5.2, (idx % 2) ? -2.4 : 2.2],
+        [(idx % 3 === 0) ? 2.0 : -2.2, 5.2],
+        [(idx % 3 === 0) ? -2.0 : 2.2, -5.2],
+      ];
+      for (let p = 0; p < pods.length; p++) {
+        if ((idx + p) % 5 === 0) continue; // Deliberate voids = authentic Metabolist silhouette!
+        const [px, pz] = lw(pods[p][0], pods[p][1]);
+        b.box(kit.pagodaPlasterMat, px, gy + yOff, pz, 4.4, 3.2, 4.4, 0xffffff, yaw);
+        b.cyl(kit.lobbyGlowMat, px, gy + yOff, pz + (pods[p][1] > 0 ? 2.24 : -2.24), 1.6, 0.14, 1.6, 0xffffff, 0, Math.PI * 0.5);
+      }
+    }
+  }
+
+  // ARCHETYPE 10: TRADITIONAL EDO KABUKI-ZA & MACHIYA LOW-RISE DISTRICT (Breaks skyline height monotony!)
+  function buildEdoKabukiBlock(x, z, yaw = 0, baseY = null) {
+    const gy = baseY !== null ? baseY : getTerraceY(x, z);
+    addPlinth(x, gy, z, 32, 22, yaw);
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const lw = (lx, lz) => [x + lx * cosY + lz * sinY, z - lx * sinY + lz * cosY];
+
+    // Main Kabuki-za white-plaster & vermilion timber theater hall + double tiered dark-slate Kawara gables!
+    b.box(kit.pagodaPlasterMat, x, gy + 5.5, z, 28, 11, 18, 0xffffff, yaw);
+    b.box(kit.vermilionWoodMat, x, gy + 11.4, z, 29.2, 0.8, 19.2, 0xffffff, yaw);
+    b.box(kit.kawaraRoofMat,    x, gy + 12.6, z, 32.0, 1.6, 22.0, 0xffffff, yaw);
+    b.box(kit.pagodaPlasterMat, x, gy + 15.8, z, 18, 5.2, 12, 0xffffff, yaw);
+    b.box(kit.kawaraRoofMat,    x, gy + 19.2, z, 22.5, 1.8, 15.6, 0xffffff, yaw);
+    b.box(kit.brushedGoldMat,   x, gy + 20.4, z, 19.0, 0.45, 0.55, 0xffffff, yaw);
+    // Warm glowing theater entrance + row of glowing crimson Edo paper lanterns (提灯)!
+    const [ex, ez] = lw(0, 9.15);
+    b.box(kit.lobbyGlowMat, ex, gy + 3.2, ez, 16, 4.8, 0.25, 0xffffff, yaw);
+    for (let lx = -10; lx <= 10; lx += 3.3) {
+      const [px, pz] = lw(lx, 9.65);
+      b.cyl(kit.neonCrimsonMat, px, gy + 6.4, pz, 0.85, 1.35, 0.85);
+    }
+  }
+
+  // --- 4. SIX ICONIC TOKYO MEGA-LANDMARKS ---
+
+  // MEGA-LANDMARK 1: 86m TOKYO TOWER (東京タワー) in Shiba Park (X=56, Z=198, Y=26.3)
   {
-    const tx = 116, tz = 102, ty = 24.0;
-    const baseH = ty - GROUND_Y;
-    b.boxNoCast(kit.retainingWallMat, tx, GROUND_Y + baseH * 0.5, tz, 24, baseH, 24);
+    const tx = 56, tz = 198, ty = 26.3;
     b.box(kit.concreteTrimMat, tx, ty + 0.35, tz, 23.2, 0.7, 23.2);
-    // FootTown base pavilion building tucked between Tokyo Tower's 4 legs!
     b.box(kit.pagodaPlasterMat, tx, ty + 2.6, tz, 11.4, 4.2, 11.4);
     b.box(kit.lobbyGlowMat,     tx, ty + 2.4, tz, 11.6, 1.8, 11.6);
     addGroundAO(tx, ty, tz, 22, 22);
 
-    // 6 alternating international-orange/red & crisp-white tapered steel lattice tiers!
     const tiers = [
       { y0: 0,  y1: 14, r0: 9.2, r1: 6.4, mat: kit.towerRedMat },
       { y0: 14, y1: 28, r0: 6.4, r1: 4.2, mat: kit.towerWhiteMat },
@@ -1150,45 +1205,28 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
       { y0: 68, y1: 78, r0: 0.9, r1: 0.45, mat: kit.towerWhiteMat },
     ];
     for (const t of tiers) {
-      const dy = t.y1 - t.y0;
-      const dr = t.r0 - t.r1;
-      const len = Math.hypot(dy, dr * 1.414);
-      const tilt = Math.atan2(dr, dy);
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const mx = tx + sx * (t.r0 + t.r1) * 0.5;
-          const mz = tz + sz * (t.r0 + t.r1) * 0.5;
-          const my = ty + (t.y0 + t.y1) * 0.5;
-          b.box(t.mat, mx, my, mz, 0.85, len, 0.85, 0xffffff, 0, -sz * tilt, sx * tilt);
-        }
+      const dy = t.y1 - t.y0, dr = t.r0 - t.r1, len = Math.hypot(dy, dr * 1.414), tilt = Math.atan2(dr, dy);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        b.box(t.mat, tx + sx * (t.r0 + t.r1) * 0.5, ty + (t.y0 + t.y1) * 0.5, tz + sz * (t.r0 + t.r1) * 0.5, 0.85, len, 0.85, 0xffffff, 0, -sz * tilt, sx * tilt);
       }
       for (let k = 1; k <= 3; k++) {
-        const f = k / 4;
-        const ry = ty + t.y0 + dy * f;
-        const rr = t.r0 + (t.r1 - t.r0) * f;
+        const f = k / 4, ry = ty + t.y0 + dy * f, rr = t.r0 + (t.r1 - t.r0) * f;
         b.box(t.mat, tx, ry, tz + rr, rr * 2, 0.34, 0.34);
         b.box(t.mat, tx, ry, tz - rr, rr * 2, 0.34, 0.34);
         b.box(t.mat, tx + rr, ry, tz, 0.34, 0.34, rr * 2);
         b.box(t.mat, tx - rr, ry, tz, 0.34, 0.34, rr * 2);
       }
     }
-
-    // 4 smooth continuous semicircular red steel base arches!
     const archGeo = new THREE.TorusGeometry(6.4, 0.38, 8, 22, Math.PI);
     for (let i = 0; i < 4; i++) {
       const ang = i * Math.PI * 0.5;
       const am = new THREE.Mesh(archGeo, kit.towerRedMat);
       am.position.set(tx + Math.sin(ang) * 7.8, ty + 3.2, tz + Math.cos(ang) * 7.8);
-      am.rotation.y = ang;
-      am.castShadow = true;
-      cityRoot.add(am);
+      am.rotation.y = ang; am.castShadow = true; cityRoot.add(am);
     }
-
-    // Main Deck (2-story glazed observation gallery with Tokyo Tower warm amber illumination!)
     b.box(kit.towerRedMat,   tx, ty + 28.8, tz, 11.4, 1.4, 11.4);
     b.box(kit.lobbyGlowMat,  tx, ty + 30.8, tz, 10.6, 2.4, 10.6);
     b.box(kit.towerWhiteMat, tx, ty + 32.6, tz, 11.2, 1.1, 11.2);
-    // Warm amber perimeter edge lights on Main Deck & Top Deck
     for (const [dy, sz] of [[28.0, 11.6], [33.2, 11.4], [56.8, 5.4]]) {
       const h = sz * 0.5;
       b.box(kit.neonAmberMat, tx, ty + dy, tz + h, sz, 0.26, 0.26);
@@ -1196,216 +1234,169 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
       b.box(kit.neonAmberMat, tx + h, ty + dy, tz, 0.26, 0.26, sz);
       b.box(kit.neonAmberMat, tx - h, ty + dy, tz, 0.26, 0.26, sz);
     }
-    // Top Deck + Broadcast Antenna + Crimson Aviation Beacon
     b.box(kit.towerRedMat,   tx, ty + 56.0, tz, 5.2, 1.8, 5.2);
     b.box(kit.lobbyGlowMat,  tx, ty + 57.5, tz, 4.6, 1.3, 4.6);
     b.box(kit.towerWhiteMat, tx, ty + 58.6, tz, 5.0, 0.8, 5.0);
     b.cyl(kit.towerRedMat,   tx, ty + 81.5, tz, 0.34, 7.5, 0.34);
     b.cyl(kit.towerWhiteMat, tx, ty + 87.0, tz, 0.22, 4.2, 0.22);
-    b.cyl(kit.neonCrimsonMat, tx, ty + 89.5, tz, 0.65, 0.85, 0.65);
+    b.cyl(kit.beaconMat,     tx, ty + 89.5, tz, 0.65, 0.85, 0.65);
   }
 
-  // LANDMARK 2: TOKYO SKYTREE (東京スカイツリー — 112m sleek white diagrid spire on East Skyline!)
+  // MEGA-LANDMARK 2: 112m TOKYO SKYTREE (東京スカイツリー) with live color-cycling Tembo Rings!
   {
-    const kx = 222, kz = 42, ky = 36.4;
-    const baseH = ky - GROUND_Y;
-    b.cyl(kit.retainingWallMat, kx, GROUND_Y + baseH * 0.5, kz, 22, baseH, 22);
+    const kx = 188, kz = 52, ky = 46.4;
     b.cyl(kit.concreteTrimMat,  kx, ky + 0.4, kz, 21.5, 0.8, 21.5);
-    // Tapered Skytree White tubular-lattice core + 3 tripod super-columns
-    b.cyl(kit.skytreeWhiteMat, kx, ky + 28, kz, 6.2, 56, 6.2);
-    b.cyl(kit.skytreeWhiteMat, kx, ky + 70, kz, 3.6, 36, 3.6);
+    b.cyl(kit.skytreeWhiteMat,  kx, ky + 28, kz, 6.2, 56, 6.2);
+    b.cyl(kit.skytreeWhiteMat,  kx, ky + 70, kz, 3.6, 36, 3.6);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
       b.box(kit.skytreeWhiteMat, kx + Math.cos(a) * 6.4, ky + 24, kz + Math.sin(a) * 6.4, 1.4, 52, 1.4, 0xffffff, -a, 0, 0.14);
     }
-    // Tembo Deck (+56m) with glowing Iki electric-cyan LED rings!
     b.cyl(kit.skytreeWhiteMat, kx, ky + 56.0, kz, 11.8, 3.4, 11.8);
     b.cyl(kit.lobbyGlowMat,    kx, ky + 56.2, kz, 12.0, 1.4, 12.0);
-    b.cyl(kit.neonCyanMat,     kx, ky + 54.0, kz, 12.2, 0.45, 12.2);
-    b.cyl(kit.neonVioletMat,   kx, ky + 58.1, kz, 11.6, 0.42, 11.6);
-    // Tembo Galleria (+76m) + tall white broadcast mast!
+    // Live breathing Iki / Miyabi animated rings!
+    b.cyl(kit.skytreeRingMat,  kx, ky + 54.0, kz, 12.3, 0.52, 12.3);
+    b.cyl(kit.skytreeRingMat,  kx, ky + 58.1, kz, 11.7, 0.46, 11.7);
     b.cyl(kit.skytreeWhiteMat, kx, ky + 76.0, kz, 7.6, 2.8, 7.6);
-    b.cyl(kit.neonCyanMat,     kx, ky + 76.0, kz, 7.9, 0.55, 7.9);
+    b.cyl(kit.skytreeRingMat,  kx, ky + 76.0, kz, 8.0, 0.62, 8.0);
     b.cyl(kit.skytreeWhiteMat, kx, ky + 95.0, kz, 1.1, 36.0, 1.1);
-    b.cyl(kit.neonCrimsonMat,  kx, ky + 113.5, kz, 0.72, 1.0, 0.72);
+    b.cyl(kit.beaconMat,       kx, ky + 113.5, kz, 0.72, 1.0, 0.72);
   }
 
-  // LANDMARK 3: ZŌJŌ-JI VERMILION FIVE-STORY PAGODA (五重塔) & GRAND TORII GATE (大鳥居) in Shiba Park!
+  // MEGA-LANDMARK 3: ZŌJŌ-JI FIVE-STORY PAGODA (五重塔) & GRAND TORII GATE in Shiba Park!
   {
-    const px = 76, pz = 102, py = 23.8;
-    // Stone stepped temple foundation platform
+    const px = 12, pz = 198, py = 26.3;
     b.box(kit.concreteTrimMat, px, py + 0.65, pz, 15.6, 1.3, 15.6);
     b.box(kit.concreteTrimMat, px, py + 1.55, pz, 13.8, 0.6, 13.8);
     addGroundAO(px, py, pz, 17, 17);
-
-    // 5 Progressive Traditional Japanese Pagoda Stories with flared dark-slate Kawara eaves!
     let curY = py + 1.85;
     for (let lv = 0; lv < 5; lv++) {
-      const coreW = 9.4 - lv * 1.15;
-      const storyH = 3.55 - lv * 0.20;
-      const eaveW = coreW + 4.4 - lv * 0.35;
-      // White plaster wall + vermilion corner columns + warm shoji window glow
+      const coreW = 9.4 - lv * 1.15, storyH = 3.55 - lv * 0.20, eaveW = coreW + 4.4 - lv * 0.35;
       b.box(kit.pagodaPlasterMat, px, curY + storyH * 0.5, pz, coreW, storyH, coreW);
       b.box(kit.lobbyGlowMat,     px, curY + storyH * 0.48, pz, coreW + 0.08, storyH * 0.42, coreW * 0.44);
       b.box(kit.lobbyGlowMat,     px, curY + storyH * 0.48, pz, coreW * 0.44, storyH * 0.42, coreW + 0.08);
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          b.cyl(kit.vermilionWoodMat, px + sx * (coreW * 0.5), curY + storyH * 0.5, pz + sz * (coreW * 0.5), 0.42, storyH, 0.42);
-        }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        b.cyl(kit.vermilionWoodMat, px + sx * (coreW * 0.5), curY + storyH * 0.5, pz + sz * (coreW * 0.5), 0.42, storyH, 0.42);
       }
-      // Vermilion bracket complex (Tokyō) + flared stepped dark-slate Kawara roof!
       b.box(kit.vermilionWoodMat, px, curY + storyH + 0.22, pz, coreW + 1.2, 0.44, coreW + 1.2);
       b.box(kit.kawaraRoofMat,    px, curY + storyH + 0.68, pz, eaveW, 0.48, eaveW);
       b.box(kit.kawaraRoofMat,    px, curY + storyH + 1.18, pz, eaveW * 0.84, 0.55, eaveW * 0.84);
-      // Warm temple eave uplight accent
-      b.box(kit.neonAmberMat, px, curY + storyH + 0.42, pz, coreW + 1.3, 0.14, coreW + 1.3);
+      b.box(kit.neonAmberMat,     px, curY + storyH + 0.42, pz, coreW + 1.3, 0.14, coreW + 1.3);
       curY += storyH + 1.32;
     }
-    // Gleaming golden Sōrin spire finial crowning the Five-Story Pagoda!
     b.box(kit.kawaraRoofMat,  px, curY + 0.55, pz, 2.4, 1.1, 2.4);
     b.cyl(kit.brushedGoldMat, px, curY + 3.6, pz, 0.36, 5.4, 0.36);
-    for (let r = 0; r < 5; r++) {
-      b.cyl(kit.brushedGoldMat, px, curY + 2.2 + r * 0.68, pz, 1.1 - r * 0.12, 0.16, 1.1 - r * 0.12);
-    }
+    for (let r = 0; r < 5; r++) b.cyl(kit.brushedGoldMat, px, curY + 2.2 + r * 0.68, pz, 1.1 - r * 0.12, 0.16, 1.1 - r * 0.12);
 
-    // Grand Vermilion Torii Gate (大鳥居) framing Shiba Park facing the South Bayfront Straight!
-    const gx = 76, gz = 117, gy = 23.8;
+    const gx = 12, gz = 180, gy = 26.3;
     b.cyl(kit.darkSteelMat,     gx - 4.4, gy + 0.9, gz, 1.25, 1.8, 1.25);
     b.cyl(kit.darkSteelMat,     gx + 4.4, gy + 0.9, gz, 1.25, 1.8, 1.25);
     b.cyl(kit.vermilionWoodMat, gx - 4.4, gy + 6.4, gz, 0.85, 10.6, 0.85);
     b.cyl(kit.vermilionWoodMat, gx + 4.4, gy + 6.4, gz, 0.85, 10.6, 0.85);
-    b.box(kit.vermilionWoodMat, gx, gy + 9.4, gz, 12.2, 0.85, 0.85); // Nuki tie beam
-    b.box(kit.vermilionWoodMat, gx, gy + 11.4, gz, 14.4, 0.95, 1.15); // Shimaki lintel
-    b.box(kit.kawaraRoofMat,    gx, gy + 12.15, gz, 15.2, 0.55, 1.38); // Black Kasagi cap
-    b.box(kit.brushedGoldMat,   gx, gy + 10.4, gz, 1.45, 1.65, 0.95); // Center gold Gakuzuka tablet
+    b.box(kit.vermilionWoodMat, gx, gy + 9.4, gz, 12.2, 0.85, 0.85);
+    b.box(kit.vermilionWoodMat, gx, gy + 11.4, gz, 14.4, 0.95, 1.15);
+    b.box(kit.kawaraRoofMat,    gx, gy + 12.15, gz, 15.2, 0.55, 1.38);
+    b.box(kit.brushedGoldMat,   gx, gy + 10.4, gz, 1.45, 1.65, 0.95);
   }
 
-  // LANDMARK 4: ODAIBA RAINBOW BRIDGE (レインボーブリッジ — Twin White Suspension Towers & Catenary Cables!)
+  // MEGA-LANDMARK 4: ODAIBA RAINBOW BRIDGE spanning the Northbound Overpass Climb (s=976..1034)!
   {
-    // Straddles the West Bayfront Climb Straight around s = 682 and s = 742 (X ≈ -135, Z: +92 -> +32)
-    // Guaranteed 4×-width safe span = safeBaseHW * 2 + 12m!
-    const towerSamples = [spline.sample(684), spline.sample(740)];
-    const bridgeSpan = safeBaseHW * 1.24 * 2 + 11.0; // >= 18.6m clear portal opening!
+    const towerSamples = [spline.sample(978), spline.sample(1032)];
+    const bridgeSpan = safeBaseHW * 1.24 * 2 + 11.0;
     const towerTops = [];
-
     for (const fr of towerSamples) {
       const yaw = Math.atan2(-fr.T.z, fr.T.x);
-      const cx = fr.pos.x, cz = fr.pos.z, deckY = fr.pos.y;
-      const topY = deckY + 38.0;
+      const cx = fr.pos.x, cz = fr.pos.z, deckY = fr.pos.y, topY = deckY + 38.0;
       const leftPos = new THREE.Vector3(cx - fr.R.x * (bridgeSpan * 0.5), topY, cz - fr.R.z * (bridgeSpan * 0.5));
       const rightPos = new THREE.Vector3(cx + fr.R.x * (bridgeSpan * 0.5), topY, cz + fr.R.z * (bridgeSpan * 0.5));
       towerTops.push([leftPos, rightPos, fr]);
-
-      // Twin monumental white steel H-frame suspension legs anchored down to Tokyo Bay!
       for (const side of [-1, 1]) {
-        const lx = cx + fr.R.x * side * (bridgeSpan * 0.5);
-        const lz = cz + fr.R.z * side * (bridgeSpan * 0.5);
+        const lx = cx + fr.R.x * side * (bridgeSpan * 0.5), lz = cz + fr.R.z * side * (bridgeSpan * 0.5);
         const legH = topY - GROUND_Y;
         b.box(kit.towerWhiteMat, lx, GROUND_Y + legH * 0.5, lz, 3.0, legH, 2.8, 0xffffff, yaw);
-        // Illuminated vertical light strips along the suspension tower faces!
-        b.box(kit.warmLampMat, lx, deckY + 19.0, lz, 3.16, 33.0, 0.34, 0xffffff, yaw);
+        b.box(kit.warmLampMat,   lx, deckY + 19.0, lz, 3.16, 33.0, 0.34, 0xffffff, yaw);
       }
-      // Upper & Mid H-frame horizontal white steel crossbeams (well above track clearance!)
       b.box(kit.towerWhiteMat, cx, topY - 2.2, cz, 2.6, 2.8, bridgeSpan + 2.4, 0xffffff, yaw);
       b.box(kit.towerWhiteMat, cx, deckY + 17.5, cz, 2.2, 2.2, bridgeSpan + 1.6, 0xffffff, yaw);
       b.box(kit.neonCyanMat,   cx, topY - 0.6, cz, 2.75, 0.36, bridgeSpan + 2.6, 0xffffff, yaw);
       b.box(kit.neonSakuraMat, cx, deckY + 18.8, cz, 2.35, 0.30, bridgeSpan + 1.8, 0xffffff, yaw);
     }
-
-    // Sweeping catenary main suspension cables & vertical hanger rods connecting the twin towers!
-    const [L0, R0] = towerTops[0];
-    const [L1, R1] = towerTops[1];
-    const cablePtsPairs = [[L0, L1], [R0, R1]];
-    for (const [pA, pB] of cablePtsPairs) {
-      const segs = 16;
-      const pts = [];
+    const [L0, R0] = towerTops[0], [L1, R1] = towerTops[1];
+    for (const [pA, pB] of [[L0, L1], [R0, R1]]) {
+      const segs = 16, pts = [];
       for (let i = 0; i <= segs; i++) {
         const u = i / segs;
         const p = new THREE.Vector3().lerpVectors(pA, pB, u);
-        // Graceful suspension parabola staying cleanly above mid crossbeam!
         p.y -= Math.sin(Math.PI * u) * 16.0;
         pts.push(p);
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const cableMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.42, 8, false), kit.towerWhiteMat);
-      cableMesh.castShadow = true;
-      cityRoot.add(cableMesh);
-
-      // Glowing rainbow accent beads & slender vertical suspender cables down to deck level!
+      cityRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.42, 8, false), kit.towerWhiteMat));
       for (let i = 2; i <= segs - 2; i += 2) {
         const p = pts[i];
-        const sSample = 684 + (740 - 684) * (i / segs);
-        const deckY = spline.sample(sSample).pos.y;
+        const deckY = spline.sample(978 + 54 * (i / segs)).pos.y;
         const hLen = Math.max(2, p.y - (deckY - 1.2));
         b.cyl(kit.satinAlumMat, p.x, p.y - hLen * 0.5, p.z, 0.12, hLen, 0.12);
-        const beadMat = [kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat][i % 3];
-        b.cyl(beadMat, p.x, p.y, p.z, 0.65, 0.65, 0.65);
+        b.cyl([kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat][i % 3], p.x, p.y, p.z, 0.65, 0.65, 0.65);
       }
     }
-    // Back-stay anchor cables sweeping tightly along the straight bridge approaches to deck level!
-    const frBack0 = spline.sample(664);
-    const frBack1 = spline.sample(758);
-    for (const [sideIdx, side] of [[0, -1], [1, 1]]) {
-      const a0 = new THREE.Vector3(frBack0.pos.x + frBack0.R.x * side * (bridgeSpan * 0.5), frBack0.pos.y + 1.0, frBack0.pos.z + frBack0.R.z * side * (bridgeSpan * 0.5));
-      const a1 = new THREE.Vector3(frBack1.pos.x + frBack1.R.x * side * (bridgeSpan * 0.5), frBack1.pos.y + 1.0, frBack1.pos.z + frBack1.R.z * side * (bridgeSpan * 0.5));
-      const c0 = new THREE.LineCurve3(a0, towerTops[0][sideIdx]);
-      const c1 = new THREE.LineCurve3(towerTops[1][sideIdx], a1);
-      cityRoot.add(new THREE.Mesh(new THREE.TubeGeometry(c0, 10, 0.36, 8, false), kit.towerWhiteMat));
-      cityRoot.add(new THREE.Mesh(new THREE.TubeGeometry(c1, 10, 0.36, 8, false), kit.towerWhiteMat));
+    const frB0 = spline.sample(952), frB1 = spline.sample(1054);
+    for (const [si, side] of [[0, -1], [1, 1]]) {
+      const a0 = new THREE.Vector3(frB0.pos.x + frB0.R.x * side * (bridgeSpan * 0.5), frB0.pos.y + 1.0, frB0.pos.z + frB0.R.z * side * (bridgeSpan * 0.5));
+      const a1 = new THREE.Vector3(frB1.pos.x + frB1.R.x * side * (bridgeSpan * 0.5), frB1.pos.y + 1.0, frB1.pos.z + frB1.R.z * side * (bridgeSpan * 0.5));
+      cityRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(a0, towerTops[0][si]), 10, 0.36, 8, false), kit.towerWhiteMat));
+      cityRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(towerTops[1][si], a1), 10, 0.36, 8, false), kit.towerWhiteMat));
     }
   }
 
-  // LANDMARK 5: TOKYO METROPOLITAN GOVERNMENT BUILDING (東京都庁 — Twin Split Crown Towers facing Start!)
+  // MEGA-LANDMARK 5: TOKYO METROPOLITAN GOVERNMENT TWIN TOWERS (東京都庁) facing Start/Finish!
   {
-    const gx = 34, gz = -48, gy = 55.3;
-    // Shared grand monumental podium + lower body
-    addTokyoSkyscraper({
-      x: gx, z: gz, w: 38, d: 20, h: 36, yaw: 0,
-      facadeMat: kit.facadeShinjuku, trimMat: kit.concreteTrimMat, accentMat: kit.neonCyanMat,
-      billboardMat: kit.billboards.ginza, faceSign: 1, style: 'standard', baseOverrideY: gy,
-    });
-    // Iconic Twin Split Gothic-Modernist Observation Towers rising to +68m!
-    addTokyoSkyscraper({
-      x: gx - 11.5, z: gz, w: 14, d: 17, h: 34, yaw: 0,
-      facadeMat: kit.facadeShinjuku, trimMat: kit.concreteTrimMat, accentMat: kit.neonCyanMat,
-      style: 'spire', baseOverrideY: gy + 34,
-    });
-    addTokyoSkyscraper({
-      x: gx + 11.5, z: gz, w: 14, d: 17, h: 34, yaw: 0,
-      facadeMat: kit.facadeShinjuku, trimMat: kit.concreteTrimMat, accentMat: kit.neonVioletMat,
-      style: 'spire', baseOverrideY: gy + 34,
-    });
+    const gx = -12, gz = -48, gy = 62.3;
+    const baseGeo = new THREE.BoxGeometry(40, 32, 20);
+    const uv = baseGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2);
+    const baseM = new THREE.Mesh(baseGeo, kit.facadeShinjuku);
+    baseM.position.set(gx, gy + 16, gz);
+    baseM.castShadow = true; baseM.receiveShadow = true;
+    cityRoot.add(baseM);
+    // Iconic Split Twin Gothic-Modernist Observation Spires!
+    for (const sx of [-1, 1]) {
+      const twGeo = new THREE.BoxGeometry(14, 34, 16);
+      const tw = new THREE.Mesh(twGeo, kit.facadeShinjuku);
+      tw.position.set(gx + sx * 12.5, gy + 32 + 17, gz);
+      tw.castShadow = true; tw.receiveShadow = true;
+      cityRoot.add(tw);
+      b.box(kit.roofDeckMat, gx + sx * 12.5, gy + 66.8, gz, 14.4, 1.6, 16.4);
+      const rMat = sx < 0 ? kit.neonCyanMat : kit.neonVioletMat;
+      b.box(rMat, gx + sx * 12.5, gy + 67.8, gz + 8.3, 14.8, 0.34, 0.32);
+      b.box(rMat, gx + sx * 12.5, gy + 67.8, gz - 8.3, 14.8, 0.34, 0.32);
+      b.cyl(kit.satinAlumMat, gx + sx * 12.5, gy + 74.0, gz, 0.25, 9.0, 0.25);
+      b.cyl(kit.beaconMat,    gx + sx * 12.5, gy + 78.8, gz, 0.55, 0.7, 0.55);
+    }
   }
 
-  // LANDMARK 6: ODAIBA GIANT ILLUMINATED FERRIS WHEEL (パレットタウン大観覧車 — Animated in updateDynamics!)
+  // MEGA-LANDMARK 6: 48m ANIMATED ODAIBA GIANT FERRIS WHEEL (パレットタウン大観覧車!)
   let ferrisWheelGroup = null;
   {
-    const fx = -92, fz = 182, fy = 9.6;
-    const wheelR = 23.5;
-    const hubY = fy + wheelR + 4.5;
-    // Twin angled A-frame white steel support legs
+    const fx = -224, fz = 224, fy = 26.4;
+    const wheelR = 24.0, hubY = fy + wheelR + 4.5;
     for (const sz of [-1, 1]) {
       b.box(kit.towerWhiteMat, fx - 5.5, fy + (hubY - fy) * 0.5, fz + sz * 3.8, 1.3, hubY - fy + 2.5, 1.3, 0xffffff, 0, 0, -0.22);
       b.box(kit.towerWhiteMat, fx + 5.5, fy + (hubY - fy) * 0.5, fz + sz * 3.8, 1.3, hubY - fy + 2.5, 1.3, 0xffffff, 0, 0,  0.22);
     }
     b.cyl(kit.satinAlumMat, fx, hubY, fz, 2.8, 9.2, 2.8, 0xffffff, 0, Math.PI * 0.5);
-
     ferrisWheelGroup = new THREE.Group();
     ferrisWheelGroup.position.set(fx, hubY, fz);
-    // Double glowing neon outer rims + structural inner ring
-    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(wheelR, 0.55, 10, 48), kit.neonSakuraMat);
-    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(wheelR * 0.86, 0.38, 8, 48), kit.neonCyanMat);
-    const hubGlow  = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.45, 8, 24), kit.neonAmberMat);
-    ferrisWheelGroup.add(outerRim, innerRim, hubGlow);
-
-    // 24 spokes + 24 illuminated passenger gondolas around the wheel!
+    ferrisWheelGroup.add(
+      new THREE.Mesh(new THREE.TorusGeometry(wheelR, 0.55, 10, 48), kit.neonSakuraMat),
+      new THREE.Mesh(new THREE.TorusGeometry(wheelR * 0.86, 0.38, 8, 48), kit.neonCyanMat),
+      new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.45, 8, 24), kit.neonAmberMat)
+    );
     const spokeGeo = new THREE.CylinderGeometry(0.14, 0.14, wheelR * 2, 6);
     const cabGeo = new THREE.BoxGeometry(1.8, 2.0, 2.2);
     const cabMats = [kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat, kit.neonVioletMat];
     for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI;
       const sp = new THREE.Mesh(spokeGeo, kit.satinAlumMat);
-      sp.rotation.z = ang;
+      sp.rotation.z = (i / 12) * Math.PI;
       ferrisWheelGroup.add(sp);
     }
     for (let i = 0; i < 24; i++) {
@@ -1417,149 +1408,182 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     cityRoot.add(ferrisWheelGroup);
   }
 
-  // --- 4. DENSE 360° CURATED TOKYO METROPOLITAN SKYLINE & INFIELD DISTRICTS ---
-  const curatedTowers = [
-    // --- CENTRAL INFIELD: ROPPONGI HILLS / AKASAKA / TORANOMON (X: -85..+145, Z: 32..110) ---
-    { x: 42,  z: 46,  w: 24, d: 18, h: 56, yaw: 0.0,   mat: kit.facadeMarunouchi, acc: kit.neonCyanMat,    blade: kit.kanjiBlades.tokyo,    bill: kit.billboards.ginza,   fs: -1, style: 'setback' },
-    { x: 76,  z: 46,  w: 22, d: 18, h: 48, yaw: 0.04,  mat: kit.facadeDiagrid,    acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.shinjuku, bill: null,                   fs: 1,  style: 'spire' },
-    { x: 112, z: 46,  w: 24, d: 18, h: 60, yaw: -0.04, mat: kit.facadeShinjuku,   acc: kit.neonAmberMat,   blade: kit.kanjiBlades.ginza,    bill: null,                   fs: 1,  style: 'setback' },
-    { x: 8,   z: 52,  w: 22, d: 18, h: 50, yaw: 0.0,   mat: kit.facadeGinza,      acc: kit.neonAmberMat,   blade: kit.kanjiBlades.wangan,   bill: null,                   fs: 1,  style: 'setback' },
-    { x: -24, z: 58,  w: 24, d: 18, h: 54, yaw: 0.05,  mat: kit.facadeMarunouchi, acc: kit.neonCyanMat,    blade: kit.kanjiBlades.akiba,    bill: null,                   fs: 1,  style: 'spire' },
-    { x: -58, z: 62,  w: 22, d: 18, h: 46, yaw: -0.06, mat: kit.facadeAkiba,      acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.shibuya,  bill: kit.billboards.wangan,  fs: 1,  style: 'setback' },
-    { x: -92, z: 64,  w: 20, d: 18, h: 42, yaw: 0.08,  mat: kit.facadeDiagrid,    acc: kit.neonCyanMat,    blade: null,                     bill: null,                   fs: -1, style: 'standard' },
-    { x: 26,  z: 86,  w: 22, d: 18, h: 44, yaw: 0.0,   mat: kit.facadeShinjuku,   acc: kit.neonCyanMat,    blade: null,                     bill: kit.billboards.tower,   fs: 1,  style: 'setback' },
-    { x: -12, z: 90,  w: 22, d: 18, h: 40, yaw: -0.05, mat: kit.facadeGinza,      acc: kit.neonAmberMat,   blade: kit.kanjiBlades.tokyo,    bill: null,                   fs: 1,  style: 'standard' },
-    { x: -52, z: 92,  w: 22, d: 16, h: 38, yaw: 0.04,  mat: kit.facadeMarunouchi, acc: kit.neonVioletMat,  blade: null,                     bill: null,                   fs: 1,  style: 'setback' },
-    { x: -88, z: 94,  w: 20, d: 16, h: 36, yaw: 0.0,   mat: kit.facadeAkiba,      acc: kit.neonCrimsonMat, blade: null,                     bill: null,                   fs: 1,  style: 'standard' },
+  // --- 5. CURATED BESPOKE DISTRICT PLACEMENT (EVERY BLOCK HAS ITS OWN DISTINCT SILHOUETTE!) ---
+  // Infield Central Core (Roppongi / Cocoon / Kengo Kuma / Mori / Edo Kabuki-za / Capsule / Asahi!)
+  if (isClearOfTrackAndPit(48, 72, 14, 14))     buildMoriOctagonTower(48, 72, 13.5, 68, 38.3);
+  if (isClearOfTrackAndPit(10, 74, 12, 12))     buildCocoonTower(10, 74, 70, 11.5, 38.3);
+  if (isClearOfTrackAndPit(82, 74, 12, 10))     buildKengoKumaPavilion(82, 74, 24, 18, 34, 0.05, 38.3);
+  if (isClearOfTrackAndPit(-34, 68, 15, 11))    buildEdoKabukiBlock(-34, 68, 0.0, 28.3);
+  if (isClearOfTrackAndPit(-78, 68, 10, 10))    buildCapsuleTower(-78, 68, 48, 0.1, 28.3);
+  if (isClearOfTrackAndPit(-42, 102, 12, 10))   buildSkyGardenTower(-42, 102, 24, 18, 42, 0.0, 28.3);
+  if (isClearOfTrackAndPit(18, 106, 12, 10))    buildOrigamiSlantTower(18, 106, 22, 16, 48, 0.0, kit.facadeAkiba, kit.neonSakuraMat, kit.kanjiBlades.shibuya, 38.3);
+  if (isClearOfTrackAndPit(62, 108, 10, 10))    buildShibuya109(62, 108, 42, 9.2, 38.3);
 
-    // --- NORTH MARUNOUCHI / GINZA / SHIBUYA BOULEVARD (Z < -26, framing Start/Finish & Pit Straight!) ---
-    { x: -86, z: -38, w: 26, d: 18, h: 58, yaw: 0.0,   mat: kit.facadeMarunouchi, acc: kit.neonCyanMat,    blade: kit.kanjiBlades.tokyo,    bill: null,                   fs: 1,  style: 'setback' },
-    { x: -48, z: -38, w: 24, d: 18, h: 50, yaw: 0.0,   mat: kit.facadeGinza,      acc: kit.neonAmberMat,   blade: kit.kanjiBlades.ginza,    bill: kit.billboards.ginza,   fs: 1,  style: 'spire' },
-    { x: -12, z: -38, w: 24, d: 18, h: 46, yaw: 0.0,   mat: kit.facadeDiagrid,    acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.shibuya,  bill: null,                   fs: 1,  style: 'setback' },
-    { x: 78,  z: -48, w: 24, d: 18, h: 52, yaw: 0.0,   mat: kit.facadeAkiba,      acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.shibuya,  bill: kit.billboards.shibuya, fs: 1,  style: 'setback' },
-    { x: 158, z: -48, w: 24, d: 18, h: 56, yaw: -0.15, mat: kit.facadeDiagrid,    acc: kit.neonCyanMat,    blade: kit.kanjiBlades.shinjuku, bill: kit.billboards.shibuya, fs: 1,  style: 'spire' },
-    { x: -126, z: -32, w: 24, d: 18, h: 52, yaw: 0.25, mat: kit.facadeShinjuku,   acc: kit.neonCyanMat,    blade: null,                     bill: null,                   fs: 1,  style: 'setback' },
+  // North Marunouchi / Ginza / Shibuya Boulevard (Z < -32)
+  if (isClearOfTrackAndPit(-66, -46, 18, 11))   buildAsahiComplex(-66, -46, 0.0, 62.3);
+  if (isClearOfTrackAndPit(38, -46, 12, 10))    buildOrigamiSlantTower(38, -46, 24, 18, 62, 0.0, kit.facadeMarunouchi, kit.neonCyanMat, kit.kanjiBlades.ginza, 62.3);
+  if (isClearOfTrackAndPit(80, -46, 13, 11))    buildSkyGardenTower(80, -46, 26, 20, 52, 0.0, 62.3);
+  if (isClearOfTrackAndPit(118, -44, 10, 10))   buildShibuya109(118, -44, 48, 10.0, 62.3);
+  if (isClearOfTrackAndPit(-112, -40, 12, 12))  buildCocoonTower(-112, -40, 66, 11.0, 62.3);
 
-    // --- EAST SHINJUKU / KABUKICHO SKYSCRAPER CANYON (X > 205) ---
-    { x: 204, z: -18, w: 24, d: 20, h: 62, yaw: -0.20, mat: kit.facadeShinjuku,   acc: kit.neonCyanMat,    blade: kit.kanjiBlades.shinjuku, bill: null,                   fs: -1, style: 'spire' },
-    { x: 214, z: 12,  w: 24, d: 20, h: 56, yaw: 0.0,   mat: kit.facadeAkiba,      acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.akiba,    bill: kit.billboards.shibuya, fs: -1, style: 'setback' },
-    { x: 222, z: 82,  w: 26, d: 20, h: 66, yaw: 0.05,  mat: kit.facadeDiagrid,    acc: kit.neonCyanMat,    blade: kit.kanjiBlades.tokyo,    bill: null,                   fs: -1, style: 'spire' },
-    { x: 224, z: 118, w: 24, d: 20, h: 54, yaw: 0.12,  mat: kit.facadeMarunouchi, acc: kit.neonAmberMat,   blade: kit.kanjiBlades.ginza,    bill: kit.billboards.tower,   fs: -1, style: 'setback' },
-    { x: 206, z: 156, w: 24, d: 18, h: 48, yaw: 0.35,  mat: kit.facadeGinza,      acc: kit.neonCrimsonMat, blade: null,                     bill: null,                   fs: -1, style: 'standard' },
+  // East Shinjuku / Kabukicho Skyscraper Canyon (X > 165)
+  if (isClearOfTrackAndPit(186, -8, 13, 11))    buildOrigamiSlantTower(186, -8, 24, 18, 64, -0.15, kit.facadeAkiba, kit.neonSakuraMat, kit.kanjiBlades.shinjuku, 46.3);
+  if (isClearOfTrackAndPit(188, 104, 14, 14))   buildMoriOctagonTower(188, 104, 13.5, 64, 46.3);
+  if (isClearOfTrackAndPit(168, 152, 12, 10))   buildKengoKumaPavilion(168, 152, 24, 18, 36, 0.25, 46.3);
 
-    // --- SOUTH ODAIBA BAYFRONT ISLAND RESORTS (Across Tokyo Bay Canal Z ≈ 182!) ---
-    { x: 90,  z: 184, w: 26, d: 18, h: 46, yaw: 0.0,   mat: kit.facadeMarunouchi, acc: kit.neonCyanMat,    blade: kit.kanjiBlades.wangan,   bill: kit.billboards.wangan,  fs: -1, style: 'setback' },
-    { x: 48,  z: 186, w: 26, d: 18, h: 54, yaw: 0.0,   mat: kit.facadeDiagrid,    acc: kit.neonSakuraMat,  blade: null,                     bill: null,                   fs: -1, style: 'spire' },
-    { x: 8,   z: 184, w: 24, d: 18, h: 44, yaw: 0.0,   mat: kit.facadeShinjuku,   acc: kit.neonAmberMat,   blade: kit.kanjiBlades.tokyo,    bill: null,                   fs: -1, style: 'setback' },
-    { x: -132, z: 182, w: 24, d: 18, h: 48, yaw: 0.15, mat: kit.facadeAkiba,      acc: kit.neonCyanMat,    blade: kit.kanjiBlades.wangan,   bill: null,                   fs: -1, style: 'setback' },
+  // South Odaiba Waterfront Island (Fuji TV Suspended Orb + Asahi + Sky-Garden + Capsule!)
+  if (isClearOfTrackAndPit(-164, 224, 22, 12))  buildFujiTVBuilding(-164, 224, 0.0, 26.3);
+  if (isClearOfTrackAndPit(-72, 198, 15, 11))   buildEdoKabukiBlock(-72, 198, Math.PI, 26.3);
+  if (isClearOfTrackAndPit(108, 198, 13, 11))   buildSkyGardenTower(108, 198, 26, 20, 48, Math.PI, 26.3);
+  if (isClearOfTrackAndPit(-28, 198, 10, 10))   buildCapsuleTower(-28, 198, 44, 0.0, 26.3);
 
-    // --- WEST IMPERIAL / WANGAN SKYLINE (X < -165) ---
-    { x: -178, z: 8,   w: 24, d: 20, h: 56, yaw: 0.10, mat: kit.facadeMarunouchi, acc: kit.neonCyanMat,    blade: kit.kanjiBlades.tokyo,    bill: null,                   fs: 1,  style: 'spire' },
-    { x: -182, z: 46,  w: 24, d: 20, h: 62, yaw: 0.0,  mat: kit.facadeShinjuku,   acc: kit.neonAmberMat,   blade: kit.kanjiBlades.ginza,    bill: kit.billboards.wangan,  fs: 1,  style: 'setback' },
-    { x: -180, z: 88,  w: 24, d: 20, h: 52, yaw: -0.08, mat: kit.facadeDiagrid,   acc: kit.neonSakuraMat,  blade: kit.kanjiBlades.wangan,   bill: null,                   fs: 1,  style: 'setback' },
-    { x: -172, z: 128, w: 24, d: 18, h: 44, yaw: -0.22, mat: kit.facadeGinza,     acc: kit.neonCyanMat,    blade: null,                     bill: null,                   fs: 1,  style: 'standard' },
-  ];
+  // West Wangan & Imperial Skyline (X < -165 & X < -280)
+  if (isClearOfTrackAndPit(-188, 48, 14, 14))   buildMoriOctagonTower(-188, 48, 13.0, 62);
+  if (isClearOfTrackAndPit(-184, 92, 12, 10))   buildOrigamiSlantTower(-184, 92, 24, 18, 56, 0.0, kit.facadeMarunouchi, kit.neonCyanMat, kit.kanjiBlades.wangan);
+  if (isClearOfTrackAndPit(-238, 72, 12, 12))   buildCocoonTower(-238, 72, 66, 11.0);
+  if (isClearOfTrackAndPit(-298, 112, 18, 11))  buildAsahiComplex(-298, 112, Math.PI * 0.5, 32.3);
+  if (isClearOfTrackAndPit(-298, 168, 12, 10))  buildKengoKumaPavilion(-298, 168, 24, 18, 38, Math.PI * 0.5, 32.3);
+  if (isClearOfTrackAndPit(-298, 212, 10, 10))  buildShibuya109(-298, 212, 46, 9.6, 32.3);
 
-  for (const h of curatedTowers) {
-    if (isClearOfTrackAndPit(h.x, h.z, h.w * 0.5, h.d * 0.5, 2.8)) {
-      addTokyoSkyscraper({
-        x: h.x, z: h.z, w: h.w, d: h.d, h: h.h, yaw: h.yaw,
-        facadeMat: h.mat, accentMat: h.acc, bladeMat: h.blade, billboardMat: h.bill,
-        faceSign: h.fs, style: h.style,
-      });
-    }
+  // Second-Ring Varied Horizon Skyline (alternating Slant, Octagon, Cocoon, SkyGarden & Capsule — ZERO boring clone boxes!)
+  const fPool = [kit.facadeMarunouchi, kit.facadeShinjuku, kit.facadeGinza, kit.facadeAkiba];
+  const aPool = [kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat, kit.neonVioletMat];
+  for (let i = 0; i < 28; i++) {
+    const ang = (i / 28) * Math.PI * 2 + 0.09;
+    // Keep South-West Tokyo Bay water horizon open!
+    if (Math.sin(ang) > 0.52 && Math.cos(ang) < 0.25) continue;
+    const rx = 285 + (i % 3) * 34;
+    const rz = 165 + ((i * 5) % 3) * 28;
+    const bx = -40 + Math.cos(ang) * rx;
+    const bz = 80 + Math.sin(ang) * rz;
+    const bh = 36 + ((i * 13) % 38);
+    if (!isClearOfTrackAndPit(bx, bz, 16, 16, 8.0)) continue;
+    const kind = i % 5;
+    if (kind === 0) buildOrigamiSlantTower(bx, bz, 22, 18, bh, -ang + Math.PI * 0.5, fPool[i % 4], aPool[i % 4], null, GROUND_Y + 0.5);
+    else if (kind === 1) buildMoriOctagonTower(bx, bz, 11.5, bh + 8, GROUND_Y + 0.5);
+    else if (kind === 2) buildSkyGardenTower(bx, bz, 24, 18, bh, -ang + Math.PI * 0.5, GROUND_Y + 0.5);
+    else if (kind === 3) buildCocoonTower(bx, bz, bh + 12, 10.0, GROUND_Y + 0.5);
+    else buildCapsuleTower(bx, bz, bh, -ang, GROUND_Y + 0.5);
   }
 
-  // --- 5. SECOND-RING TOKYO METROPOLITAN HORIZON FILLER BLOCKS (Unbroken 360° Urban Horizon!) ---
-  const facadePool = [kit.facadeMarunouchi, kit.facadeShinjuku, kit.facadeDiagrid, kit.facadeGinza, kit.facadeAkiba];
-  const accentPool = [kit.neonCyanMat, kit.neonSakuraMat, kit.neonAmberMat, kit.neonVioletMat];
-  const stylePool = ['setback', 'spire', 'standard', 'setback'];
-  for (let i = 0; i < 42; i++) {
-    const ang = (i / 42) * Math.PI * 2 + 0.06;
-    // Leave South Bayfront open water vista slightly lighter so Tokyo Bay shines through!
-    if (Math.sin(ang) > 0.62 && Math.cos(ang) > -0.55 && Math.cos(ang) < 0.55) continue;
-    const rx = 258 + (i % 3) * 28;
-    const rz = 134 + ((i * 7) % 3) * 24;
-    const bx = 26 + Math.cos(ang) * rx;
-    const bz = 58 + Math.sin(ang) * rz;
-    const bw = 20 + (i % 4) * 5;
-    const bd = 16 + ((i * 3) % 3) * 4;
-    const bh = 30 + ((i * 13) % 44);
-    if (isClearOfTrackAndPit(bx, bz, bw * 0.5, bd * 0.5, 5.0)) {
-      addTokyoSkyscraper({
-        x: bx, z: bz, w: bw, d: bd, h: bh, yaw: -ang + Math.PI * 0.5,
-        facadeMat: facadePool[i % facadePool.length],
-        accentMat: accentPool[i % accentPool.length],
-        style: stylePool[i % stylePool.length],
-        baseOverrideY: GROUND_Y + 0.5,
-      });
+  // --- 6. LIVE DYNAMIC N700S SHINKANSEN BULLET TRAIN VIADUCT! ---
+  let shinkansenGroup = null;
+  const shinkansenZ = 42.0;
+  const shinkansenY = 50.5;
+  {
+    // Sleek elevated concrete Shinkansen viaduct running straight across the infield canyon (X: -95..+110)!
+    const vLen = 210;
+    const vCx = 8;
+    b.boxNoCast(kit.concreteTrimMat, vCx, shinkansenY - 0.85, shinkansenZ, vLen, 1.5, 4.6);
+    b.boxNoCast(kit.darkSteelMat,    vCx, shinkansenY + 0.15, shinkansenZ + 2.15, vLen, 0.9, 0.28);
+    b.boxNoCast(kit.darkSteelMat,    vCx, shinkansenY + 0.15, shinkansenZ - 2.15, vLen, 0.9, 0.28);
+    b.boxNoCast(kit.neonCyanMat,     vCx, shinkansenY - 1.5,  shinkansenZ + 2.35, vLen, 0.18, 0.16);
+    for (let px = -85; px <= 95; px += 30) {
+      const pH = shinkansenY - 1.5 - GROUND_Y;
+      b.boxNoCast(kit.concreteTrimMat, px, GROUND_Y + pH * 0.5, shinkansenZ, 2.2, pH, 2.8);
     }
+
+    // 5-Car Streamlined N700S Shinkansen Bullet Train (1 tiny Group translated smoothly each frame!)
+    shinkansenGroup = new THREE.Group();
+    shinkansenGroup.position.set(vCx, shinkansenY + 1.35, shinkansenZ);
+    const carBodyGeo = new THREE.BoxGeometry(9.2, 2.35, 2.65);
+    const stripeGeo  = new THREE.BoxGeometry(9.26, 0.28, 2.70);
+    const winGeo     = new THREE.BoxGeometry(8.2, 0.68, 2.72);
+    for (let c = -2; c <= 2; c++) {
+      const cx = c * 9.8;
+      const body = new THREE.Mesh(carBodyGeo, kit.towerWhiteMat); body.position.x = cx;
+      const stripe = new THREE.Mesh(stripeGeo, kit.shinkansenBlueMat); stripe.position.set(cx, -0.35, 0);
+      const win = new THREE.Mesh(winGeo, kit.lobbyGlowMat); win.position.set(cx, 0.35, 0);
+      shinkansenGroup.add(body, stripe, win);
+    }
+    // Aerodynamic tapered nose cones + headlights at both ends!
+    const noseGeo = new THREE.ConeGeometry(1.32, 4.4, 8);
+    noseGeo.rotateZ(-Math.PI * 0.5);
+    const noseF = new THREE.Mesh(noseGeo, kit.towerWhiteMat); noseF.position.set(26.5, -0.1, 0);
+    const noseB = new THREE.Mesh(noseGeo, kit.towerWhiteMat); noseB.rotation.z = Math.PI; noseB.position.set(-26.5, -0.1, 0);
+    const hlF = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 1.4), kit.warmLampMat); hlF.position.set(28.5, -0.15, 0);
+    const hlB = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 1.4), kit.neonCrimsonMat); hlB.position.set(-28.5, -0.15, 0);
+    shinkansenGroup.add(noseF, noseB, hlF, hlB);
+    cityRoot.add(shinkansenGroup);
   }
 
-  // --- 6. TRACKSIDE TOKYO STREET-CIRCUIT MICRO-ARCHITECTURE (100% 4×-WIDTH SAFE!) ---
+  // --- 7. DRIFTING PINK SAKURA PETALS GPU PARTICLE SYSTEM (1 Draw Call, <0.05ms on Mobile!) ---
+  const petalCount = 260;
+  const petalPos = new Float32Array(petalCount * 3);
+  const petalSeed = new Float32Array(petalCount);
+  const pRand = makeSeededRand(555333);
+  for (let i = 0; i < petalCount; i++) {
+    // Cluster half over Shiba Park / Tokyo Tower and half over North Marunouchi Start Boulevard!
+    const inPark = i < petalCount * 0.55;
+    petalPos[i * 3 + 0] = inPark ? (-15 + pRand() * 110) : (-85 + pRand() * 150);
+    petalPos[i * 3 + 1] = inPark ? (27 + pRand() * 24)   : (60 + pRand() * 22);
+    petalPos[i * 3 + 2] = inPark ? (168 + pRand() * 52)  : (-38 + pRand() * 44);
+    petalSeed[i] = pRand() * Math.PI * 2;
+  }
+  const petalGeo = new THREE.BufferGeometry();
+  petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3));
+  const petalTex = makeCanvasTex(32, 32, (ctx) => {
+    const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
+    g.addColorStop(0, 'rgba(255,215,232,1)');
+    g.addColorStop(0.65, 'rgba(249,168,212,0.88)');
+    g.addColorStop(1, 'rgba(249,168,212,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+  });
+  const petalMat = new THREE.PointsMaterial({
+    map: petalTex, size: 1.05, transparent: true, opacity: 0.88, depthWrite: false,
+  });
+  const sakuraPetals = new THREE.Points(petalGeo, petalMat);
+  cityRoot.add(sakuraPetals);
 
-  // A) 4 Authentic Japanese Shuto Expressway Bilingual Overhead Highway Gantries!
+  // --- 8. TRACKSIDE SHUTO EXPRESSWAY GANTRIES, GRANDSTANDS, CATCH FENCING & SAKURA TREES ---
   const gantrySpecs = [
-    { s: 34,  mat: kit.expressSigns.ginza },
-    { s: 260, mat: kit.expressSigns.shinjuku },
-    { s: 416, mat: kit.expressSigns.odaiba },
-    { s: 602, mat: kit.expressSigns.rainbow },
+    { s: 230, mat: kit.expressSigns.shinjuku },
+    { s: 410, mat: kit.expressSigns.roppongi },
+    { s: 630, mat: kit.expressSigns.odaiba },
+    { s: 942, mat: kit.expressSigns.rainbow },
   ];
   for (const gs of gantrySpecs) {
     const fr = spline.sample(gs.s);
-    // Span ALWAYS accommodates MAX 4× car width cleanly!
     const span = safeBaseHW * (fr.widthMult || 1.0) * 2 + 8.6;
     const yaw = Math.atan2(-fr.T.z, fr.T.x);
-    const bridgeY = fr.pos.y + 7.4;
+    const bridgeY = fr.pos.y + 7.6;
     const cx = fr.pos.x, cz = fr.pos.z;
     const hLen = Math.hypot(fr.T.x, fr.T.z) || 1;
     const htx = fr.T.x / hLen, htz = fr.T.z / hLen;
-
-    // Tapered satin-silver Japanese expressway portal piers anchored cleanly to ground
     for (const side of [-1, 1]) {
-      const px = cx + fr.R.x * side * (span * 0.5);
-      const pz = cz + fr.R.z * side * (span * 0.5);
+      const px = cx + fr.R.x * side * (span * 0.5), pz = cz + fr.R.z * side * (span * 0.5);
       const pierH = (bridgeY + 2.4) - GROUND_Y;
       b.box(kit.satinAlumMat, px, GROUND_Y + pierH * 0.5, pz, 1.4, pierH, 1.8, 0xffffff, yaw);
       b.box(kit.darkSteelMat, px, bridgeY + 1.0, pz, 1.65, 2.8, 2.05, 0xffffff, yaw);
     }
-
-    // Overhead tubular steel truss beam
     b.box(kit.satinAlumMat, cx, bridgeY + 0.2, cz, 1.1, 0.45, span + 1.0, 0xffffff, yaw);
     b.box(kit.satinAlumMat, cx, bridgeY + 2.2, cz, 1.1, 0.45, span + 1.0, 0xffffff, yaw);
     b.box(kit.darkSteelMat, cx, bridgeY + 1.2, cz, 0.85, 2.1, span - 1.2, 0xffffff, yaw);
-
-    // Crisp Bilingual Shuto Expressway Green Signboards mounted proudly outside both faces!
     const signW = Math.min(span - 3.6, 15.6);
-    const signH = 2.35;
     for (const faceSign of [-1, 1]) {
-      const bx = cx + htx * faceSign * 0.72;
-      const bz = cz + htz * faceSign * 0.72;
-      const sm = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), gs.mat);
-      sm.position.set(bx, bridgeY + 1.22, bz);
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(signW, 2.35), gs.mat);
+      sm.position.set(cx + htx * faceSign * 0.72, bridgeY + 1.22, cz + htz * faceSign * 0.72);
       sm.rotation.y = Math.atan2(htx * faceSign, htz * faceSign);
       cityRoot.add(sm);
     }
   }
 
-  // B) 6 Covered White-Tensile-Canopy F1 Tokyo Spectator Grandstands (clear of 4× track width!)
+  // 6 White-Tensile-Canopy Grandstands (4×-width clear!)
   const grandstands = [
     { s: 12,  side: -1, len: 24 },
-    { s: 145, side: -1, len: 24 },
-    { s: 332, side: -1, len: 24 },
-    { s: 444, side: 1,  len: 26 },
-    { s: 564, side: 1,  len: 26 },
-    { s: 775, side: -1, len: 24 },
+    { s: 218, side: -1, len: 22 },
+    { s: 392, side: -1, len: 24 },
+    { s: 540, side: 1,  len: 26 },
+    { s: 825, side: 1,  len: 24 },
+    { s: 1082, side: -1, len: 22 },
   ];
   for (const gs of grandstands) {
     const fr = spline.sample(gs.s);
     const wTrack = safeBaseHW * (fr.widthMult || 1.0);
-    const distOut = wTrack + 7.2;
-    const gx = fr.pos.x + fr.R.x * gs.side * distOut;
-    const gz = fr.pos.z + fr.R.z * gs.side * distOut;
+    const gx = fr.pos.x + fr.R.x * gs.side * (wTrack + 7.2);
+    const gz = fr.pos.z + fr.R.z * gs.side * (wTrack + 7.2);
     const gy = fr.pos.y - 0.4;
     if (!isClearOfTrackAndPit(gx, gz, gs.len * 0.35, 4.5, 1.6)) continue;
-
     const yaw = Math.atan2(-fr.T.z, fr.T.x);
     const foundH = Math.max(1.5, gy - GROUND_Y);
     b.boxNoCast(kit.retainingWallMat, gx, GROUND_Y + foundH * 0.5, gz, gs.len, foundH, 8.2, 0xffffff, yaw);
@@ -1572,85 +1596,91 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     b.box(kit.darkSteelMat, gx - fr.R.x * gs.side * 4.65, roofY, gz - fr.R.z * gs.side * 4.65, gs.len + 1.05, 0.42, 0.24, 0xffffff, yaw);
     b.box(kit.neonCyanMat,  gx - fr.R.x * gs.side * 4.60, roofY - 0.28, gz - fr.R.z * gs.side * 4.60, gs.len + 0.6, 0.22, 0.22, 0xffffff, yaw);
     for (let k = -2; k <= 2; k++) {
-      const px = gx + fr.T.x * (k * gs.len * 0.22) + fr.R.x * gs.side * 3.8;
-      const pz = gz + fr.T.z * (k * gs.len * 0.22) + fr.R.z * gs.side * 3.8;
-      b.cyl(kit.darkSteelMat, px, gy + 4.3, pz, 0.34, 8.2, 0.34);
+      b.cyl(kit.darkSteelMat, gx + fr.T.x * (k * gs.len * 0.22) + fr.R.x * gs.side * 3.8, gy + 4.3, gz + fr.T.z * (k * gs.len * 0.22) + fr.R.z * gs.side * 3.8, 0.34, 8.2, 0.34);
     }
   }
 
-  // C) Exact 3D Slope-Aligned Single-Plane FIA Catch Fencing + Sleek Cantilever Floodlights!
-  //    (Follows actual runtime track width `hw` so fence hugs the guardrail seamlessly at any width 1×..4×!)
+  // Exact 3D Slope-Aligned Single-Plane FIA Catch Fencing + Cantilever Floodlights (skips 360° Loop & Pit Side!)
   const fStep = 6.0;
-  const fPos = new THREE.Vector3();
-  const fRight = new THREE.Vector3();
-  const fUp = new THREE.Vector3();
-  const fFwd = new THREE.Vector3();
-
+  const fPos = new THREE.Vector3(), fRight = new THREE.Vector3(), fUp = new THREE.Vector3(), fFwd = new THREE.Vector3();
   for (let s = 6; s < spline.length - 6; s += fStep) {
+    if (s >= 84 && s <= 164) continue; // Keep 360° Vertical Loop 100% clear!
     const fr = spline.sample(s);
     const wTrack = hw * (fr.widthMult || 1.0);
     const idx = Math.round(s / fStep);
-
     for (const side of [-1, 1]) {
-      // Keep 900m Pit Lane & P-Room Garage side (s >= 800) completely clear!
-      if (side === 1 && s >= 798) continue;
-
+      if (side === 1 && s >= 1098) continue; // Keep 1200m Pit Lane & P-Room side clear!
       fFwd.copy(fr.T).normalize();
       fUp.copy(fr.U).normalize();
       fRight.crossVectors(fFwd, fUp).normalize();
       fUp.crossVectors(fRight, fFwd).normalize();
-
-      fPos.copy(fr.pos)
-        .addScaledVector(fr.R, side * (wTrack + 0.78))
-        .addScaledVector(fUp, 1.48);
-
+      fPos.copy(fr.pos).addScaledVector(fr.R, side * (wTrack + 0.78)).addScaledVector(fUp, 1.48);
       b.boxBasis(kit.darkSteelMat, fPos, 0.09, 2.82, 0.09, fFwd, fUp, fRight, 0xffffff, true);
       b.patchBasis(kit.catchFenceMat, fPos, fStep + 0.08, 2.45, fFwd, fUp, fRight, 0xffffff);
-
-      if (idx % 4 === 0 && (side === -1 || (s >= 380 && s <= 610))) {
-        addTrackCantileverLamp(fr, side, wTrack);
+      if (idx % 5 === 0 && side === -1 && !(s >= 38 && s <= 68)) {
+        const bp = fr.pos.clone().addScaledVector(fr.R, side * (wTrack + 0.92));
+        const yaw = Math.atan2(-fr.T.z, fr.T.x);
+        b.cyl(kit.darkSteelMat, bp.x, bp.y + 3.1, bp.z, 0.13, 6.4, 0.13);
+        b.box(kit.darkSteelMat, bp.x - fr.R.x * side * 1.15, bp.y + 6.15, bp.z - fr.R.z * side * 1.15, 0.14, 0.12, 2.35, 0xffffff, yaw);
+        b.box(kit.warmLampMat,  bp.x - fr.R.x * side * 2.15, bp.y + 6.02, bp.z - fr.R.z * side * 2.15, 0.72, 0.08, 0.36, 0xffffff, yaw);
       }
     }
   }
 
-  // D) Blooming Sakura Cherry-Blossom & Ginkgo Boulevards (ONLY on solid grounded terraces!)
-  // 1) Shiba Park & Zōjō-ji Temple Sakura Grove surrounding Tokyo Tower & Five-Story Pagoda!
+  // Grounded Sakura & Ginkgo Boulevards
   const sakuraSpots = [
-    [60, 23.8, 92, true], [60, 23.8, 112, true], [94, 23.8, 88, true], [94, 23.8, 114, true],
-    [130, 23.8, 90, true], [130, 23.8, 115, true], [68, 23.8, 117, true], [84, 23.8, 117, true],
-    // North Marunouchi & Imperial Moat Sakura Promenade
-    [-68, 55.3, -29, true], [-32, 55.3, -29, true], [4, 55.3, -29, true], [62, 55.3, -32, true],
-    // Central Roppongi / Akasaka Plazas
-    [62, 42.3, 66, false], [96, 42.3, 66, true], [-4, 30.3, 74, true], [-42, 30.3, 76, false],
-    // Odaiba Bayfront Waterfront Promenade!
-    [-64, 9.5, 165, true], [-120, 9.5, 165, true], [26, 9.5, 166, true], [70, 9.5, 166, false],
+    [-8, 26.3, 188, true], [32, 26.3, 186, true], [74, 26.3, 188, true], [34, 26.3, 212, true], [76, 26.3, 212, true],
+    [-86, 62.3, -29, true], [-44, 62.3, -29, true], [8, 62.3, -29, true], [62, 62.3, -29, true],
+    [28, 38.3, 56, false], [66, 38.3, 56, true], [-58, 28.3, 86, true],
+    [-132, 26.3, 210, true], [-196, 26.3, 212, true],
   ];
   for (let i = 0; i < sakuraSpots.length; i++) {
     const [px, py, pz, isSak] = sakuraSpots[i];
     if (isClearOfTrackAndPit(px, pz, 2.2, 2.2, 2.2)) {
-      addSakuraTree(px, py, pz, 7.2 + (i % 3) * 0.7, isSak);
-      if (isClearOfTrackAndPit(px + 4.4, pz, 1.0, 1.0, 2.0)) {
-        addTokyoStreetLamp(px + 4.4, py, pz, i * 0.4);
-      }
+      addSakuraTree(px, py, pz, 7.2 + (i % 3) * 0.6, isSak);
+      if (isClearOfTrackAndPit(px + 4.4, pz, 1.0, 1.0, 2.0)) addStreetLamp(px + 4.4, py, pz, i * 0.4);
     }
   }
 
-  // Finalize all InstancedMesh batches into minimal draw calls!
   b.finish();
 
-  // Gentle live animation for the Odaiba Giant Ferris Wheel & Tokyo Bay reflections
+  // --- 9. ULTRA-LIGHT LIVE DYNAMIC CITY ANIMATION LOOP (<0.1ms/frame on mobile!) ---
+  let cityTime = 0;
+  const _tmpCol = new THREE.Color();
   function updateDynamics(dt, isNight) {
-    if (ferrisWheelGroup) {
-      ferrisWheelGroup.rotation.z += dt * 0.14;
+    cityTime += dt;
+    // 1) Rotating 48m Odaiba Giant Ferris Wheel
+    if (ferrisWheelGroup) ferrisWheelGroup.rotation.z += dt * 0.16;
+    // 2) Live N700S Shinkansen Bullet Train gliding smoothly across the city viaduct!
+    if (shinkansenGroup) {
+      shinkansenGroup.position.x = 8 + Math.sin(cityTime * 0.28) * 68.0;
     }
-    if (kit.tokyoBayTex) {
-      kit.tokyoBayTex.offset.x = (kit.tokyoBayTex.offset.x + dt * 0.008) % 1;
+    // 3) Kinetic scrolling Shibuya / Shinjuku 3D Neon Media Screens + Tokyo Bay water shimmer!
+    if (kit.kineticScreenTex) kit.kineticScreenTex.offset.x = (kit.kineticScreenTex.offset.x + dt * 0.085) % 1;
+    if (kit.tokyoBayTex) kit.tokyoBayTex.offset.x = (kit.tokyoBayTex.offset.x + dt * 0.010) % 1;
+    // 4) Breathing Tokyo Skytree Iki-Cyan <-> Miyabi-Violet Night Light Show + Aviation Beacons!
+    const hueShift = 0.5 + 0.5 * Math.sin(cityTime * 0.65);
+    _tmpCol.setHSL(0.54 + hueShift * 0.24, 0.88, 0.58);
+    kit.skytreeRingMat.emissive.copy(_tmpCol);
+    kit.skytreeRingMat.emissiveIntensity = isNight ? (1.8 + 0.7 * Math.sin(cityTime * 1.8)) : 0.65;
+    kit.beaconMat.emissiveIntensity = (Math.sin(cityTime * 3.4) > 0.15) ? (isNight ? 3.2 : 1.4) : 0.12;
+    // 5) Gentle drifting pink Sakura Petals (桜吹雪)
+    const posAttr = petalGeo.attributes.position;
+    const arr = posAttr.array;
+    for (let i = 0; i < petalCount; i++) {
+      const i3 = i * 3;
+      const sd = petalSeed[i];
+      arr[i3 + 0] += Math.sin(cityTime * 0.9 + sd) * dt * 1.1;
+      arr[i3 + 1] -= dt * (1.2 + (i % 3) * 0.35);
+      arr[i3 + 2] += Math.cos(cityTime * 0.7 + sd) * dt * 0.8;
+      const minY = i < petalCount * 0.55 ? 26.5 : 58.0;
+      if (arr[i3 + 1] < minY) arr[i3 + 1] = minY + 24.0;
     }
+    posAttr.needsUpdate = true;
+
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
-      if (g.isOpacity && g.mat) {
-        g.mat.opacity = isNight ? g.nightIntensity : g.dayIntensity;
-      }
+      if (g.isOpacity && g.mat) g.mat.opacity = isNight ? g.nightIntensity : g.dayIntensity;
     }
   }
 

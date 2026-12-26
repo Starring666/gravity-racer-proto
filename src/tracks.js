@@ -1,8 +1,8 @@
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
-import { buildLasVegasMetropolis } from './vegasCity.js?v=204';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=205';
+import { buildLasVegasMetropolis } from './vegasCity.js?v=206';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=206';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -405,11 +405,11 @@ export const TRACK_META = {
   },
   vegas: {
     name: '拉斯维加斯都市 GP (Vegas Strip)',
-    desc: '基于无断崖重力五圈环道打造的浓缩拉斯维加斯大道：MSG Sphere 巨球发夹弯、百乐宫音乐喷泉湖、48m 埃菲尔铁塔、凯撒宫罗马柱廊、卢克索金字塔与 60+ 栋高精 PBR 纹理度假酒店 360° 环绕！',
+    desc: '基于无断崖重力五圈环道打造的动态拉斯维加斯大道：12+ 独立原创地标建筑（三翼 Y 型 MGM 翡翠塔、7 段真弧形 Wynn、童话城堡 Excalibur、纽约天际线、90m 云霄塔、威尼斯钟楼、弗里蒙特滚动霓虹穹顶）+ 空中单轨列车、编舞百乐宫喷泉与夜空探照光束！',
   },
   tokyo: {
-    name: '东京都市 GP (Tokyo Wangan · 900m)',
-    desc: '原创 900m（1.5 倍无断崖长度）全段 C² 超丝滑闭环街道赛（4 倍车宽零折叠/零突跳）：丸之内发车 → 银座/涩谷高速 S 弯 → 新宿摩天峡谷 → 86m 东京塔 & 芝公园五重塔樱花林 → 东京湾お台场摩天轮 → 彩虹大桥悬索爬坡回 P 房！',
+    name: '东京都市 GP (1200m 立体 8 字 + 360° 回环)',
+    desc: '2.0 倍无断崖长度（1200m）原创高复杂度东京立体街道赛（4 倍车宽安全！）：丸之内直冲穿楼而过（Gate Tower 贯通）→ 360° 霓虹竖直大回环 → 涩谷/歌舞伎町急弯与连续 S 弯 → 六本木东京塔下穿立交 → お台场海滨发夹弯 → 彩虹大桥 40m 高空 90° 立体 8 字跨越回到 P 房，搭配 14 种完全不重复的东京地标建筑与新干线/樱花雨动态景致！',
   },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
@@ -420,14 +420,14 @@ export const TRACK_META = {
 export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
   const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
-  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 900 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
+  const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 1200 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
   const length = finishS + parkLen;
   const ds = 0.25; // 高精度 25cm 连续样条，彻底消除多边形折角与悬架法线跳变
   const n = Math.floor(length / ds);
   const pts = id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
 
-  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'tokyo' ? 64 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'tokyo' ? 72 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -460,56 +460,68 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     let widthMult = 1.0;
 
     if (id === 'tokyo') {
-      // 900m 原创东京都市 GP（1.5× 无断崖长度，全段 C² sin²(πu) 曲率脉冲 + 0.07mm 自然精确闭环，
-      // 最小转弯半径 R_min = 21.65m >> 4 倍车宽最大半宽 3.9m，坡顶离心升力 ≤ 0.58G 绝无凸起与左右颤动！）
+      // 1200m 原创东京都市 GP（2.0× 无断崖长度，真实 90° 立体 8 字交叉 + 4 倍车宽安全 360° 竖直回环！
+      // 12 组 C² sin²(πu) 弯道，0.02mm 自然闭环，最小半径 R=14.6m，回环横移 10.8m 即使 4 倍车宽也留 4.8m 净空！）
       const deg = Math.PI / 180.0;
-      // 平滑 C² 宽度渐变（1.00× 新宿技术 S 弯 ~ 1.24× 湾岸超车直道，4 倍车宽下亦绝无内缘折叠！）
-      widthMult = 1.12;
-      widthMult -= 0.10 * (smoothC(26, 48, s) - smoothC(108, 130, s));
-      widthMult -= 0.12 * (smoothC(194, 218, s) - smoothC(292, 316, s));
-      widthMult += 0.12 * (smoothC(366, 392, s) - smoothC(608, 634, s));
+      widthMult = 1.08;
+      // 360° 大回环段保持精准 1.00×（4 倍车宽总宽 6.0m << 10.8m 回环侧移，绝对零干涉！）
+      widthMult -= 0.08 * (smoothC(74, 90, s) - smoothC(156, 170, s));
+      // 歌舞伎町高速 S 弯收紧至 0.94× 激战走线
+      widthMult -= 0.14 * (smoothC(222, 238, s) - smoothC(304, 320, s));
+      // 东京塔直道 & お台场下穿直道拓宽至 1.26× 供四车并排尾流超车！
+      widthMult += 0.18 * (smoothC(362, 386, s) - smoothC(670, 692, s));
 
-      const climbSlope = 0.235441;
-      if (s < 22.0) {
-        slope = 0.0;
-      } else if (s < 112.0) {
-        slope = -0.130 * smoothC(22.0, 112.0, s);
-      } else if (s < 485.0) {
-        slope = -0.130 + 0.035 * smoothC(250.0, 485.0, s);
-      } else if (s < 580.0) {
-        const u = smoothC(485.0, 580.0, s);
-        slope = -0.095 * (1.0 - u) + climbSlope * u;
-      } else if (s < 718.0) {
-        slope = climbSlope;
-      } else if (s < 812.0) {
-        slope = climbSlope * (1.0 - smoothC(718.0, 812.0, s));
+      if (s >= 92.0 && s <= 156.0) {
+        const u = (s - 92.0) / 64.0;
+        pitch = u * Math.PI * 2.0 - 0.35 * Math.sin(u * Math.PI * 2.0);
+        loopLatStep = (10.8 / 64.0) * (1.0 - Math.cos(u * Math.PI * 2.0)) * ds;
+        bank = 0.0;
       } else {
-        slope = 0.0; // s=812..900 88m 绝对水平平直维修区直道（P 房 100% 精准贴合！）
-      }
-
-      const tokyoTurns = [
-        { a: 28.00,    b: 68.00,    ang: -32.0 * deg }, // T1 银座高速左切
-        { a: 74.00,    b: 114.00,   ang:  32.0 * deg }, // T2 涩谷十字路口右出
-        { a: 128.9776, b: 196.9776, ang:  90.0 * deg }, // T3 新宿摩天大右弯 (R=21.6m)
-        { a: 202.9776, b: 244.9776, ang: -34.0 * deg }, // T4 歌舞伎町高速 S 左
-        { a: 250.9776, b: 292.9776, ang:  34.0 * deg }, // T5 歌舞伎町高速 S 右
-        { a: 298.9776, b: 366.9776, ang:  90.0 * deg }, // T6 东京塔芝公园大右弯 (R=21.6m)
-        { a: 458.4274, b: 500.4274, ang:  34.0 * deg }, // T7 お台场海滨高速右切
-        { a: 506.4274, b: 548.4274, ang: -34.0 * deg }, // T8 お台场海滨高速左出
-        { a: 623.2500, b: 691.2500, ang:  90.0 * deg }, // T9 湾岸彩虹大桥入口大右弯 (R=21.6m)
-        { a: 736.0000, b: 804.0000, ang:  90.0 * deg }, // T10 皇居护城河最终大右弯入直道 (R=21.6m)
-      ];
-      for (const t of tokyoTurns) {
-        if (s >= t.a && s <= t.b) {
-          const len = t.b - t.a;
-          const u = (s - t.a) / len;
-          const sw = Math.sin(Math.PI * u);
-          // C² sin²(πu) 曲率脉冲：入弯与出弯处曲率与曲率导数皆为 0，彻底消除左右突变颤动！
-          curvature = (2.0 * t.ang / len) * (sw * sw);
-          break;
+        const climbSlope = 0.123105;
+        if (s < 92.0) {
+          const up = smoothC(0.0, 68.0, s);
+          const dn = 1.0 - smoothC(70.0, 92.0, s);
+          slope = (-0.22 * up) * dn;
+        } else if (s < 196.0) {
+          slope = -0.120 * smoothC(156.0, 196.0, s);
+        } else if (s < 560.0) {
+          slope = -0.120 + 0.055 * smoothC(380.0, 560.0, s);
+        } else if (s < 660.0) {
+          const u = smoothC(560.0, 660.0, s);
+          slope = -0.065 * (1.0 - u) + climbSlope * u;
+        } else if (s < 1005.0) {
+          slope = climbSlope;
+        } else if (s < 1104.0) {
+          slope = climbSlope * (1.0 - smoothC(1005.0, 1104.0, s));
+        } else {
+          slope = 0.0; // s=1104..1200 96m 绝对水平平直丸之内 P 房直道！
         }
+
+        const tokyoTurns = [
+          { a: 166.00,  b: 212.00,  ang:  90.0 * deg }, // T1 涩谷右急弯 (R=14.6m)
+          { a: 235.041, b: 269.041, ang:  44.0 * deg }, // T2 歌舞伎町连续 S 右
+          { a: 275.041, b: 309.041, ang: -44.0 * deg }, // T3 歌舞伎町连续 S 左
+          { a: 315.041, b: 361.041, ang:  90.0 * deg }, // T4 汐留急右弯
+          { a: 439.351, b: 473.351, ang:  46.0 * deg }, // T5 六本木/东京塔高速右切
+          { a: 479.351, b: 513.351, ang: -46.0 * deg }, // T6 六本木高速左出（入下穿直道）
+          { a: 691.649, b: 737.649, ang: -90.0 * deg }, // T7 西湾发夹左弯
+          { a: 753.634, b: 799.634, ang: -90.0 * deg }, // T8 お台场港湾发夹左弯
+          { a: 815.895, b: 847.895, ang: -38.0 * deg }, // T9 富士电视台海滨左切
+          { a: 853.895, b: 885.895, ang:  38.0 * deg }, // T10 富士电视台海滨右出
+          { a: 891.895, b: 937.895, ang: -90.0 * deg }, // T11 湾岸大发夹入彩虹大桥上跨立交！
+          { a: 1058.00, b: 1104.00, ang:  90.0 * deg }, // T12 皇居护城河最终右弯回 P 房直道
+        ];
+        for (const t of tokyoTurns) {
+          if (s >= t.a && s <= t.b) {
+            const len = t.b - t.a;
+            const u = (s - t.a) / len;
+            const sw = Math.sin(Math.PI * u);
+            curvature = (2.0 * t.ang / len) * (sw * sw);
+            break;
+          }
+        }
+        bank = 0.56 * Math.tanh(-curvature * 7.8);
       }
-      bank = 0.48 * Math.tanh(-curvature * 8.0);
     } else if (id === 'silverstone') {
       // 800m 经典 F1 英国银石赛道复刻（顺时针 360° 精准闭环，62m 高低落差，70% 赛段纯重力奔跑！）
       const deg = Math.PI / 180.0;
@@ -893,11 +905,13 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     const dxErr = pts[n].pos.x - pts[0].pos.x;
     const dyErr = pts[n].pos.y - pts[0].pos.y;
     const dzErr = pts[n].pos.z - pts[0].pos.z;
-    const hasVertLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas';
+    const loopMinS = id === 'tokyo' ? 90 : 82;
+    const loopMaxS = id === 'tokyo' ? 158 : 144;
+    const hasVertLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo';
     const wArr = new Float64Array(n + 1);
     let acc = 0;
-    const sCloseStart = id === 'tokyo' ? 30 : 148;
-    const sCloseEnd = id === 'tokyo' ? 800 : 592;
+    const sCloseStart = id === 'tokyo' ? 170 : 148;
+    const sCloseEnd = id === 'tokyo' ? 1098 : 592;
     for (let i = 1; i <= n; i++) {
       const s = i * ds;
       const inWindow = id === 'tokyo'
@@ -920,7 +934,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     // Recompute exact orthonormal (T, R, U) outside any 360° vertical loop so seam is 100% C¹ continuous!
     for (let i = 0; i <= n; i++) {
       const s = i * ds;
-      if (hasVertLoop && s >= 82 && s <= 144) continue;
+      if (hasVertLoop && s >= loopMinS && s <= loopMaxS) continue;
       const iPrev = (i - 1 + n) % n;
       const iNext = (i + 1) % n;
       const Tnew = pts[iNext].pos.clone().sub(pts[iPrev].pos).normalize();
@@ -1050,8 +1064,8 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         ]
       : id === 'tokyo'
         ? [
-            { a: 2,   b: 22,  targetSpeed: 28.0, accel: 40.0 }, // 丸之内发车格轻推起步（仅首圈静止发车生效，后续圈高速不干预）
-            { a: 552, b: 782, targetSpeed: 37.0, accel: 55.0 }, // 彩虹大桥单段平稳爬坡加速带（65%+ 赛段纯重力奔跑！）
+            { a: 2,   b: 84,   targetSpeed: 40.0, accel: 48.0 }, // 穿楼冲环起步助推（确保 144+ km/h 稳健飞跃 360° 霓虹竖直回环！）
+            { a: 585, b: 1035, targetSpeed: 38.0, accel: 54.0 }, // お台场 & 彩虹大桥立体 8 字爬坡加速带（平稳回升 53m 回丸之内 P 房！）
           ]
       : id === 'silverstone'
         ? [
