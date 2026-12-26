@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDetailedUrbanGroundMat, buildCityGroundDiorama } from './cityGround.js?v=207';
 
 /**
  * Tokyo Metropolitan Grand Prix (1200m Figure-8 + 360° Loop) — Bespoke Living Metropolis (src/tokyoCity.js)
@@ -682,23 +683,24 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     b.patch(kit.aoMat, x, y + 0.06, z, w * 1.24, d * 1.24, 1, 0xffffff, 0, -Math.PI * 0.5);
   }
 
-  // --- 1. Tokyo Ground, Seamless Tokyo Bay Waterfront & Mount Fuji Horizon ---
-  const urbanBase = new THREE.Mesh(new THREE.PlaneGeometry(1450, 1450), kit.cityGroundMat);
+  // --- 1. Tokyo Ground (Detailed Street-Grid Diorama Base!), Seamless Tokyo Bay Waterfront & Mount Fuji Horizon ---
+  const detailedTokyoGroundMat = createDetailedUrbanGroundMat('tokyo', nightPitGlows, 8);
+  const urbanBase = new THREE.Mesh(new THREE.PlaneGeometry(1450, 1080), detailedTokyoGroundMat);
   urbanBase.rotation.x = -Math.PI * 0.5;
-  urbanBase.position.set(-40, GROUND_Y, 80);
+  urbanBase.position.set(-40, GROUND_Y, -110);
   urbanBase.receiveShadow = true;
   cityRoot.add(urbanBase);
 
-  // Seamless L-shaped Tokyo Bay water across South & West Odaiba waterfront (ZERO plane overlap!)
-  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1400, 440), kit.tokyoBayMat);
+  // Seamless L-shaped Tokyo Bay water across South & West Odaiba waterfront (extends cleanly past far horizon!)
+  const baySouth = new THREE.Mesh(new THREE.PlaneGeometry(1550, 680), kit.tokyoBayMat);
   baySouth.rotation.x = -Math.PI * 0.5;
-  baySouth.position.set(-40, BAY_Y, 424);
+  baySouth.position.set(-40, BAY_Y, 544);
   baySouth.receiveShadow = true;
   cityRoot.add(baySouth);
 
-  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(420, 320), kit.tokyoBayMat);
+  const bayWest = new THREE.Mesh(new THREE.PlaneGeometry(460, 420), kit.tokyoBayMat);
   bayWest.rotation.x = -Math.PI * 0.5;
-  bayWest.position.set(-470, BAY_Y, 44);
+  bayWest.position.set(-490, BAY_Y, 20);
   bayWest.receiveShadow = true;
   cityRoot.add(bayWest);
 
@@ -1642,6 +1644,107 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
+  // --- 8B. ULTRA-DETAILED TOKYO URBAN GROUNDSCAPE DIORAMA: BOULEVARDS, SIDEWALKS, KOI PARKS, DRUM BRIDGES, MARINA & LIVE TRAFFIC! ---
+  const groundDiorama = buildCityGroundDiorama({
+    cityRoot, b, theme: 'tokyo', groundY: GROUND_Y, nightPitGlows,
+    isClearOfTrackAndPit,
+    addTree: addSakuraTree,
+    addLamp: addStreetLamp,
+    waterMat: kit.tokyoBayMat,
+    concreteMat: kit.concreteTrimMat,
+    darkSteelMat: kit.darkSteelMat,
+    woodMat: kit.cedarTimberMat,
+    accentMat: kit.neonCyanMat,
+    warmLampMat: kit.warmLampMat,
+    boulevardSpecs: [
+      { x: -10,   y: 62.3, z: -31.0, len: 224, width: 8.6, yaw: 0 },               // North Marunouchi Front Grand Avenue
+      { x: -10,   y: 62.3, z: -64.2, len: 228, width: 8.2, yaw: 0 },               // North Marunouchi Back Promenade Avenue (fills rear terrace!)
+      { x: 32,    y: 38.3, z: 54.0,  len: 112, width: 8.6, yaw: 0 },               // Central-East Roppongi Boulevard
+      { x: -74,   y: 28.3, z: 88.5,  len: 48,  width: 8.0, yaw: 0 },               // Central-West Akasaka Street
+      { x: 32,    y: 26.3, z: 217.5, len: 118, width: 8.2, yaw: 0 },               // South Shiba Park Promenade
+      { x: -188,  y: 26.3, z: 206.5, len: 118, width: 8.2, yaw: 0 },               // South-West Odaiba Front Avenue
+      { x: -188,  y: 26.3, z: 241.0, len: 120, width: 7.4, yaw: 0 },               // South-West Odaiba Seaside Promenade overlooking Marina!
+      { x: 167.5, y: 46.3, z: 62.0,  len: 144, width: 8.6, yaw: Math.PI * 0.5 },   // East Shinjuku Canyon Boulevard
+      // Deep-Valley Ground-Floor Cross-Boulevards visible directly under the elevated Shuto Viaducts!
+      { x: -40,   y: GROUND_Y + 0.06, z: 152, len: 240, width: 11.5, yaw: 0 },
+      { x: -140,  y: GROUND_Y + 0.06, z: 72,  len: 146, width: 11.5, yaw: Math.PI * 0.5 },
+      { x: 138,   y: GROUND_Y + 0.06, z: 86,  len: 136, width: 11.5, yaw: Math.PI * 0.5 },
+    ],
+    parkSpecs: [
+      { x: 34,   y: 26.3, z: 196, w: 22, d: 18, hasPond: true, hasBridge: true },  // Shiba Park Koi Pond + Vermilion Drum Bridge!
+      { x: 12,   y: 62.3, z: -48, w: 22, d: 16, hasPond: true, hasBridge: true },  // Imperial Moat Pond + Drum Bridge!
+      { x: -88,  y: 62.3, z: -48, w: 18, d: 14, hasFountain: true },               // Marunouchi West Fountain Courtyard!
+      { x: 40,   y: 38.3, z: 92,  w: 22, d: 13, hasFountain: true },               // Roppongi Central Fountain Square
+      { x: -14,  y: 38.3, z: 86,  w: 18, d: 16, hasPond: true, hasBridge: true },  // Roppongi West Zen Garden (fills central terrace!)
+      { x: -62,  y: 28.3, z: 48,  w: 26, d: 15, hasPond: true, hasBridge: true },  // Akasaka Zen Koi Garden + Drum Bridge!
+      { x: -136, y: 26.3, z: 224, w: 18, d: 18, hasFountain: true },               // Odaiba Seaside Fountain Park
+    ],
+    footbridgeSpecs: [
+      // Real Japanese Pedestrian Street Overpasses (歩道橋) arching OVER live moving avenue traffic!
+      { x: 32,   y: 38.3, z: 54.0,  span: 10.6, width: 3.0, yaw: Math.PI * 0.5, style: 'overpass' },
+      { x: -10,  y: 62.3, z: -64.2, span: 10.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
+    ],
+    neighborhoodRing: {
+      cx: -40, cz: 80, rx: 325, rz: 195, count: 104, baseY: GROUND_Y,
+      facadeMats: [kit.facadeShinjuku, kit.facadeGinza, kit.facadeMarunouchi, kit.facadeAkiba],
+    },
+  });
+
+  // Stone Shrine Approach Path (石畳参道) & Traditional Stone Lanterns (石灯籠) through Zōjō-ji Torii Gate!
+  {
+    const sy = 26.3;
+    b.boxNoCast(kit.concreteTrimMat, 12, sy + 0.14, 187.5, 4.6, 0.24, 19.0);
+    for (const lz of [183, 188, 192]) {
+      for (const sd of [-1, 1]) {
+        const lx = 12 + sd * 3.1;
+        b.box(kit.concreteTrimMat, lx, sy + 0.9, lz, 0.65, 1.5, 0.65);
+        b.box(kit.warmLampMat,     lx, sy + 1.85, lz, 0.55, 0.55, 0.55);
+        b.box(kit.kawaraRoofMat,   lx, sy + 2.30, lz, 1.05, 0.34, 1.05);
+      }
+    }
+  }
+
+  // Odaiba Seaside Wooden Marina Boardwalk Pier (plank-textured!) & 3 Sleek Moored Yachts floating on Tokyo Bay!
+  {
+    const pierPlankTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#9a6e47'; ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        ctx.fillStyle = y % 32 ? '#8c613c' : '#a87a52';
+        ctx.fillRect(0, y, w, 14);
+        ctx.fillStyle = 'rgba(38,24,12,0.42)';
+        ctx.fillRect(0, y + 14, w, 2);
+      }
+    }, 3, 3);
+    const pierPlankMat = new THREE.MeshStandardMaterial({ map: pierPlankTex, bumpMap: pierPlankTex, bumpScale: 0.025, roughness: 0.78 });
+    const pierY = BAY_Y + 0.62;
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.45, 22.0), pierPlankMat);
+    p1.position.set(-188, pierY, 257.5); p1.receiveShadow = true; cityRoot.add(p1);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(48.0, 0.45, 5.2), pierPlankMat);
+    p2.position.set(-188, pierY, 267.5); p2.receiveShadow = true; cityRoot.add(p2);
+    // Steel guardrails + marine bollards + warm pier lanterns!
+    for (let px = -210; px <= -166; px += 8.8) {
+      b.cyl(kit.darkSteelMat, px, BAY_Y - 0.4, 267.5, 0.42, 2.6, 0.42);
+      b.cyl(kit.darkSteelMat, px, pierY + 0.42, 269.6, 0.30, 0.55, 0.30);
+      b.cyl(kit.warmLampMat,  px, pierY + 1.55, 265.2, 0.30, 0.44, 0.30);
+      b.cyl(kit.darkSteelMat, px, pierY + 0.76, 265.2, 0.14, 1.3, 0.14);
+    }
+    // 3 Crisp Miniature Waterfront Yachts with tapered bows & teak decks moored cleanly beside Odaiba Pier!
+    const bowGeo = new THREE.ConeGeometry(1.4, 2.8, 4);
+    bowGeo.rotateZ(-Math.PI * 0.5);
+    for (const [yx, yz, yyaw] of [[-204, 274.8, 0.12], [-188, 275.4, -0.05], [-172, 274.8, 0.18]]) {
+      b.box(kit.towerWhiteMat,     yx, BAY_Y + 0.55, yz, 7.6, 1.15, 2.8, 0xffffff, yyaw);
+      b.box(kit.shinkansenBlueMat, yx, BAY_Y + 0.18, yz, 7.8, 0.32, 2.9, 0xffffff, yyaw);
+      b.box(kit.cedarTimberMat,    yx + 0.2, BAY_Y + 1.16, yz, 7.0, 0.12, 2.4, 0xffffff, yyaw);
+      b.box(kit.towerWhiteMat,     yx - 0.9, BAY_Y + 1.62, yz, 4.2, 0.95, 2.0, 0xffffff, yyaw);
+      b.box(kit.lobbyGlowMat,      yx - 0.8, BAY_Y + 1.68, yz, 3.4, 0.48, 2.08, 0xffffff, yyaw);
+      b.cyl(kit.satinAlumMat,      yx + 0.4, BAY_Y + 4.9,  yz, 0.10, 6.4, 0.10);
+      const bow = new THREE.Mesh(bowGeo, kit.towerWhiteMat);
+      bow.position.set(yx + Math.cos(yyaw) * 5.0, BAY_Y + 0.60, yz - Math.sin(yyaw) * 5.0);
+      bow.rotation.y = yyaw;
+      cityRoot.add(bow);
+    }
+  }
+
   b.finish();
 
   // --- 9. ULTRA-LIGHT LIVE DYNAMIC CITY ANIMATION LOOP (<0.1ms/frame on mobile!) ---
@@ -1676,6 +1779,8 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
       const minY = i < petalCount * 0.55 ? 26.5 : 58.0;
       if (arr[i3 + 1] < minY) arr[i3 + 1] = minY + 24.0;
     }
+    // 6) Live animated Tokyo street traffic gliding smoothly along every boulevard!
+    groundDiorama.updateTraffic(cityTime);
     posAttr.needsUpdate = true;
 
     for (let i = 0; i < nightPitGlows.length; i++) {

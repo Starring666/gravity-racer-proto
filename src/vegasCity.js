@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDetailedUrbanGroundMat, buildCityGroundDiorama } from './cityGround.js?v=207';
 
 /**
  * Las Vegas Strip Grand Prix — Museum-Grade Miniature Architectural Metropolis (src/vegasCity.js)
@@ -1098,12 +1099,19 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     b.patch(kit.aoMat, x, y + 0.06, z, w * 1.24, d * 1.24, 1, 0xffffff, 0, -Math.PI * 0.5);
   }
 
-  // --- 1. Expansive Mojave Desert Floor + Distant Mountain Ring + Stepped Urban Terraces ---
-  const desertFloor = new THREE.Mesh(new THREE.PlaneGeometry(1150, 1150), kit.desertGroundMat);
+  // --- 1. Natural Mojave Desert Valley + Crisp 680×560 Las Vegas Urban Street-Grid Core + Mountain Ring! ---
+  const desertFloor = new THREE.Mesh(new THREE.PlaneGeometry(1250, 1250), kit.desertGroundMat);
   desertFloor.rotation.x = -Math.PI * 0.5;
   desertFloor.position.set(10, DESERT_Y, 40);
   desertFloor.receiveShadow = true;
   cityRoot.add(desertFloor);
+
+  const detailedVegasGroundMat = createDetailedUrbanGroundMat('vegas', nightPitGlows, 5);
+  const vegasUrbanFloor = new THREE.Mesh(new THREE.PlaneGeometry(660, 520), detailedVegasGroundMat);
+  vegasUrbanFloor.rotation.x = -Math.PI * 0.5;
+  vegasUrbanFloor.position.set(10, DESERT_Y + 0.08, 42);
+  vegasUrbanFloor.receiveShadow = true;
+  cityRoot.add(vegasUrbanFloor);
 
   // Subtle distant Mojave / Red Rock Canyon mountain range framing the far horizon
   const mesaColors = [0xb39476, 0xa38264, 0x99795e, 0xc2a282];
@@ -2155,6 +2163,92 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
+  // E) ULTRA-DETAILED LAS VEGAS STRIP GROUNDSCAPE DIORAMA: BOULEVARDS, SIDEWALKS, OASIS PARKS, RIALTO BRIDGES, WELCOME SIGN & LIVE TRAFFIC!
+  const groundDiorama = buildCityGroundDiorama({
+    cityRoot, b, theme: 'vegas', groundY: DESERT_Y, nightPitGlows,
+    isClearOfTrackAndPit,
+    addTree: (tx, ty, tz, th) => addPalmTree(tx, ty, tz, th, (tx + tz) * 0.21),
+    addLamp: addBoulevardLamp,
+    waterMat: kit.lagoonMat,
+    concreteMat: kit.travertineMat,
+    darkSteelMat: kit.darkSteelMat,
+    woodMat: kit.teakDeckMat,
+    accentMat: kit.neonGoldMat,
+    warmLampMat: kit.warmLampMat,
+    boulevardSpecs: [
+      { x: 15,     y: 58.3, z: -15.5, len: 168, width: 6.8, yaw: 0 },               // North Strip Caesars / Wynn Front Boulevard
+      { x: 15,     y: 58.3, z: -51.5, len: 174, width: 7.4, yaw: 0 },               // North Strip Rear Boulevard (fills entire back terrace!)
+      { x: -15,    y: 10.1, z: 84.2,  len: 174, width: 6.8, yaw: 0 },               // South Bellagio Esplanade Strip
+      { x: 28,     y: 36.8, z: 40.2,  len: 64,  width: 6.8, yaw: 0 },               // Upper Central Venetian Avenue
+      { x: -24,    y: 24.8, z: 24.8,  len: 66,  width: 6.8, yaw: 0 },               // Mid Central CityCenter Boulevard
+      { x: 133.5,  y: 32.3, z: 42.0,  len: 84,  width: 7.2, yaw: Math.PI * 0.5 },   // East Strip Cross-Avenue
+      { x: -119.5, y: 22.3, z: 42.0,  len: 88,  width: 7.2, yaw: Math.PI * 0.5 },   // West Strip Horseshoe Avenue
+      // Deep-Valley Ground-Floor Boulevards visible from aerial panoramas!
+      { x: 10,     y: DESERT_Y + 0.14, z: 146, len: 230, width: 11.0, yaw: 0 },
+      { x: 10,     y: DESERT_Y + 0.14, z: -68, len: 220, width: 11.0, yaw: 0 },
+    ],
+    parkSpecs: [
+      { x: 38,  y: 10.1, z: 98,  w: 18, d: 18, hasPond: true, hasBridge: true },    // South Strip Venetian Canal + Marble Rialto Bridge!
+      { x: 42,  y: 58.3, z: -42, w: 18, d: 12, hasFountain: true },                 // North Strip Caesars Roman Fountain Garden
+      { x: -10, y: 58.3, z: -42, w: 22, d: 12, hasFountain: true },                 // North Strip Central Oasis Plaza (fills rear terrace!)
+      { x: -58, y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip Wynn Botanical Lagoon + Bridge
+      { x: 76,  y: 58.3, z: -42, w: 18, d: 12, hasPond: true, hasBridge: true },    // North Strip East Garden + Marble Bridge!
+      { x: 52,  y: 36.8, z: 26,  w: 18, d: 16, hasPond: true, hasBridge: true },    // Central Venetian Grand Canal Courtyard + Bridge!
+      { x: -74, y: 10.1, z: 124, w: 20, d: 14, hasFountain: true },                 // South-West Oasis Fountain Plaza
+    ],
+    footbridgeSpecs: [
+      // Real Elevated Las Vegas Strip Pedestrian Overpasses arching OVER live boulevard traffic (100% clear of Bellagio Lagoon!)
+      { x: 15,  y: 58.3, z: -51.5, span: 9.2, width: 2.8, yaw: Math.PI * 0.5, style: 'overpass' },
+      { x: -72, y: 10.1, z: 84.2,  span: 8.4, width: 2.6, yaw: Math.PI * 0.5, style: 'overpass' },
+    ],
+    neighborhoodRing: {
+      cx: 10, cz: 42, rx: 228, rz: 142, count: 104, baseY: DESERT_Y,
+      facadeMats: [kit.facadeClassical, kit.facadeDeco, kit.facadeBronze, kit.facadeGlassBlue],
+    },
+  });
+
+  // ICONIC "WELCOME TO FABULOUS LAS VEGAS" ILLUMINATED DIAMOND ROAD SIGN on South Strip Esplanade!
+  {
+    const wx = -74, wz = 89.4, wy = 10.1;
+    // Landscaped travertine median island + twin white steel pylons + golden starburst crown!
+    b.box(kit.travertineMat, wx, wy + 0.35, wz, 11.5, 0.7, 4.2);
+    b.cyl(kit.satinAlumMat,  wx - 2.6, wy + 4.8, wz, 0.36, 8.8, 0.36);
+    b.cyl(kit.satinAlumMat,  wx + 2.6, wy + 4.8, wz, 0.36, 8.8, 0.36);
+    b.box(kit.neonGoldMat,   wx, wy + 9.6, wz, 1.4, 1.4, 0.35, 0xffffff, 0, 0, Math.PI * 0.25);
+
+    const welcomeTex = makeCanvasTex(512, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      // Iconic stretched diamond silhouette with neon-gold perimeter border & bulb dots!
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, 10); ctx.lineTo(w - 14, h * 0.5);
+      ctx.lineTo(w * 0.5, h - 10); ctx.lineTo(14, h * 0.5);
+      ctx.closePath();
+      ctx.fillStyle = '#fff9eb';
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#dc2626'; ctx.font = '900 32px "Titillium Web", sans-serif';
+      ctx.fillText('WELCOME', w * 0.5, h * 0.34);
+      ctx.fillStyle = '#0284c7'; ctx.font = 'italic 700 24px Georgia, serif';
+      ctx.fillText('to Fabulous', w * 0.5, h * 0.50);
+      ctx.fillStyle = '#b91c1c'; ctx.font = '900 42px "Titillium Web", sans-serif';
+      ctx.fillText('LAS VEGAS', w * 0.5, h * 0.68);
+    });
+    const welcomeMat = new THREE.MeshStandardMaterial({
+      map: welcomeTex, emissiveMap: welcomeTex, emissive: 0xffffff, emissiveIntensity: 0.52,
+      transparent: true, alphaTest: 0.15, side: THREE.DoubleSide, roughness: 0.22,
+    });
+    nightPitGlows.push({ mat: welcomeMat, dayIntensity: 0.52, nightIntensity: 1.95 });
+    const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 5.8), welcomeMat);
+    signBoard.position.set(wx, wy + 6.4, wz);
+    cityRoot.add(signBoard);
+  }
+
   // Finalize all InstancedMesh batches into minimal draw calls!
   b.finish();
 
@@ -2188,6 +2282,8 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
       skyBeams[i].rotation.z = Math.sin(vegasClock * 0.55 + i * 2.1) * 0.34;
       skyBeams[i].rotation.x = Math.cos(vegasClock * 0.42 + i * 1.4) * 0.22;
     }
+    // Live animated Las Vegas Strip street traffic (yellow cabs & cruisers gliding along every boulevard!)
+    groundDiorama.updateTraffic(vegasClock);
     kit.beaconMat.emissiveIntensity = (Math.sin(vegasClock * 3.2) > 0.15) ? (isNight ? 3.2 : 1.4) : 0.12;
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
