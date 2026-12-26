@@ -283,7 +283,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   /**
    * Auto-fits the sunlit modern architectural gallery cleanly around the active track's bounds.
    */
-  function fitToTrack(spline, floorY) {
+  function fitToTrack(spline, floorY, options = {}) {
     clearHall();
 
     // Sample track bounding box
@@ -304,14 +304,20 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
 
     const cx = 0.5 * (minX + maxX);
     const cz = 0.5 * (minZ + maxZ);
+    // Keep sky dome centered on the scene
+    skyDome.position.set(cx, floorY, cz);
+
+    // Outdoor metropolis maps (e.g. Las Vegas Strip GP) use open sky dome + their own ground/cityscape!
+    if (options && options.outdoor) {
+      const halfRadius = Math.max(maxX - minX, maxZ - minZ) * 0.55 + 24;
+      return { cx, cy: 0.5 * (minY + maxY), cz, halfRadius };
+    }
+
     // Generous architectural hall margin so cameras & wide tracks never clip a wall
     const margin = 64;
     const spanX = Math.max(190, (maxX - minX) + margin * 2);
     const spanZ = Math.max(170, (maxZ - minZ) + margin * 2);
     const hallH = Math.max(96, (maxY - floorY) + 64);
-
-    // Keep sky dome centered on the hall
-    skyDome.position.set(cx, floorY, cz);
 
     // 1) Satin Oak Wood Floor — large plank scale (~20m per tile) creates awesome miniature-toy scale cue!
     const tileMeters = 20.0;

@@ -1,6 +1,7 @@
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
+import { buildLasVegasMetropolis } from './vegasCity.js?v=204';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -401,6 +402,10 @@ export const TRACK_META = {
     name: 'F1重力五圈环道',
     desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
   },
+  vegas: {
+    name: '拉斯维加斯都市 GP (Vegas Strip)',
+    desc: '基于无断崖重力五圈环道打造的浓缩拉斯维加斯大道：MSG Sphere 巨球发夹弯、百乐宫音乐喷泉湖、48m 埃菲尔铁塔、凯撒宫罗马柱廊、卢克索金字塔与 60+ 栋高精 PBR 纹理度假酒店 360° 环绕！',
+  },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
     desc: '800m 经典 F1 英国银石赛道立体复刻（62m 高低落差）：汉密尔顿直道 → Abbey/Farm/Village/The Loop → 惠灵顿直道 → Brooklands/Luffield → Copse → 传奇 Maggotts-Becketts-Chapel 连续高速 S 弯 → 机库直道单段爬坡加速 → Stowe/Vale/Club，70% 赛段纯重力奔跑！',
@@ -408,7 +413,7 @@ export const TRACK_META = {
 };
 
 export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
-  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'silverstone';
+  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
   const finishS = id === 'energy' ? ENERGY_FINISH : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
@@ -417,7 +422,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
   const n = Math.floor(length / ds);
   const pts = id === 'energy' ? energyPoints(n, ds, energyLane, energyHalfWidth) : [];
 
-  let x = 0, y = id === 'f1gravity' ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
+  let x = 0, y = (id === 'f1gravity' || id === 'vegas') ? 68 : id === 'silverstone' ? 62 : id === 'f1circuit' ? 20 : id === 'mega2k' ? 315 : id === 'coaster' ? 96 : 74, z = 0;
   let yaw = 0;
 
   const smoothC = (e0, e1, v) => {
@@ -497,7 +502,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         }
       }
       bank = 0.62 * Math.tanh(-curvature * 7.8);
-    } else if (id === 'f1gravity') {
+    } else if (id === 'f1gravity' || id === 'vegas') {
       // 600m 重力主导 5 圈闭环（无断崖！60m 落差，70% 赛段纯重力下坡 + 46m C¹ 平缓谷底/山顶过渡 + 上坡加速带）
       widthMult = getF1WidthMult(s);
       if (s >= 84 && s <= 144) {
@@ -976,7 +981,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
         { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
         { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
       ]
-    : id === 'f1gravity'
+    : (id === 'f1gravity' || id === 'vegas')
       ? [
           { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
           { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
@@ -1148,7 +1153,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     let s = start;
     while (s < end - (spline.isLoop ? 0.01 : 0.5)) {
       const a = path.sample(s);
-      const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
+      const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'vegas' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
       const rawNext = s + segStep;
       const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
       const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
@@ -2141,6 +2146,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     }
   }
 
+  // Build Dense Las Vegas Strip Architectural Metropolis around the `vegas` circuit!
+  let vegasCity = null;
+  if (trackId === 'vegas') {
+    vegasCity = buildLasVegasMetropolis(group, spline, hw, nightPitGlows);
+  }
+
   scene.add(group);
 
   let dynClock = 0;
@@ -2149,7 +2160,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const on = !!isNight;
     for (let i = 0; i < nightPitGlows.length; i++) {
       const g = nightPitGlows[i];
-      g.mat.emissiveIntensity = on ? g.nightIntensity : g.dayIntensity;
+      if (g.isOpacity) g.mat.opacity = on ? g.nightIntensity : g.dayIntensity;
+      else g.mat.emissiveIntensity = on ? g.nightIntensity : g.dayIntensity;
     }
     for (let i = 0; i < nightPitLights.length; i++) {
       nightPitLights[i].intensity = on ? 28.0 : 0.0;
@@ -2163,6 +2175,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   function updateDynamics(dt, carEntities, isNight, director) {
     dynClock += dt;
+    if (vegasCity) vegasCity.updateDynamics(dt, isNight);
     // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
     if (boostFiberTexRef) {
       boostFiberTexRef.offset.x = (boostFiberTexRef.offset.x - dt * 0.72) % 1.0;
@@ -2231,6 +2244,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     },
     updateDynamics,
     hasIdleAnimation(camera, cars) {
+      if (vegasCity) return true;
       if (pitBayControllers.some(b => cars[b.carIdx]?.isPitRequested())) return true;
       if (!pulseBounds.length) return false;
       frustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

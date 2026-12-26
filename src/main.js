@@ -5,15 +5,15 @@ import { loadGarage } from './garage.js?v=183';
 import { createTunnel } from './tunnel.js?v=194';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=189';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=204';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=200';
 import { GhostSystem } from './ghost.js?v=191';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=203';
+import { LATEST_BUILD } from './changelog.js?v=204';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
-import { createSunlitGalleryEnvironment } from './environment.js?v=180';
+import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
 import { createWorkbench } from './workbench.js?v=200';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=200';
@@ -491,7 +491,9 @@ function loadTrack(trackId) {
   }
   document.getElementById('energy-width-row').hidden = !!currentTrack.lanes;
   updateBoxBtnUI();
-  const hallBounds = sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY);
+  const hallBounds = sunlitGallery.fitToTrack(currentTrack.spline, currentTrack.floorY, {
+    outdoor: trackId === 'vegas',
+  });
   // 将 3 盏隐藏的夜间高空固定光源均匀悬置在当前赛道正上方（不显示任何光源模型！）
   const skyY = hallBounds.cy + Math.max(46, hallBounds.halfRadius * 0.48);
   const spread = Math.max(36, hallBounds.halfRadius * 0.55);
