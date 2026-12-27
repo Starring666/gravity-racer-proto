@@ -1,9 +1,10 @@
+import {resistSlip} from './wheelContact.js?v=218';
 import {mechanism} from './mechanism.js?v=217';
 import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
-import { WHEELS, MODS } from './parts.js?v=180';
+import { WHEELS, MODS } from './parts.js?v=218';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=217';
 import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=217';
@@ -1988,7 +1989,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
     { dist: wheelSpec.restLen, smoothDist: wheelSpec.restLen, grounded: false },
   ];
-  let wheelSpin = 0;
+  const wheelSpin = new Float64Array(4);
   const baseSizes = wheelMeshes.map((_, i) => wheelSize(i, initialWheel));
   let mountedSizes = baseSizes;
   // Local X is forward. Positive toe points inward and positive camber
@@ -2244,7 +2245,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
       const craft=wbPhys?.wheelCraft[i];
       if(craft) wheelMeshes[i].position.addScaledVector(upW,lift*(craft.diameterScale-1));
-      fitWheel(i,craft,visualQuat,wheelSpin);
+      fitWheel(i,craft,visualQuat,wheelSpin[i]);
     }
 
     // Update soft underbody contact AO shadow right beneath the tires (fades smoothly when airborne!)
@@ -2345,11 +2346,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(visualQuat);
     rightW.set(0, 0, 1).applyQuaternion(visualQuat);
 
-    const spdMs = (_telOut.speedKmh || 0) / 3.6;
-    wheelSpin += (spdMs / Math.max(0.15, wheelSpec.radius)) * stepDt;
+    const signedSpeed = remoteVel.dot(fwdW);
+    const remoteSpin = signedSpeed * stepDt / wheelSpec.radius;
     const targetDrop = (_telOut.groundedCount || 0) >= 2 ? wheelSpec.restLen * 0.65 : wheelSpec.restLen;
 
     for (let i = 0; i < 4; i++) {
+      wheelSpin[i] += remoteSpin;
       wheelState[i].dist = targetDrop;
       wheelState[i].smoothDist += (targetDrop - wheelState[i].smoothDist) * 0.35;
       anchorW.copy(wheelAnchors[i]).applyQuaternion(visualQuat).add(visualPos);
@@ -2357,7 +2359,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       wheelMeshes[i].position.copy(anchorW).addScaledVector(upW, -wheelState[i].smoothDist + lift);
       const craft=wbPhys?.wheelCraft[i];
       if(craft) wheelMeshes[i].position.addScaledVector(upW,lift*(craft.diameterScale-1));
-      fitWheel(i,craft,visualQuat,wheelSpin);
+      fitWheel(i,craft,visualQuat,wheelSpin[i]);
     }
 
     const gCnt = _telOut.groundedCount || 0;
@@ -2505,6 +2507,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     let groundedCount = 0;
+    // Four contacts share the chassis. A conservative impulse budget also
+    // leaves room for roll and yaw when the contact point is off-centre.
+    const stopRate = mass * .045 / Math.max(dt, 1e-5);
     const comW = body.worldCom();
     comVec.set(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
@@ -2577,33 +2582,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           true
         );
 
-        // Project car forward & right onto road tangent plane
-        fwdProj.copy(fwdW).addScaledVector(hitN, -fwdW.dot(hitN));
-        if (fwdProj.lengthSq() > 1e-5) fwdProj.normalize();
-        rightProj.copy(rightW).addScaledVector(hitN, -rightW.dot(hitN));
-        if (rightProj.lengthSq() > 1e-5) rightProj.normalize();
-
+        // Wheel-local contact axes. Positive toe aims both wheels inward.
+        // Derive the rolling direction from the axle and surface normal so
+        // the two friction forces remain orthogonal on banks and loop exits.
+        const wCraft = wbPhys?.wheelCraft?.[i];
+        const toe = (i % 2 ? 1 : -1) * (wCraft?.toeRad || 0);
+        rightProj.copy(rightW);
+        if (toe) rightProj.addScaledVector(fwdW, Math.tan(toe));
+        const camber = (i % 2 ? 1 : -1) * (wCraft?.camberRad || 0);
+        if (camber) rightProj.addScaledVector(upW, -Math.tan(camber) / Math.cos(toe));
+        fwdProj.crossVectors(hitN, rightProj).normalize();
+        rightProj.crossVectors(fwdProj, hitN);
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
+        wheelSpin[i] += vFwd * dt / wheelSpec.radius;
 
-        // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
-        // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
-        // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        // 强化轮胎损耗物理衰减：磨耗越大，侧向抓地力大幅下降（车身明显更滑更不稳），滚阻大幅上升（极速明显下降）！
         const wearLoss = 1.0 - tireWear;
         // 压低重心 (comY -> -0.10) 降低侧倾力矩，提升轮胎贴地抓地与抗侧滑稳定性（与配重质量成正比）
         const ballastRatio = Math.min(1.0, curWeightMass / 6.0);
         const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
-        const wCraft = wbPhys?.wheelCraft?.[i] || null;
-        const craftGripMult = wCraft ? wCraft.latGripMult : 1.0;
-        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus * craftGripMult;
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (1.0 - wearLoss * 0.76) * lowCgBonus * (wCraft?.latGripMult ?? 1);
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
-        const maxLatF = Fn * slideMu;
-        // Phase 2: Real Rail-Riding Steer (front axle toe smoothly guides car onto chosen wall!)
-        const railSteerF = (wCraft && i < 2 && Math.abs(wCraft.toeRad) > 0.003 && pitState === 'none')
-          ? THREE.MathUtils.clamp((i===0?1:-1)*Fn * Math.sin(wCraft.toeRad) * 0.45, -maxLatF * 0.6, maxLatF * 0.6)
-          : 0;
-        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu + railSteerF, -maxLatF, maxLatF);
+        const fLat = resistSlip(vLat, Fn * slideMu, stopRate);
         // Phase 2: Real axle polish + lube (graphite break-in vs oil dust decay) + camber hub-scrub + shaved tread roll drag
         let craftRollMult = 1.0;
         if (wCraft) {
@@ -2611,31 +2611,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           craftRollMult = wCraft.rollDragMult * dustFactor;
         }
         const effRollDrag = wheelSpec.rollDrag * craftRollMult * (1.0 + wearLoss * 4.5 + wearLoss * wearLoss * 4.0);
-        const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * effRollDrag * Fn : 0;
+        const fRoll = resistSlip(vFwd, Fn * effRollDrag, stopRate);
 
         totalForce.set(0, 0, 0)
           .addScaledVector(rightProj, fLat)
           .addScaledVector(fwdProj, fRoll);
 
-        // 水平方向保持真实轮胎接触点力臂（提供真实偏航回正），仅将垂向施力高度贴近质心防侧翻（零分配）
-        relW.subVectors(contactW, comVec);
-        const vertOff = relW.dot(upW);
-        cForcePt.copy(contactW).addScaledVector(upW, -vertOff * 0.86);
-
-        body.addForceAtPoint(
-          { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: cForcePt.x, y: cForcePt.y, z: cForcePt.z },
-          true
-        );
+        body.addForceAtPoint(totalForce, contactW, true);
       } else {
         wheelState[i].grounded = false;
         wheelState[i].dist = wheelSpec.restLen;
       }
-    }
-
-    if (groundedCount > 0) {
-      const fwdSpeed = vLin.dot(fwdW);
-      wheelSpin += (fwdSpeed / wheelSpec.radius) * dt;
     }
 
     // 临界阻尼防倾杆（只要车还在赛道通道低空内、未翻车，即使一侧车轮被挤离地 2cm 也持续抵抗侧翻！
@@ -2798,38 +2784,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
 
-          // 3) 垂直顶墙自解脱回正力矩：当车头几乎垂直顶住护栏（fwdW·T < 0.72）时，两侧前角力臂对称抵消容易卡死，
-          // 施加顺坡向前的回正偏航力矩 + 轻微离墙推力，让车头自然顺着赛道方向滑出回正！
-          const fwdDotT = fwdW.dot(trackFrame.T);
-          if (fwdDotT < 0.72) {
-            const noseSide = fwdW.dot(trackFrame.R); // >0 车头偏右，右手系 +U 力矩转向左回到 +T
-            const alignSign = Math.abs(noseSide) > 0.08 ? Math.sign(noseSide) : (rubbingWall || 1);
-            const wedgeFactor = THREE.MathUtils.clamp((0.72 - fwdDotT) / 0.72, 0.15, 1.0);
-            const yawRateU = vAng.dot(trackFrame.U);
-            const unwedgeTorque = THREE.MathUtils.clamp(
-              (alignSign * 42.0 * wedgeFactor - yawRateU * 5.0) * mass,
-              -mass * 45,
-              mass * 45
-            );
-            body.addTorque(
-              {
-                x: trackFrame.U.x * unwedgeTorque,
-                y: trackFrame.U.y * unwedgeTorque,
-                z: trackFrame.U.z * unwedgeTorque,
-              },
-              true
-            );
-            // 轻微向赛道内侧与前进方向解脱，避免车头死顶在护栏角点上
-            const awayWall = -(rubbingWall || alignSign);
-            body.addForce(
-              {
-                x: (trackFrame.R.x * awayWall * 8.0 + trackFrame.T.x * 10.0) * mass * wedgeFactor,
-                y: (trackFrame.R.y * awayWall * 8.0 + trackFrame.T.y * 10.0) * mass * wedgeFactor,
-                z: (trackFrame.R.z * awayWall * 8.0 + trackFrame.T.z * 10.0) * mass * wedgeFactor,
-              },
-              true
-            );
-          }
+          // Only the contact impulses above may turn the car at a rail.
         }
 
         // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy，零分配！）---
@@ -2952,7 +2907,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
       // 尾流减阻（满胎最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
       // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h，约为满胎尾流的 1/3）
-      const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
+      const cleanAirSpeedBonus = (vLin.dot(fwdW) > speed * .9 && draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
         ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
         : 0.0;
       const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
@@ -2979,57 +2934,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         );
       }
 
-      // 高速顺流自稳定力矩（随胎耗同步衰减最多 55%，残胎高速更易甩尾失稳！）
-      if (speed > 6.0 && groundedCount > 0) {
-        const velLat = vLin.dot(rightW) / speed; // sin(侧滑角)
-        const yawRate = vAng.dot(upW);
-        const wearStabMult = 1.0 - wearLossAero * 0.55;
-        const aeroYawTorque = THREE.MathUtils.clamp(
-          (-velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0) * wearStabMult,
-          -45,
-          45
-        );
-        body.addTorque(
-          { x: upW.x * aeroYawTorque, y: upW.y * aeroYawTorque, z: upW.z * aeroYawTorque },
-          true
-        );
-      }
-
-      // 360° 垂直大回环全程方向稳定（覆盖爬升、最高点倒立与过顶后高速俯冲改出段 U.y < 0.85）：
-      // 按质量比例缩放偏航回正与侧滑阻尼（即使车轮在最高点短暂减载也持续生效，彻底稳住过顶后下坠段的方向！）
-      if (trackFrame && !trackFrame.isGap && trackHalfWidth && trackFrame.U.y < 0.85 && speed > 10.0) {
-        relCenter.subVectors(pThree, trackFrame.pos);
-        const hLoop = relCenter.dot(trackFrame.U);
-        const latLoop = Math.abs(relCenter.dot(trackFrame.R));
-        if (hLoop > -0.15 && hLoop < 1.25 && latLoop < trackHalfWidth + 0.35 && upW.dot(trackFrame.U) > 0.35) {
-          const loopFactor = THREE.MathUtils.clamp((0.85 - trackFrame.U.y) / 0.55, 0, 1);
-          const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
-          const loopYawRate = vAng.dot(trackFrame.U);
-          const loopYawTorque = THREE.MathUtils.clamp(
-            (yawErr * 32.0 - loopYawRate * 7.5) * mass * loopFactor,
-            -mass * 28,
-            mass * 28
-          );
-          body.addTorque(
-            {
-              x: trackFrame.U.x * loopYawTorque,
-              y: trackFrame.U.y * loopYawTorque,
-              z: trackFrame.U.z * loopYawTorque,
-            },
-            true
-          );
-          const vLatLoop = vLin.dot(trackFrame.R);
-          const fLatStab = THREE.MathUtils.clamp(-vLatLoop * mass * 6.5 * loopFactor, -mass * 32, mass * 32);
-          body.addForce(
-            {
-              x: trackFrame.R.x * fLatStab,
-              y: trackFrame.R.y * fLatStab,
-              z: trackFrame.R.z * fLatStab,
-            },
-            true
-          );
-        }
-      }
     }
 
     // 5. Spoiler Downforce & Mid-Air Stabilization
@@ -3261,14 +3165,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               true
             );
           }
-          // 变道期间保持车头顺直对齐赛道切线 T，绝不打转甩尾
-          const yawErrD = fwdW.dot(trackFrame.R);
-          const yawRateD = vAng.dot(trackFrame.U);
-          const stabT = THREE.MathUtils.clamp((yawErrD * 28.0 - yawRateD * 6.5) * mass, -mass * 26, mass * 26);
-          body.addTorque(
-            { x: trackFrame.U.x * stabT, y: trackFrame.U.y * stabT, z: trackFrame.U.z * stabT },
-            true
-          );
         }
       }
 

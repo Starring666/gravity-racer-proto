@@ -3,7 +3,7 @@ import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=217';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=217';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=217';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=217';
-import {benchView} from './benchView.js?v=217';
+import {benchView} from './benchView.js?v=218';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
@@ -773,7 +773,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=217');
+      const {trial}=await import('./benchTrial.js?v=218');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
