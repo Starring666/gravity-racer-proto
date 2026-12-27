@@ -1,3 +1,4 @@
+import {copySheets,resolveSheet} from './sheetData.js?v=214';
 /**
  * Engineering Workbench v2.0 — Complete Physical Chassis Bay, Undercarriage Mechanics & Custom External Fabrication
  * Shared by src/workbench.js, src/car.js, and src/main.js. Zero Three.js or DOM dependencies!
@@ -642,6 +643,17 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
     resolvedExternals.push(item);
   }
 
+  for(const p of build?.sheets||[]){
+    for(const mirrored of (p.mirror?[false,true]:[false])){
+      const item=resolveSheet(p,mirrored);
+      item.rapierMass=item.grams*GRAMS_TO_RAPIER_MASS;
+      externalGrams+=item.grams;
+      sumMX+=item.grams*item.x;sumMY+=item.grams*item.y;sumMZ+=item.grams*item.z;
+      aeroDragDelta+=item.dragDelta;
+      aeroDownforceCoef+=item.downforceCoef;
+      resolvedExternals.push(item);
+    }
+  }
   const totalGrams = baseG + addedGrams + externalGrams;
   const comX = sumMX / totalGrams;
   const comY = sumMY / totalGrams;
@@ -739,6 +751,7 @@ export function cloneWorkbenchBuild(build) {
         }))
       : [],
     undercarriage: normalizeUndercarriage(build.undercarriage),
+    sheets: copySheets(build.sheets) || [],
     externals: Array.isArray(build.externals)
       ? build.externals.map((e) => ({ ...e }))
       : [],
@@ -747,6 +760,7 @@ export function cloneWorkbenchBuild(build) {
 
 export function hasCustomWorkbenchBuild(build) {
   if (!build) return false;
+  if (build.sheets?.length) return true;
   if (Array.isArray(build.parts) && build.parts.length > 0) return true;
   if (Array.isArray(build.externals) && build.externals.length > 0) return true;
   if (build.undercarriage) {
@@ -892,6 +906,7 @@ export function encodeBlueprint(build) {
     r: build.rulesMode === 'sandbox' ? 1 : 0,
     p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0]),
     u: [u.polish, u.lube, u.wheels.map((w) => [w.toeDeg, w.camberDeg, w.liftMm, w.treadWidth, w.diameterScale])],
+    f: build.sheets || [],
     e: (build.externals || []).map((x) => ({ ...x })),
   };
   try {
@@ -908,6 +923,8 @@ export function decodeBlueprint(code) {
   try {
     const obj = JSON.parse(atob(payload));
     if (!obj || !Array.isArray(obj.p)) return null;
+    const sheets=copySheets(obj.f);
+    if(!sheets)return null;
     const externals = [];
     if (Array.isArray(obj.e)) {
       for (const ex of obj.e) {
@@ -945,6 +962,7 @@ export function decodeBlueprint(code) {
       presetName: '导入蓝图',
       parts,
       undercarriage: uc,
+      sheets,
       externals,
     };
   } catch {

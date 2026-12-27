@@ -1,0 +1,85 @@
+import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=214';
+export const current=ui=>ui.build.sheets?.find(p=>p.id===ui.sheetId);
+const forms={rect:'方板',taper:'梯形',tri:'三角',oval:'圆片'};
+const hex=mat=>'#'+sheets[mat][2].toString(16).padStart(6,'0');
+export function makePanel(ui,{button,toggles,range}){
+  const parts=ui.build.sheets||[],p=current(ui);
+  const palette=mat=>'<div class="sheet-materials">'+Object.entries(sheets).map(([key,[name]])=>
+    button('fabMat:'+key,'<i style="--metal:'+hex(key)+'"></i>'+name,mat===key?'active':'')).join('')+'</div>';
+  const list=parts.length?'<select aria-label="选择板件" id="sheet-list"><option value="">已安装 · '+parts.length+' 件</option>'+
+    parts.map((v,i)=>'<option value="'+v.id+'" '+(p===v&&!ui.placing?'selected':'')+'> '+(i+1)+'　'+sheets[v.mat][0]+(v.mirror?'　× 2':'')+'</option>').join('')+'</select>':'';
+  if(ui.placing||!p){
+    return '<small>FABRICATION　 /　 '+parts.length+' OF '+MAX_SHEETS+'</small><h2>自由制造</h2>'+
+      (ui.copy?'<p>在车上点一下，放置所选板件的副本。</p>':
+      '<p>选一种材料，再点车身或已装好的板件。按住材料也可以直接拖到车上。</p>'+
+      palette(ui.sheetMat)+'<b>起始轮廓</b><div class="sheet-forms">'+Object.entries(forms).map(([k,v])=>
+      button('fabForm:'+k,'<svg viewBox="-60 -60 120 120"><polygon points="'+blanks[k].map(([x,y])=>[x*100,-y*100].join(',')).join(' ')+'"/></svg>'+v,ui.form===k?'active':'')).join('')+'</div>'+
+      '<p>安装后可加点裁切、翻转或镜像。默认使用原车漆面。</p>')+
+      (parts.length?button('fabPick','返回选择板件'):'')+list;
+  }
+  return '<small>FABRICATION　 /　 '+(parts.indexOf(p)+1)+'</small>'+
+    '<div class="wb-line"><h2>'+sheets[p.mat][0]+'</h2><b id="sheet-mass"></b></div>'+
+    '<div class="wb-row">'+button('fabNew','＋ 加一块','hot')+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
+    '<svg id="sheet-drawing" viewBox="0 0 280 154" aria-label="自由裁切轮廓"></svg>'+
+    '<p>拖白环换安装点，拖橙点改形，点边线加点。</p>'+
+    '<div class="wb-row">'+button('fabStand','沿底边立起')+button('fabReset','平贴')+button('fabRemovePoint','删点')+'</div>'+
+    dimensions.slice(0,3).map(f=>range(f,p[f[0]])).join('')+
+    '<b>表面处理</b>'+toggles('fabFinish',{body:'原车漆',raw:'原材料',color:'调色'},p.finish)+
+    (p.finish==='color'?'<input type="color" aria-label="板件颜色" id="sheet-color" value="'+p.color+'">':'')+
+    palette(p.mat)+'<b>方向与位置</b>'+dimensions.slice(3).map(f=>range(f,p[f[0]])).join('')+
+    '<div class="wb-row">'+button('fabDelete','拆下板件')+'</div>'+list+
+    '<p>拖动板件会重新贴到所指的面。相互贴合的板件独立保存，镜像副本随原件同步。</p>';
+}
+export function drawing(ui,root){
+  const p=current(ui),svg=root.querySelector('#sheet-drawing');
+  if(!svg||!p)return;
+  const {grams}=resolveSheet(p);
+  root.querySelector('#sheet-mass').textContent=(grams*(p.mirror?2:1)).toFixed(2)+' g'+(p.mirror?' / 对':'');
+  const [w,h]=drawingSize(p);
+  const pts=p.points.map(([x,y])=>[140+x*w,77-y*h]);
+  const xy=pts.map(a=>a.join(',')).join(' ');
+  const fill=p.finish==='color'?p.color:p.finish==='raw'?hex(p.mat):ui.paint;
+  let html='<polygon points="'+xy+'" fill="'+fill+'" stroke="#ffac59" stroke-width="1.5"/>';
+  pts.forEach(([x,y],i)=>{
+    const [a,b]=pts[(i+1)%pts.length];
+    html+='<line data-edge="'+i+'" x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="transparent" stroke-width="18"/>';
+    if(Math.hypot(x-a,y-b)>45)html+='<text x="'+(x+a)/2+'" y="'+((y+b)/2+4)+'" text-anchor="middle" pointer-events="none" fill="white">＋</text>';
+  });
+  pts.forEach(([x,y],i)=>{
+    html+='<g data-vertex="'+i+'"><circle cx="'+x+'" cy="'+y+'" r="12" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="5.5" fill="'+(ui.vertex===i?'white':'#ff993d')+'" stroke="#2c1f13"/></g>';
+  });
+  const [px,py]=p.pivot;
+  html+='<g data-pivot transform="translate('+(140+px*w)+' '+(77-py*h)+')"><circle r="12" fill="transparent"/><circle r="8" fill="#181f27" stroke="white" stroke-width="2"/><circle r="2.5" fill="white"/></g>';
+  svg.innerHTML=html;
+  root.querySelector('[data-do=fabRemovePoint]').disabled=ui.readOnly||p.points.length<=3||!p.points[ui.vertex];
+}
+// Keep narrow pieces large enough to edit using touch.
+function drawingSize(p){
+  const ratio=Math.min(3.4,Math.max(.68,p.length/p.width));
+  return [Math.min(232,116*ratio),Math.min(116,232/ratio)];
+}
+export function drawingPoint(svg,e,p){
+  const [w,h]=drawingSize(p);
+  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const bound=n=>Math.max(-.5,Math.min(.5,Math.round(n*200)/200));
+  return [bound((pt.x-140)/w),bound((77-pt.y)/h)];
+}
+export function addVertex(p,i){
+  if(p.points.length>=MAX_POINTS)return false;
+  const points=p.points.slice(),a=points[i],b=points[(i+1)%points.length];
+  points.splice(i+1,0,[(a[0]+b[0])/2,(a[1]+b[1])/2]);
+  return validOutline(points)?points:null;
+}
+
+// Closest point on the outline if the finger goes outside, including concave cutouts.
+export function onSheet(points,[x,y]){
+  let inside=false,best=Infinity,result;
+  points.forEach(([a,b],i)=>{
+    const [c,d]=points[(i+1)%points.length];
+    if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))inside=!inside;
+    const t=Math.max(0,Math.min(1,((x-a)*(c-a)+(y-b)*(d-b))/((c-a)**2+(d-b)**2)));
+    const u=a+(c-a)*t,v=b+(d-b)*t,dist=(u-x)**2+(v-y)**2;
+    if(dist<best){best=dist;result=[u,v]}
+  });
+  return inside?[x,y]:result;
+}

@@ -1,11 +1,14 @@
-import {benchView} from './benchView.js?v=213';
+import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=214';
+import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=214';
+import {benchView} from './benchView.js?v=214';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=212';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=214';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
+  ['make','制造','M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5'],
   ['wheel','轮轴','M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v6m0 8v6M2 12h6m8 0h6'],
   ['mass','配重','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'],
   ['ext','外装','M3 18l6-6C6 5 13 2 17 3l-4 5 3 3 5-5c2 6-3 11-9 9l-6 6z'],
@@ -61,6 +64,7 @@ export function createWorkbench(options) {
     $('.wb-stats').innerHTML=stats.map(([k,v])=>'<span>'+k+'<b>'+v+'</b></span>').join('');
     $('[data-do="undo"]').disabled=!state().undo.length;
     $('[data-do="redo"]').disabled=!state().redo.length;
+    if(ui.tab==='make'&&!current(ui)&&!ui.placing)selectSheet(ui.build.sheets?.[0]?.id);
     if(redraw)inspect();
   }
   function setSlot(idx) {
@@ -70,6 +74,8 @@ export function createWorkbench(options) {
       drafts.set(idx,{build,before:clone(build),undo:[],redo:[]});
     }
     Object.assign(ui,{slot:idx,build:drafts.get(idx).build,targets:[0,1],selected:null,
+      sheetMat:'carbon',form:'rect',placing:!drafts.get(idx).build.sheets.length,
+      sheetId:drafts.get(idx).build.sheets[0]?.id,vertex:null,copy:null,paint:'#'+cars[idx].paintColor.toString(16).padStart(6,'0'),
       level:0,material:'tungsten',rot:0,mount:'side_r',expanded:true,tab:'home',shell:'on',scrubbing:false,partial:null});
     slots.value=String(idx);
     fit=viewer.open(cars[idx],getModel(idx),configs[idx]);
@@ -80,6 +86,7 @@ export function createWorkbench(options) {
   }
   function tab(name) {
     ui.tab=name;
+    if(name==='make'&&!current(ui))ui.placing=true;
     if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
     else if(name==='mass')view('top','off');
     else if(name==='ext')view('top','on');
@@ -149,7 +156,7 @@ export function createWorkbench(options) {
       row('左 / 右',phys.leftPct.toFixed(1)+' / '+phys.rightPct.toFixed(1)+' %')+
       row('占用空间',phys.occupiedCells+' / '+phys.totalValidCells)+
       row('估算转动惯量比',phys.avgRotInertiaMult.toFixed(2)+'×')+
-      '<p>质量按车间模型用料计算，不含主菜单的旧配件。安装配重或外装后，车间配重取代主菜单的单块配重。</p>';
+      '<p>质量按车间模型用料计算，不含主菜单的旧配件。自由板件叠加在现有配置上。安装配重或成品外装后，车间配重取代主菜单的单块配重。</p>';
   }
   function details() {
     return '<details><summary>方案与规则</summary>'+toggles('rules',{regulation:'限重 115 g',sandbox:'自由改装'},ui.build.rulesMode)+
@@ -157,6 +164,7 @@ export function createWorkbench(options) {
       '<textarea aria-label="蓝图代码" placeholder="粘贴蓝图代码"></textarea><div class="wb-row">'+button('export','生成蓝图')+button('import','导入蓝图')+'</div>'+button('reset','清空当前车改装')+'</details>';
   }
   function dynamic() {
+    drawing(ui,root);
     if($('#wb-cutmass'))$('#wb-cutmass').textContent=phys.resolvedParts.find(p=>p.id===ui.selected)?.grams.toFixed(2)+' g';
     for(const axis of ['X','Z']) {
       const el=$('[data-key=bias'+axis+']');
@@ -175,18 +183,19 @@ export function createWorkbench(options) {
     if(home){panel.replaceChildren();viewBar();return}
     const scroll=$('aside').scrollTop;
     const detailsOpen=$('details')?.open;
-    panel.innerHTML=({wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
+    panel.innerHTML=({make:()=>makePanel(ui,{button,toggles,range}),wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
     if(detailsOpen)$('details').open=true;
     if(ui.readOnly)panel.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);
     $('aside').scrollTop=scroll;
     dynamic();viewBar();
   }
   function viewBar() {
-    $('.wb-views').innerHTML=Object.entries({orbit:'立体',top:'俯视',front:'车头',rear:'车尾',side:'侧面'}).map(([k,n])=>button('view:'+k,n,viewer.view===k?'active':'')).join('');
+    $('.wb-views').innerHTML=Object.entries({orbit:'立体',top:'俯视',front:'车头',rear:'车尾',side:'侧面',...(ui.tab==='make'?{bottom:'车底'}:{})}).map(([k,n])=>button('view:'+k,n,viewer.view===k?'active':'')).join('');
     $('[data-do=shell]').textContent=ui.shell==='on'?'拆开车壳':'装回车壳';
     $('[data-do=hide]').textContent=ui.shell==='off'?'显示车壳':'移开车壳';
     $('.wb-hint').textContent=ui.readOnly?'比赛中仅可查看，回到车库即可改装':
       ui.tab==='home'?(ui.shell==='on'?'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转':'点底盘放配重，点轮胎调校'):
+      ui.tab==='make'?(ui.placing?'点车身放板材 · 拖空白处旋转':'拖板件移位 · 拖长宽手柄缩放') :
       ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖配重移位 · 橙点为重心'):ui.tab==='ext'?'点车身安装位选择部件':
       ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖橙色圆点调角度 · 点轮胎单独调整':'拖动旋转 · 滚轮缩放';
   }
@@ -212,6 +221,60 @@ export function createWorkbench(options) {
       ui.selected=p.id;ui.material=p.type;
     });
   }
+  function selectSheet(id){
+    ui.sheetId=id;ui.placing=!id;ui.copy=null;ui.vertex=null;
+    $('aside').scrollTop=0;
+  }
+  function previewSheet(hit){
+    viewer.hover(hit,hit&&(ui.copy||newSheet('',ui.sheetMat,ui.form,hit)));
+  }
+  function install(hit,mat=ui.sheetMat){
+    if(!hit)return toast('请点车身或已安装板件的表面');
+    if((ui.build.sheets?.length||0)>=MAX_SHEETS)return toast('每车最多 '+MAX_SHEETS+' 块原件');
+    const id=nextPartId();
+    const piece=ui.copy?{...structuredClone(ui.copy),id,at:hit.at,n:hit.n,dx:0,dy:0,dz:0}:newSheet(id,mat,ui.form,hit);
+    change(()=>{(ui.build.sheets??=[]).push(piece);selectSheet(id)});
+  }
+  function fabrication(cmd,key){
+    const p=current(ui);
+    if(cmd==='fabPick'||cmd==='fabNew'||cmd==='fabCopy'){
+      if(cmd==='fabPick')selectSheet(p?.id||ui.build.sheets?.[0]?.id);
+      else {ui.placing=true;ui.copy=cmd==='fabCopy'?p:null;ui.sheetMat=p?.mat||ui.sheetMat}
+      $('aside').scrollTop=0;refresh();return;
+    }
+    if(cmd==='fabForm'){ui.form=key;inspect();return}
+    if(cmd==='fabMat'&&(ui.placing||!p)){ui.sheetMat=key;inspect();return}
+    if(!p)return;
+    if(cmd==='fabMirror'&&!p.mirror&&Math.abs(p.at[2]+p.dz)<.03)
+      toast('安装点靠近中线，镜像可能重叠。可拖向车侧调整。');
+    if(cmd==='fabRemovePoint'){
+      const next=p.points.filter((_,i)=>i!==ui.vertex);
+      if(!validOutline(next))return toast('请保留至少三个点，轮廓线不能交叉');
+      return change(()=>{p.points=next;p.pivot=onSheet(next,p.pivot);ui.vertex=null});
+    }
+    change(()=>{
+      if(cmd==='fabMirror')p.mirror=!p.mirror;
+      if(cmd==='fabFinish')p.finish=key;
+      if(cmd==='fabMat')p.mat=key;
+      if(cmd==='fabStand'||cmd==='fabReset')ui.fold=p.id;
+      if(cmd==='fabStand'){
+        if(viewer.view==='top')viewer.resetView('orbit');
+        const low=Math.min(...p.points.map(v=>v[1]));
+        const edge=p.points.filter(v=>v[1]===low);
+        const x=edge.reduce((s,a)=>s+a[0],0)/edge.length;
+        Object.assign(p,{pivot:onSheet(p.points,[x,low]),bend:90,tilt:0,dx:0,dy:0,dz:0});
+      }
+      if(cmd==='fabReset')Object.assign(p,{pivot:onSheet(p.points,[0,0]),spin:0,bend:0,tilt:0,dx:0,dy:0,dz:0});
+      if(cmd==='fabDelete'){
+        ui.build.sheets=ui.build.sheets.filter(a=>a!==p);
+        selectSheet(ui.build.sheets.at(-1)?.id);
+      }
+    });
+  }
+  function mutate(fn){
+    if(!gesture){remember();gesture=true}
+    fn();refresh(false);dynamic();
+  }
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
@@ -226,9 +289,12 @@ export function createWorkbench(options) {
     if(cmd==='axle')return axle(key);
     if(cmd==='aim')return view(key==='toe'?'top':ui.targets[0]<2?'front':'rear','off');
     if(ui.readOnly)return;
+    if(cmd.startsWith('fab'))return fabrication(cmd,key);
     if(cmd==='undo'||cmd==='redo') {
       if(!s[cmd].length)return;
-      s[cmd==='undo'?'redo':'undo'].push(clone(ui.build));ui.build=s[cmd].pop();ui.selected=null;refresh();return;
+      s[cmd==='undo'?'redo':'undo'].push(clone(ui.build));ui.build=s[cmd].pop();ui.selected=null;
+      if(ui.tab==='make')selectSheet(current(ui)?.id||ui.build.sheets.at(-1)?.id);
+      refresh();return;
     }
     if(cmd==='level'||cmd==='stock'){
       if(cmd==='level')ui.level=+key;
@@ -279,7 +345,8 @@ export function createWorkbench(options) {
       if(!check.ok){toast(check.reason);return false}
     }
     if(!gesture){remember();gesture=true}
-    if(ui.tab==='wheel'){
+    if(ui.tab==='make')current(ui)[key]=value;
+    else if(ui.tab==='wheel'){
       if(key==='polish')ui.build.undercarriage.polish=value;
       else for(const i of ui.targets)ui.build.undercarriage.wheels[i][key]=value;
     }else if(ui.tab==='ext')activeExt()[key]=value;
@@ -297,6 +364,7 @@ export function createWorkbench(options) {
       if(!ui.scrubbing&&['top','bottom'].includes(viewer.view)){viewer.resetView('orbit');viewBar()}
       ui.scrubbing=true;viewer.scrub(+el.value/100);return;
     }
+    if(el.id==='sheet-color'&&!ui.readOnly)return mutate(()=>current(ui).color=el.value);
     if(el.dataset.key)input(el,+el.value);
   });
   root.addEventListener('change',e=>{
@@ -306,6 +374,7 @@ export function createWorkbench(options) {
       ui.scrubbing=false;ui.partial=+el.value/100;
       ui.shell=ui.partial?'lift':'on';refresh();return;
     }
+    if(el.id==='sheet-list'&&el.value){selectSheet(el.value);refresh();return}
     if(el===slots)setSlot(Number(el.value));
     if(el.hasAttribute('data-mount'))selectMount(el.value);
     if(el.hasAttribute('data-preset')&&el.value)change(()=>{ui.build=clone(WORKBENCH_PRESETS[el.value]);ui.selected=null});
@@ -316,12 +385,41 @@ export function createWorkbench(options) {
   });
   root.addEventListener('pointerdown',e=>{
     gesture=false;
+    if(drag)return;
+    if(ui.tab==='make'&&!ui.readOnly){
+      const svg=e.target.closest('#sheet-drawing');
+      const stockButton=e.target.closest('[data-do^="fabMat:"]');
+      if(svg){
+        const vertex=e.target.closest('[data-vertex]'),edge=e.target.closest('[data-edge]');
+        const pivot=!!e.target.closest('[data-pivot]');
+        if(!vertex&&!edge&&!pivot)return;
+        if(edge){
+          const p=current(ui),i=+edge.dataset.edge,next=addVertex(p,i);
+          if(!next)return toast(p.points.length>=MAX_POINTS?'最多 '+MAX_POINTS+' 个点':'这条边太短了');
+          ui.vertex=i+1;mutate(()=>p.points=next);
+        }else ui.vertex=pivot?null:+vertex.dataset.vertex;
+        drawing(ui,root);
+        drag={svg,pivot,id:e.pointerId,x:e.clientX,y:e.clientY};
+        root.setPointerCapture(e.pointerId);e.preventDefault();return;
+      }
+      if(stockButton&&ui.placing){
+        drag={stock:stockButton.dataset.do.split(':')[1],id:e.pointerId,x:e.clientX,y:e.clientY};
+        root.setPointerCapture(e.pointerId);e.preventDefault();return;
+      }
+    }
     const template=e.target.closest('#wb-template');
     if(!template&&!stage.contains(e.target)||e.target.closest('.wb-views,.wb-lift'))return;
     const pin=e.target.closest('[data-pin]')?.dataset.pin;
     viewer.render(ui,phys);
-    const hit=viewer.pick(e,ui.level);
+    const hit=ui.tab==='make'?viewer.surface(e):viewer.pick(e,ui.level);
     drag={id:e.pointerId,pin,hit,template,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY};
+    if(ui.tab==='make'&&!ui.readOnly){
+      if(pin?.startsWith('scale-')){
+        drag.dimension=pin.slice(6);drag.start=current(ui)[drag.dimension];drag.axis=ui.axes[drag.dimension];
+      }else if(!ui.placing&&hit?.sheet){
+        selectSheet(hit.sheet);drag.movePiece=current(ui);refresh();
+      }
+    }
     if(ui.tab==='home'&&hit.body&&hit.wheel<0&&!pin&&viewer.view==='orbit')
       drag.bodyStart=viewer.height;
     if(pin==='cut'&&activePart()){
@@ -337,11 +435,39 @@ export function createWorkbench(options) {
     e.preventDefault();
   });
   root.addEventListener('pointermove',e=>{
+    if(!drag&&opened&&ui.tab==='make'&&ui.placing&&!ui.readOnly&&e.target.closest('#wb-stage')&&!e.target.closest('.wb-views')){
+      previewSheet(viewer.surface(e));return;
+    }
     if(!drag||drag.id!==e.pointerId)return;
     const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;
     if(!d.moved&&Math.hypot(dx,dy)<3)return;
     if(!d.moved&&d.bodyStart!=null&&Math.abs(dy)>Math.abs(dx))d.lifting=true;
     d.moved=true;
+    if(d.stock){
+      const r=stage.getBoundingClientRect();
+      const over= document.elementFromPoint(e.clientX,e.clientY)?.closest('#wb-stage');
+      d.target=over&&r.width?viewer.surface(e):null;
+      previewSheet(d.target);return;
+    }
+    if(d.svg){
+      const p=current(ui),pts=p.points.slice(),point=drawingPoint(d.svg,e,p);
+      if(d.pivot)return mutate(()=>p.pivot=onSheet(pts,point));
+      pts[ui.vertex]=point;
+      if(validOutline(pts))mutate(()=>{p.points=pts;p.pivot=onSheet(pts,p.pivot)});
+      return;
+    }
+    if(d.dimension){
+      const el=$('[data-key="'+d.dimension+'"]');
+      input(el,+clamp(d.start+dx*d.axis[0]+dy*d.axis[1],+el.min,+el.max).toFixed(3));return;
+    }
+    if(d.movePiece){
+      const hit=viewer.surface(e,d.movePiece.id);
+      if(hit){
+        if(d.hit.mirror){hit.at[2]*=-1;hit.n[2]*=-1}
+        mutate(()=>Object.assign(d.movePiece,{at:hit.at,n:hit.n,dx:0,dy:0,dz:0}));
+      }
+      return;
+    }
     if(d.cut&&!ui.readOnly){
       const {sx,sz,xPerPx,zPerPx}=d.cut;
       input($('[data-key=cutX]'),+clamp(sx+dx*xPerPx,.15,1).toFixed(2));
@@ -376,12 +502,21 @@ export function createWorkbench(options) {
   });
   root.addEventListener('pointercancel',()=>{
     if(ui.scrubbing){ui.scrubbing=false;refresh()}
+    viewer.hover(null);
     drag=null;gesture=false;
   });
   root.addEventListener('pointerup',e=>{
     if(!drag||drag.id!==e.pointerId)return;
-    const {pin,moved,template,hit,lifting}=drag;
+    const {pin,moved,template,hit,lifting,stock:mat,target,svg,movePiece}=drag;
     drag=null;gesture=false;
+    if(ui.tab==='make'){
+      viewer.hover(null);
+      if(ui.readOnly||svg||pin)return;
+      if(mat)return moved?install(target,mat):fabrication('fabMat',mat);
+      if(movePiece)return inspect();
+      if(!moved&&ui.placing)return install(hit);
+      return;
+    }
     if(lifting){
       ui.scrubbing=false;ui.partial=null;
       ui.shell=viewer.height>.5?'lift':'on';refresh();return;
@@ -389,6 +524,8 @@ export function createWorkbench(options) {
     if(pin==='cut')return;
     if(moved||template){if(ui.tab==='mass')inspect();return}
     if(ui.tab==='home'){
+      const picked=viewer.surface(e);
+      if(picked?.sheet){selectSheet(picked.sheet);return tab('make')}
       if(pin==='shell')return perform('shell');
       if(pin==='mass')return tab('mass');
       if(pin==='wheel'||hit.wheel>=0){
@@ -409,6 +546,7 @@ export function createWorkbench(options) {
     if(p.iz===4&&dz>1)p.iz--;
     place(p);
   });
+  stage.addEventListener('pointerleave',()=>viewer.hover(null));
   stage.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
@@ -424,7 +562,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=212');
+      const {trial}=await import('./benchTrial.js?v=214');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

@@ -3488,3 +3488,23 @@ body.mp-online.mp-racing #btn-workbench { display: none !important; }
 #wb-overlay{overflow:clip}
 #wb-stage>canvas{transform:translateZ(0)}
 #wb-overlay aside{background:rgba(28,32,38,.99)}
+
+/* Freeform fabrication */
+#wb-overlay[data-tool=make] .wb-lift{display:none}
+#wb-overlay[data-tool=make] #wb-stage{cursor:crosshair}
+#wb-overlay .sheet-materials,#wb-overlay .sheet-forms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#wb-overlay .sheet-forms{grid-template-columns:repeat(4,minmax(0,1fr))}
+#wb-overlay .sheet-materials button,#wb-overlay .sheet-forms button{display:grid;justify-items:center;gap:8px;touch-action:none}
+.sheet-materials i{display:block;width:42px;height:21px;margin:5px 0;transform:skew(-23deg);border-radius:3px;background:linear-gradient(130deg,#ffffff60,transparent 60%,#ffffff40),var(--metal);box-shadow:inset 0 0 0 1px #fff4,1px 4px var(--metal),2px 7px 7px #0006}
+.sheet-materials [data-do="fabMat:carbon"] i{background:repeating-linear-gradient(45deg,#303640,#303640 2px,#494e56 3px,#494e56 5px)}
+.sheet-forms svg{width:29px;height:29px;fill:currentColor}
+#sheet-drawing{width:100%;border-radius:10px;background-color:#111419;background-image:radial-gradient(#ffffff30 .8px,transparent 1px);background-size:12px 12px;touch-action:none;cursor:crosshair}
+#sheet-drawing [data-vertex]{cursor:grab}
+#sheet-color{width:100%;height:34px;background:none;border:none;cursor:pointer}
+#wb-overlay[data-tool=make] .wb-inspect{gap:12px}
+#wb-overlay[data-tool=make] .wb-inspect h2{font-size:20px}
+#wb-overlay[data-tool=make] .wb-inspect .wb-line button{padding:6px 10px}
+@media(max-width:1250px){#wb-overlay nav button{padding-inline:.68vw}}
+@media(max-width:720px){#wb-overlay nav svg{display:none}}
+@media(max-width:620px) and (orientation:landscape){#wb-overlay header select{max-width:12vw}#wb-overlay nav button{padding-inline:2px}}
+#sheet-drawing [data-pivot]{cursor:move}

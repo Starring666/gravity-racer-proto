@@ -1,10 +1,11 @@
+import {sheetMesh} from './sheetMesh.js?v=214';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=212';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=212';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=214';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=214';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1564,9 +1565,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
   const bayFit={x:profile.length/3.32,z:profile.width/1.56};
   const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
+  const hasAeroSurfaces=wbPhys?.resolvedExternals.some(r=>r.downforceCoef);
   const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
-  const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.length > 0));
+  const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
   const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
   const wbDryIceItems = [];  // { col, initMass, meltSec }
   const wbDampers = [];      // { localPos, sliderMass, stroke, zRel, vRel, prevUpVel, hasPrev }
@@ -1648,6 +1650,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
     // Phase 3 Custom Fabricated External Parts: real mass colliders + live 3D meshes mounted on the race car!
     for (const re of wbPhys.resolvedExternals || []) {
+      if(re.type==='sheet'){
+        const p=re.sheet;
+        const visual=sheetMesh(re,paintMat);
+        rootGroup.add(visual);
+        // A mass-only proxy fixed to the chassis. Flip two axes for a proper rotation.
+        const basis=a=>new THREE.Vector3(a[0],a[1],re.mirror?-a[2]:a[2]);
+        const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+          basis(re.u).multiplyScalar(re.mirror?-1:1),basis(re.v),basis(re.n)));
+        world.createCollider(RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
+          .setTranslation(re.x,re.y,re.z).setRotation(rotation).setMass(re.rapierMass).setCollisionGroups(0),body);
+        wbStaticMassSum+=re.rapierMass;
+        continue;
+      }
       const m = Math.max(0.005, re.rapierMass);
       const col = world.createCollider(
         RAPIER.ColliderDesc.cuboid(0.12, 0.06, 0.12)
@@ -2074,7 +2089,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  let staticBodyMass = 3.6 + wheelMassDelta + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+  let staticBodyMass = 3.6 + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
   let cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
 
   // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
@@ -2160,7 +2175,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
       iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
     } catch {}
-    staticBodyMass = 3.6 + wheelMassDelta + 0.8 + (wbHasMassParts ? (0.001 + wbStaticMassSum) : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+    staticBodyMass = 3.6 + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
     cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
     iceOriginTime = curRaceTime || 0;
     springOriginTime = curRaceTime || 0;
@@ -3036,7 +3051,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 5b. Phase 3 Custom Bent Aero Blades (front lip splitter & rear deck wing with real lever-arm pitch torque!)
-    if (wbPhys && wbPhys.aeroDownforceCoef > 0 && speed > 1.5) {
+    if (hasAeroSurfaces && speed > 1.5) {
       const vAirFwd = Math.max(0, vLin.dot(fwdW));
       fwdProj.copy(vLin).divideScalar(speed);
       rightProj.copy(upW).negate();
@@ -3044,9 +3059,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (rightProj.lengthSq() > 1e-4) {
         rightProj.normalize();
         for (const re of wbPhys.resolvedExternals) {
-          if (re.type !== 'aero_blade' || !re.downforceCoef) continue;
-          const df = Math.min(mass * 24, re.downforceCoef * vAirFwd * vAirFwd);
-          if (df > 0.08) {
+          if (!re.downforceCoef) continue;
+          const df = THREE.MathUtils.clamp(re.downforceCoef * vAirFwd * vAirFwd,-mass*24,mass*24);
+          if (Math.abs(df) > 0.08) {
             _tmpVecA.set(re.x, re.y, re.z).applyQuaternion(qThree).add(pThree);
             body.addForceAtPoint(
               { x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df },
@@ -3670,7 +3685,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   return {
     body,
-    rootGroup,
+    rootGroup,paintMat,
     wheelMeshes,
     wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),

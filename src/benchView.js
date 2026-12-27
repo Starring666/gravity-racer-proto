@@ -1,19 +1,21 @@
+import {resolveSheet,MAX_POINTS} from './sheetData.js?v=214';
+import {sheetMesh} from './sheetMesh.js?v=214';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=212';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=212';
+import {buildRapierCar} from './car.js?v=214';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=214';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=212';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=214';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
 const views={orbit:[.68,.31],top:[0,Math.PI/2],front:[Math.PI/2,.015],rear:[-Math.PI/2,.015],side:[0,.04],bottom:[0,-Math.PI/2]};
-function discard(group) {
+function discard(group,keep) {
   const assets=new Set();
   group.traverse(n=>{
     if(n.geometry) assets.add(n.geometry);
-    if(n.material) assets.add(n.material);
+    if(n.material&&n.material!==keep) assets.add(n.material);
   });
   group.clear();
   assets.forEach(a=>a.dispose());
@@ -40,6 +42,17 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   scene.add(shadow,tray,extras);
   let car,world,shellY,fit,bounds,basePositions,home,view='orbit',dirty=true,safeW,safeH,desired,placed,drop;
   const ray=new THREE.Raycaster();
+  const panels=new THREE.Group();
+  let installed=null,arrival=null;
+  const wire=new THREE.BufferGeometry();
+  const corners=new THREE.BufferAttribute(new Float32Array(MAX_POINTS*3),3);
+  wire.setAttribute('position',corners);
+  const outline=new THREE.LineLoop(wire,new THREE.LineBasicMaterial({color:0xffbd74,transparent:true,opacity:.94,depthTest:false}));
+  outline.frustumCulled=false;outline.renderOrder=9;outline.visible=false;scene.add(outline);
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const preview=new THREE.Mesh(new THREE.RingGeometry(.032,.043,24),
+    new THREE.MeshBasicMaterial({color:0xffac58,depthTest:false,transparent:true,side:THREE.DoubleSide}));
+  preview.renderOrder=9;outline.visible=preview.visible=false;scene.add(preview);
   const pins=stage.querySelector('#wb-pins');
   const redraw=()=>{dirty=true;requestFrame()};
   const tween=motion(redraw),pose=tween.pose;
@@ -55,6 +68,8 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       resize.observe(stage);
       world=new RAPIER.World({x:0,y:0,z:0});
     }
+    panels.removeFromParent();discard(panels,car?.paintMat);
+    installed=null;arrival=null;outline.visible=preview.visible=false;
     car?.dispose();
     scene.environment=getScene().environment;
     car=buildRapierCar({...cfg,workbenchBuild:null},origin,scene,world,RAPIER,null,
@@ -81,6 +96,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     });
     shadow.scale.set(car.halfL*2.96,car.halfW*3.1,1);
     plate.scale.x=plate.scale.z=Math.max(2.2,Math.hypot(car.halfL,car.halfW)*1.23);
+    car.rootGroup.add(panels);
     view='orbit';placed=null;drop=null;desired=null;
     tween.to({yaw:.48,pitch:.39,lift:0,spread:0,zoom:.86,drawer:0,door:0},0);
     resetView('orbit');
@@ -176,18 +192,51 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(placed&&ui.selected&&ids.has(ui.selected)&&!placed.has(ui.selected)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       drop={id:ui.selected,time:performance.now()};
     placed=ids;
-    buildTray(ui,phys);
+    if(lift>0||pose.lift>0||ui.tab!=='make')buildTray(ui,phys);
     car.wheelMeshes.forEach((m,i)=>{
       const c=phys.wheelCraft[i];
       m.position.copy(basePositions[i]);
       m.position.y=m.position.y*c.diameterScale+c.liftUnits;
       car.fitWheel(i,c,identity);
     });
+    outline.visible=preview.visible=false;
     discard(extras);
+    const next=new Set();
     for(const part of phys.resolvedExternals) {
+      if(part.type==='sheet'){
+        const key=part.sheet.id+':'+part.mirror;
+        next.add(key);
+        const selected=ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing;
+        let node=panels.children.find(n=>n.name===key);
+        const stamp=JSON.stringify(part.sheet)+selected;
+        if(node?.userData.stamp===stamp)continue;
+        const oldMesh=node?.children[0];
+        if(node){panels.remove(node);discard(node,car.paintMat)}
+        node=sheetMesh(part,car.paintMat,selected);
+        node.name=key;node.userData.stamp=stamp;
+        panels.add(node);
+        if(oldMesh&&ui.fold===part.sheet.id&&!reduce.matches){
+          const mesh=node.children[0];
+          const pivot=new V(-part.sheet.length*part.sheet.pivot[0],-part.sheet.width*part.sheet.pivot[1],0);
+          const start=oldMesh.position.clone().sub(pivot.clone().applyQuaternion(oldMesh.quaternion));
+          const end=mesh.position.clone().sub(pivot.clone().applyQuaternion(mesh.quaternion));
+          node.userData.fold={from:oldMesh.quaternion.clone(),to:mesh.quaternion.clone(),pivot,start,end};
+          node.userData.arrival=performance.now();arrival=true;
+        }else if(installed&&!installed.has(key)&&!reduce.matches){
+          node.userData.arrival=performance.now();
+          node.userData.normal=new V(...part.sheet.n);
+          if(part.mirror)node.userData.normal.z*=-1;
+          arrival=true;
+        }
+        continue;
+      }
       const obj=buildExternalPartMesh(part,{fit,previewOpen:true,showSpringHousing:shell!=='on'});
       obj.userData.openAngle=obj.userData.paddlePivot?.rotation.y;obj.position.y+=shellY;extras.add(obj);
     }
+    for(const old of [...panels.children])if(!next.has(old.name)){
+      panels.remove(old);discard(old,car.paintMat);
+    }
+    ui.fold=null;installed=next;
     redraw();
   }
   const project=v=>{
@@ -202,6 +251,26 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     }
     function line(a,b,color='#ff932e') {
       lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+color+'" stroke-width="2"/>';
+    }
+    if(ui.tab==='make'&&!ui.placing&&!ui.readOnly){
+      const part=phys.resolvedExternals.find(p=>p.sheet?.id===ui.sheetId&&!p.mirror);
+      ui.axes={};
+      if(part){
+        const p=part.sheet;
+        const center=new V(...part.anchor).addScaledVector(new V(...part.n),p.thick);
+        center.y+=car.rootGroup.position.y;
+        const c=project(center);
+        for(const [key,axis,label] of [['length',part.u,'长'],['width',part.v,'宽']]){
+          const a=project(center.clone().add(new V(...axis)));
+          const dx=a[0]-c[0],dy=a[1]-c[1],len=Math.hypot(dx,dy);
+          if(len<20)continue;
+          const end=[c[0]+dx*p[key]/2,c[1]+dy*p[key]/2];
+          const pt=[end[0]+dx/len*23,end[1]+dy/len*23];
+          if(pt[0]<18||pt[0]>safeW-18||pt[1]<50||pt[1]>safeH-77)continue;
+          ui.axes[key]=[2*dx/(len*len),2*dy/(len*len)];
+          line(c,pt,'#ffc488ae');pin(pt,label,'scale-'+key,true,'grip');
+        }
+      }
     }
     if(ui.tab==='home' && view==='orbit') {
       const split=ui.shell!=='on';
@@ -336,31 +405,87 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     car.rootGroup.visible=lift<2;
     car.rootGroup.position.set(0,shellY+rise,0);
     if(away)car.rootGroup.position.addScaledVector(new V(0,1,0).applyQuaternion(cam.quaternion),away*(safeH*pixel+3));
+    if(arrival){
+      arrival=false;
+      for(const obj of panels.children){
+        const data=obj.userData;
+        if(data.arrival==null)continue;
+        const t=Math.min(1,(performance.now()-data.arrival)/420);
+        if(data.fold){
+          const {from,to,pivot,start,end}=data.fold,mesh=obj.children[0];
+          const k=t*t*t*(10+t*(-15+6*t));
+          mesh.quaternion.slerpQuaternions(from,to,k);
+          mesh.position.copy(pivot).applyQuaternion(mesh.quaternion).add(start.clone().lerp(end,k));
+        }else obj.position.copy(data.normal).multiplyScalar(.32*(1-t)**3);
+        if(t===1)delete data.arrival;
+        else {arrival=true;redraw()}
+      }
+    }
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
     renderer.setClearColor(clear,alpha);
-    pins.hidden=moving||ui.scrubbing;
+    pins.hidden=moving||ui.scrubbing||arrival;
     if(!pins.hidden)markers(ui,phys);
   }
-  function pick(e,level) {
+  function cast(e){
     const r=stage.getBoundingClientRect();
     ray.setFromCamera({x:(e.clientX-r.left)*2/r.width-1,y:1-(e.clientY-r.top)*2/r.height},cam);
+  }
+  function surface(e,ignore=null){
+    cast(e);
+    if(!car.rootGroup.visible)return null;
+    const h=ray.intersectObject(car.rootGroup,true).find(h=>{
+      if(!h.face||!h.object.isMesh||ignore&&h.object.userData.sheet===ignore)return false;
+      for(let m=h.object;m;m=m.parent)if(!m.visible)return false;
+      return true;
+    });
+    if(!h)return null;
+    const normal=h.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(h.object.matrixWorld));
+    if(normal.dot(ray.ray.direction)>0)normal.negate();
+    const at=car.rootGroup.worldToLocal(h.point.clone()).toArray();
+    if(at.some(x=>Math.abs(x)>5))return null;
+    return {at,n:normal.toArray(),sheet:h.object.userData.sheet,mirror:h.object.userData.mirror};
+  }
+  function hover(hit,blank){
+    if(!hit&&!preview.visible)return;
+    preview.visible=!!hit;
+    outline.visible=!!(hit&&blank);
+    if(outline.visible){
+      const {anchor,u,v,n}=resolveSheet({...blank,at:hit.at,n:hit.n,dx:0,dy:0,dz:0});
+      blank.points.forEach(([x,y],i)=>{
+        const pos=new V(...anchor).addScaledVector(new V(...u),blank.length*x)
+          .addScaledVector(new V(...v),blank.width*y).addScaledVector(new V(...n),blank.thick);
+        corners.setXYZ(i,pos.x,pos.y,pos.z);
+      });
+      corners.needsUpdate=true;
+      wire.setDrawRange(0,blank.points.length);
+      outline.position.copy(car.rootGroup.position);
+    }
+    if(hit){
+      preview.position.fromArray(hit.at).add(car.rootGroup.position);
+      preview.quaternion.setFromUnitVectors(new V(0,0,1),new V(...hit.n));
+    }
+    redraw();
+  }
+  function pick(e,level) {
+    cast(e);
     const hit=ray.intersectObjects(tray.children,false).find(h=>h.object.userData.part);
     const point=ray.ray.intersectPlane(new THREE.Plane(new V(0,1,0),-(shellY+level*G.cellY+.02)),new V());
     const wheel=ray.intersectObjects(car.wheelMeshes,true)[0]?.object;
-    return {pixel:(cam.right-cam.left)/r.width,body:car.rootGroup.visible&&ray.intersectObject(car.rootGroup,true).length>0,id:hit?.object.userData.part,wheel:car.wheelMeshes.findIndex(w=>w===wheel||w.getObjectById(wheel?.id)),
+    return {pixel:(cam.right-cam.left)/stage.clientWidth,body:car.rootGroup.visible&&ray.intersectObject(car.rootGroup,true).length>0,id:hit?.object.userData.part,wheel:car.wheelMeshes.findIndex(w=>w===wheel||w.getObjectById(wheel?.id)),
       ix:point?Math.round((point.x/fit.x-G.originX)/G.cellX):-1,
       iz:point?Math.round((point.z/fit.z-G.originZ)/G.cellZ):-1};
   }
   function close() {
+    panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
     home.appendChild(renderer.domElement);
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,refresh,pick,resetView,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,refresh,pick,surface,hover,resetView,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;
