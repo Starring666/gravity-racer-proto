@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=212" />
+  <link rel="stylesheet" href="./style.css?v=213" />
   <link rel="stylesheet" href="./tunnel.css?v=183" />
   <script type="importmap">
     {
@@ -631,20 +631,24 @@
   </div>
 
   <section id="wb-overlay" hidden role="dialog" aria-label="改装车间" aria-modal="true">
-    <header><strong><i></i>改装车间</strong><select aria-label="当前赛车"></select>
+    <header><strong><i></i>改装车间</strong><select aria-label="当前赛车"></select><nav></nav>
       <div class="wb-actions">
         <button data-do="undo">撤销</button><button data-do="redo">重做</button>
         <button data-do="cancel">取消</button><button data-do="apply" class="hot">应用到赛车</button>
       </div>
     </header>
-    <nav></nav>
     <main id="wb-stage">
       <div class="wb-stats"></div>
       <div id="wb-pins"></div>
       <div class="wb-hint" aria-live="polite"></div>
       <div class="wb-views"></div>
+      <div class="wb-lift">
+        <button data-do="shell"></button>
+        <input type="range" min="0" max="100" value="0" aria-label="车壳升降">
+        <button data-do="hide">移开车壳</button>
+      </div>
     </main>
-    <aside><div class="wb-inspect"></div></aside>
+    <aside><button data-do="fold" aria-label="收起工具">×</button><div class="wb-inspect"></div></aside>
     <output id="wb-toast" hidden aria-live="polite"></output>
   </section>
 
@@ -652,8 +656,8 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.12</span>
-        <span class="notice-time" id="notice-time">2026-12-26</span>
+        <span class="notice-ver" id="notice-ver">v2.13</span>
+        <span class="notice-time" id="notice-time">2026-12-27</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
       <ul id="notice-list" class="notice-list"></ul>
@@ -661,6 +665,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=212"></script>
+  <script type="module" src="./src/main.js?v=213"></script>
 </body>
 </html>

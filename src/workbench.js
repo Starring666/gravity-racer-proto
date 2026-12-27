@@ -1,10 +1,11 @@
-import {benchView} from './benchView.js?v=212';
+import {benchView} from './benchView.js?v=213';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
   encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=212';
 
 const tools=[
+  ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
   ['wheel','轮轴','M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v6m0 8v6M2 12h6m8 0h6'],
   ['mass','配重','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'],
   ['ext','外装','M3 18l6-6C6 5 13 2 17 3l-4 5 3 3 5-5c2 6-3 11-9 9l-6 6z'],
@@ -69,17 +70,18 @@ export function createWorkbench(options) {
       drafts.set(idx,{build,before:clone(build),undo:[],redo:[]});
     }
     Object.assign(ui,{slot:idx,build:drafts.get(idx).build,targets:[0,1],selected:null,
-      level:0,material:'tungsten',rot:0,mount:'side_r',expanded:true,tab:'wheel',shell:'on'});
+      level:0,material:'tungsten',rot:0,mount:'side_r',expanded:true,tab:'home',shell:'on',scrubbing:false,partial:null});
     slots.value=String(idx);
     fit=viewer.open(cars[idx],getModel(idx),configs[idx]);
     refresh();
   }
   function view(name,shell=ui.shell) {
-    ui.shell=shell;viewer.resetView(name);refresh();
+    ui.partial=null;ui.shell=shell;viewer.resetView(name);refresh();
   }
   function tab(name) {
     ui.tab=name;
-    if(name==='mass')view('top','off');
+    if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
+    else if(name==='mass')view('top','off');
     else if(name==='ext')view('top','on');
     else view('orbit','on');
   }
@@ -87,9 +89,9 @@ export function createWorkbench(options) {
     const uc=ui.build.undercarriage,idx=ui.targets[0],w=uc.wheels[idx];
     const front=idx<2;
     const group=ui.targets.length===2?(front?'front':'rear'):String(idx);
-    const adjust=viewer.detachable?'<div class="wb-grid">'+[['左前','右前'],['左后','右后']].flat().map((label,i)=>button('axle:'+i,label,ui.targets.includes(i)?'chosen':'')).join('')+'</div>'+
-      toggles('axle',{front:'联调前轮',rear:'联调后轮'},group)+
-      '<div class="wb-row">'+button('aim:camber','正视调外倾')+(front?button('aim:toe','俯视调前束'):'')+'</div>'+
+    const adjust=viewer.detachable?
+      toggles('axle',{front:'前轮一起调',rear:'后轮一起调'},group)+
+      '<div class="wb-row">'+button('aim:camber','调外倾',['front','rear'].includes(viewer.view)?'active':'')+(front?button('aim:toe','调前束',viewer.view==='top'?'active':''):'')+'</div>'+
       range(['camberDeg','外倾角',-12,12,.1,'°'],w.camberDeg)+
       '<p>负值让轮顶内收，正值让轮顶外张。角度过大会损失侧向抓地。</p>'+
       (front?range(['toeDeg','前束角',-3.5,3.5,.1,'°'],w.toeDeg)+'<p>从上方看，正值让两轮前端靠拢，负值向外。单轮调整会改变跑偏方向。</p>':'')+
@@ -97,7 +99,7 @@ export function createWorkbench(options) {
       range(['diameterScale','轮胎直径',.84,1.12,.01,'%'],w.diameterScale)+
       (front?range(['liftMm','抬高轮轴',0,2.5,.05,' mm'],w.liftMm):'')+
       button('zero','恢复所选车轮'):'<p>这个导入模型的车轮和车身已经合并，无法单独调角度。仍可调轴面、润滑和配重。</p>';
-    return '<small>01　/　ALIGNMENT</small><h2>轮轴调校</h2>'+adjust+
+    return '<small>01　/　ALIGNMENT</small><h2>'+({front:'前轮',rear:'后轮'}[group]||['左前轮','右前轮','左后轮','右后轮'][idx])+'调校</h2>'+adjust+
       '<hr><b>全车轴面</b>'+range(['polish','抛光程度',0,100,1,' %'],uc.polish)+
       toggles('lube',{none:'干轴',graphite:'石墨',ptfe:'干膜',oil:'油润滑'},uc.lube)+
       '<p>抛光减少轴面摩擦。油润滑起步阻力低，长距离会逐渐沾灰。</p>';
@@ -105,10 +107,11 @@ export function createWorkbench(options) {
   function massPanel() {
     const p=activePart();
     let html='<small>02　/　BALLAST</small><h2>裁切与配重</h2>'+
-      '<p>选材料，再点底盘上的空格。拖动已装零件可移位，红点表示估算重心。</p>'+
-      toggles('level',{0:'下层',1:'上层'},ui.level)+'<div class="wb-grid">'+Object.values(stock).map(m=>button('stock:'+m.id,m.name+' '+m.grams+'g',ui.material===m.id?'active':'')).join('')+'</div>';
+      '<p>选材料，再点底盘上的空格。拖动已装零件可移位，橙点表示估算重心。</p>'+
+      toggles('level',{0:'下层',1:'上层'},ui.level)+'<div class="wb-grid">'+Object.values(stock).map(m=>button('stock:'+m.id,'<i style="--metal:#'+m.colorHex.toString(16).padStart(6,'0')+'"></i>'+m.name+'<span>'+m.grams+' g</span>',ui.material===m.id?'active':'')).join('')+'</div>';
     if(!p)return html+(stock[ui.material].rotatable?button('rotate',ui.rot?'方向 · 横放':'方向 · 纵放'):'')+
       '<p class="wb-tip">钨块适合集中重量，黄铜适合微调。制震块占两层，干冰会在比赛中逐渐减轻。</p>';
+    html='<small>02　/　BALLAST</small><h2>加工配重</h2>'+button('palette','← 选择其他材料');
     const box=partToLocalBox(p);
     html+='<hr>'+row(stock[p.type].name,'<span id="wb-cutmass"></span>');
     if(p.type!=='damper'){
@@ -131,8 +134,8 @@ export function createWorkbench(options) {
     const {type}=ext;
     if(choices[type])html+=toggles('mat',Object.fromEntries(choices[type].map(m=>[m,materials[m].name])),ext.material);
     if(type==='spring_paddle')html+=toggles('expand',{1:'展开检查',0:'收起'},+ui.expanded)+
-      '<p>拖动门板末端的红点可加工轮廓。预紧调至 3 档会多占一格。左右门共用触发方式。</p>'+
-      '<svg id="wb-template" viewBox="0 0 250 100" style="width:100%;background:#f1f3f6;border-radius:10px;touch-action:none;cursor:move"></svg>';
+      '<p>拖动门板末端的橙点可加工轮廓。预紧调至 3 档会多占一格。左右门共用触发方式。</p>'+
+      '<svg id="wb-template" viewBox="0 0 250 100" style="width:100%;background:#101317;border-radius:10px;touch-action:none;cursor:move"></svg>';
     html+=fields[type].map(f=>range(f,ext[f[0]]??(f[0]==='height'?.115:f[0]==='station'?0:1))).join('');
     if(type==='spring_paddle')html+='<b>触发方式</b>'+toggles('trigger',{draft:'尾流',contact:'接近',timed:'2.5 秒'},ext.trigger);
     const mirror=mounts[id].mirror;
@@ -161,11 +164,15 @@ export function createWorkbench(options) {
     }
     if($('#wb-template')) {
       const e=activeExt(),x=22+e.length*244,y=(e.height||.115)*116,h=y*(e.tip||1);
-      $('#wb-template').innerHTML='<path fill="#374452" d="M22 '+(50-y)+'L'+x+' '+(50-h)+'V'+(50+h)+'L22 '+(50+y)+'Z"/><circle cx="22" cy="50" r="5" fill="white"/><circle cx="'+x+'" cy="'+(50-h)+'" r="8" fill="#e63225"/>';
+      $('#wb-template').innerHTML='<path fill="#81909e" d="M22 '+(50-y)+'L'+x+' '+(50-h)+'V'+(50+h)+'L22 '+(50+y)+'Z"/><circle cx="22" cy="50" r="5" fill="white"/><circle cx="'+x+'" cy="'+(50-h)+'" r="8" fill="#ff902d"/>';
     }
   }
   function inspect() {
     $('nav').innerHTML=tools.map(([id,name,path])=>button('tab:'+id,'<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+name,id===ui.tab?'active':'')).join('');
+    const home=ui.tab==='home';
+    root.dataset.tool=ui.tab;
+    $('aside').inert=home;
+    if(home){panel.replaceChildren();viewBar();return}
     const scroll=$('aside').scrollTop;
     const detailsOpen=$('details')?.open;
     panel.innerHTML=({wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
@@ -175,10 +182,13 @@ export function createWorkbench(options) {
     dynamic();viewBar();
   }
   function viewBar() {
-    $('.wb-views').innerHTML=Object.entries({orbit:'立体',top:'俯视',front:'正面',rear:'车尾',side:'侧面'}).map(([k,n])=>button('view:'+k,n,viewer.view===k?'active':'')).join('')+
-      button('shell',({on:'拆壳',lift:'隐藏壳',off:'装壳'})[ui.shell],ui.shell==='on'?'':'chosen');
-    $('.wb-hint').textContent=ui.readOnly?'比赛中仅可查看，回到车库即可改装':ui.tab==='mass'?'点空格安装 · 拖动配重移位 · 红点为重心':ui.tab==='ext'?'点安装位选择部件 · 拖动空白处旋转':
-      ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖红点调角度 · 点轮胎可单独调整':'拖动旋转 · 滚轮缩放 · 点车轮选择';
+    $('.wb-views').innerHTML=Object.entries({orbit:'立体',top:'俯视',front:'车头',rear:'车尾',side:'侧面'}).map(([k,n])=>button('view:'+k,n,viewer.view===k?'active':'')).join('');
+    $('[data-do=shell]').textContent=ui.shell==='on'?'拆开车壳':'装回车壳';
+    $('[data-do=hide]').textContent=ui.shell==='off'?'显示车壳':'移开车壳';
+    $('.wb-hint').textContent=ui.readOnly?'比赛中仅可查看，回到车库即可改装':
+      ui.tab==='home'?(ui.shell==='on'?'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转':'点底盘放配重，点轮胎调校'):
+      ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖配重移位 · 橙点为重心'):ui.tab==='ext'?'点车身安装位选择部件':
+      ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖橙色圆点调角度 · 点轮胎单独调整':'拖动旋转 · 滚轮缩放';
   }
   function axle(k) {
     ui.targets=k==='front'?[0,1]:k==='rear'?[2,3]:[Number(k)];
@@ -205,12 +215,14 @@ export function createWorkbench(options) {
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
+    if(cmd==='fold')return tab('home');
     if(cmd==='tab') {tab(key);$('aside').scrollTop=0;return}
     if(cmd==='view') {
       if(ui.tab==='wheel' && (key==='front'||key==='rear'))ui.targets=key==='front'?[0,1]:[2,3];
       return view(key);
     }
-    if(cmd==='shell')return view(ui.shell==='on'?'orbit':viewer.view==='custom'?'orbit':viewer.view,({on:'lift',lift:'off',off:'on'})[ui.shell]);
+    if(cmd==='shell')return view('orbit',ui.shell==='on'?'lift':'on');
+    if(cmd==='hide')return view('orbit',ui.shell==='off'?'lift':'off');
     if(cmd==='axle')return axle(key);
     if(cmd==='aim')return view(key==='toe'?'top':ui.targets[0]<2?'front':'rear','off');
     if(ui.readOnly)return;
@@ -223,6 +235,7 @@ export function createWorkbench(options) {
       else {ui.material=key;ui.rot=0;if(key==='damper')ui.level=0}
       ui.selected=null;view('top','off');return;
     }
+    if(cmd==='palette'){ui.selected=null;refresh();return}
     if(cmd==='transfer') {
       const other=1-p.iy,next={...p,iy:other};
       if(canPlacePart(ui.build.parts,next,p.id,ui.build.externals).ok)ui.level=other;
@@ -280,11 +293,19 @@ export function createWorkbench(options) {
   }
   root.addEventListener('input',e=>{
     const el=e.target;
+    if(el.matches('.wb-lift input')){
+      if(!ui.scrubbing&&['top','bottom'].includes(viewer.view)){viewer.resetView('orbit');viewBar()}
+      ui.scrubbing=true;viewer.scrub(+el.value/100);return;
+    }
     if(el.dataset.key)input(el,+el.value);
   });
   root.addEventListener('change',e=>{
     gesture=false;
     const el=e.target;
+    if(el.matches('.wb-lift input')){
+      ui.scrubbing=false;ui.partial=+el.value/100;
+      ui.shell=ui.partial?'lift':'on';refresh();return;
+    }
     if(el===slots)setSlot(Number(el.value));
     if(el.hasAttribute('data-mount'))selectMount(el.value);
     if(el.hasAttribute('data-preset')&&el.value)change(()=>{ui.build=clone(WORKBENCH_PRESETS[el.value]);ui.selected=null});
@@ -296,11 +317,17 @@ export function createWorkbench(options) {
   root.addEventListener('pointerdown',e=>{
     gesture=false;
     const template=e.target.closest('#wb-template');
-    if(!template&&!stage.contains(e.target)||e.target.closest('.wb-views'))return;
+    if(!template&&!stage.contains(e.target)||e.target.closest('.wb-views,.wb-lift'))return;
     const pin=e.target.closest('[data-pin]')?.dataset.pin;
     viewer.render(ui,phys);
     const hit=viewer.pick(e,ui.level);
     drag={id:e.pointerId,pin,hit,template,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY};
+    if(ui.tab==='home'&&hit.body&&hit.wheel<0&&!pin&&viewer.view==='orbit')
+      drag.bodyStart=viewer.height;
+    if(pin==='cut'&&activePart()){
+      const p=activePart(),[sx,,sz]=cutDimensions(p),box=partToLocalBox(p);
+      drag.cut={sx,sz,xPerPx:2*hit.pixel*sx/(fit.x*box.wx),zPerPx:2*hit.pixel*sz/(fit.z*box.wz)};
+    }
     if(pin?.startsWith('angle')) {
       drag.idx=Number(pin.slice(-1));
       drag.key=viewer.view==='top'?'toeDeg':'camberDeg';
@@ -313,8 +340,16 @@ export function createWorkbench(options) {
     if(!drag||drag.id!==e.pointerId)return;
     const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;
     if(!d.moved&&Math.hypot(dx,dy)<3)return;
+    if(!d.moved&&d.bodyStart!=null&&Math.abs(dy)>Math.abs(dx))d.lifting=true;
     d.moved=true;
-    if(d.template) {
+    if(d.cut&&!ui.readOnly){
+      const {sx,sz,xPerPx,zPerPx}=d.cut;
+      input($('[data-key=cutX]'),+clamp(sx+dx*xPerPx,.15,1).toFixed(2));
+      input($('[data-key=cutZ]'),+clamp(sz+dy*zPerPx,.15,1).toFixed(2));
+    }else if(d.lifting){
+      ui.scrubbing=true;
+      viewer.scrub(clamp(d.bodyStart-dy/Math.min(205,stage.clientHeight*.32),0,1));
+    }else if(d.template) {
       if(ui.readOnly)return;
       const r=d.template.getBoundingClientRect();
       const length=clamp(((e.clientX-r.left)/r.width*250-22)/244,.35,.85);
@@ -339,12 +374,30 @@ export function createWorkbench(options) {
     }
     d.px=e.clientX;d.py=e.clientY;
   });
-  root.addEventListener('pointercancel',()=>{drag=null;gesture=false});
+  root.addEventListener('pointercancel',()=>{
+    if(ui.scrubbing){ui.scrubbing=false;refresh()}
+    drag=null;gesture=false;
+  });
   root.addEventListener('pointerup',e=>{
     if(!drag||drag.id!==e.pointerId)return;
-    const {pin,moved,template,hit}=drag;
+    const {pin,moved,template,hit,lifting}=drag;
     drag=null;gesture=false;
+    if(lifting){
+      ui.scrubbing=false;ui.partial=null;
+      ui.shell=viewer.height>.5?'lift':'on';refresh();return;
+    }
+    if(pin==='cut')return;
     if(moved||template){if(ui.tab==='mass')inspect();return}
+    if(ui.tab==='home'){
+      if(pin==='shell')return perform('shell');
+      if(pin==='mass')return tab('mass');
+      if(pin==='wheel'||hit.wheel>=0){
+        ui.targets=hit.wheel>=0?[hit.wheel]:[0,1];return tab('wheel');
+      }
+      if(hit.body)return perform('shell');
+      if(ui.shell!=='on'&&hit.ix>=0&&hit.ix<9&&hit.iz>=0&&hit.iz<5)return tab('mass');
+      return;
+    }
     if(pin?.startsWith('wheel'))return axle(pin.slice(-1));
     if(pin && mounts[pin])return selectMount(pin);
     if(ui.tab==='wheel'&&hit.wheel>=0)return axle(hit.wheel);
@@ -359,7 +412,7 @@ export function createWorkbench(options) {
   stage.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
-    if(e.key==='Escape')close(false);
+    if(e.key==='Escape')ui.tab==='home'?close(false):tab('home');
     if((e.ctrlKey||e.metaKey)&&e.key==='z'&&e.target.tagName!=='TEXTAREA'){
       e.preventDefault();perform(e.shiftKey?'redo':'undo');
     }
