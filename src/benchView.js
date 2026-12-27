@@ -1,12 +1,14 @@
+import {mechanism} from './mechanism.js?v=215';
+import {sheetKey} from './jointData.js?v=215';
 import {resolveSheet,MAX_POINTS} from './sheetData.js?v=214';
 import {sheetMesh} from './sheetMesh.js?v=214';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=214';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=214';
+import {buildRapierCar} from './car.js?v=215';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=215';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=214';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=215';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -58,6 +60,44 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   const tween=motion(redraw),pose=tween.pose;
   const slider=stage.querySelector('.wb-lift input');
   const aside=stage.parentNode.querySelector('aside');
+  let rig=null,awake=0,tick=0,quiet=0,held=false,pointer=null,handleRig=null;
+  function clearRig(){
+    rig?.dispose();rig=null;awake=0;held=false;pointer=null;
+  }
+  function wake(){
+    awake=performance.now()+5000;tick=performance.now();quiet=0;redraw();
+  }
+  function resetRig(){
+    rig?.reset();awake=0;held=false;redraw();
+  }
+  function advance(){
+    if(!rig||!awake)return;
+    const now=performance.now();
+    let moving=false;
+    // Fixed substeps keep stiff springs stable even on slower screens.
+    const dt=1/120;
+    tick=Math.max(tick,now-80);
+    while(now-tick>=1000*dt){
+      moving=rig.step(dt)||moving;
+      tick+=1000*dt;
+    }
+    rig.draw();
+    quiet=moving?0:quiet+1;
+    if(quiet>12||now>awake)awake=0;
+    else redraw();
+  }
+  function play(id){
+    if(!rig)return false;
+    const l=rig.links.find(l=>l.conf.id===id);
+    const j=l?.child.path.at(-1)||l?.parent.path?.at(-1)||rig.joints[0];
+    if(!j)return false;
+    if(reduce.matches){
+      j.q=j.q>0?0:Math.min(j.max,.4);rig.receive(rig.snapshot());rig.draw();redraw();
+    }else{
+      j.speed=(j.q>0?-1:1)*(j.slide?2.7:6.8);wake();
+    }
+    return true;
+  }
   const resize=new ResizeObserver(redraw);
   const local=(x,y,z)=>new V(x*fit.x,shellY+y,z*fit.z);
   function open(meta,model,cfg) {
@@ -68,7 +108,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       resize.observe(stage);
       world=new RAPIER.World({x:0,y:0,z:0});
     }
-    panels.removeFromParent();discard(panels,car?.paintMat);
+    clearRig();panels.removeFromParent();discard(panels,car?.paintMat);
     installed=null;arrival=null;outline.visible=preview.visible=false;
     car?.dispose();
     scene.environment=getScene().environment;
@@ -181,6 +221,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     }
   }
   function refresh(ui,phys) {
+    clearRig();const bindings=[];
     const shell=ui.shell;
     const lift=ui.partial??{on:0,lift:1,off:2}[shell];
     const goal={lift,spread:lift<=1&&car.detachable?lift:0,drawer:ui.tab==='home'?0:1,door:ui.expanded&&ui.tab==='ext'&&phys.resolvedExternals.some(e=>e.type==='spring_paddle')?1:0};
@@ -206,15 +247,17 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       if(part.type==='sheet'){
         const key=part.sheet.id+':'+part.mirror;
         next.add(key);
-        const selected=ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing;
+        const connected=ui.tab==='joint'&&ui.build.links.find(l=>l.id===ui.linkId);
+        const selected=(ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing)||
+          !!(connected&&connected.a.key===key&&!ui.kind);
         let node=panels.children.find(n=>n.name===key);
         const stamp=JSON.stringify(part.sheet)+selected;
-        if(node?.userData.stamp===stamp)continue;
+        if(node?.userData.stamp===stamp){bindings.push({part,mesh:node});continue}
         const oldMesh=node?.children[0];
         if(node){panels.remove(node);discard(node,car.paintMat)}
         node=sheetMesh(part,car.paintMat,selected);
         node.name=key;node.userData.stamp=stamp;
-        panels.add(node);
+        panels.add(node);bindings.push({part,mesh:node});
         if(oldMesh&&ui.fold===part.sheet.id&&!reduce.matches){
           const mesh=node.children[0];
           const pivot=new V(-part.sheet.length*part.sheet.pivot[0],-part.sheet.width*part.sheet.pivot[1],0);
@@ -237,6 +280,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       panels.remove(old);discard(old,car.paintMat);
     }
     ui.fold=null;installed=next;
+    if(ui.build.links?.length){
+      rig=mechanism(ui.build,bindings,car.rootGroup,ui.tab==='joint'?ui.linkId:null);
+    }
     redraw();
   }
   const project=v=>{
@@ -252,6 +298,47 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     function line(a,b,color='#ff932e') {
       lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+color+'" stroke-width="2"/>';
     }
+    if(ui.tab==='joint'){
+      const screen=v=>project(v.clone().add(car.rootGroup.position));
+      if(ui.start){
+        const p=screen(new V(...ui.start.at));
+        lines+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="7" stroke="white" fill="#ff9b33" stroke-width="2"/>';
+        if(pointer)line(p,pointer,'#ffbe79');
+      }else if(rig&&!ui.kind){
+        // Keep pointer targets stable through the whole gesture.
+        if(handleRig!==rig){
+          pins.replaceChildren();handleRig=rig;
+          for(const node of rig.nodes.values()){
+            if(!node.path.length||node.joint?.conf.kind==='fixed')continue;
+            const button=document.createElement('button');
+            button.className='wb-pin active joint-handle';
+            button.dataset.pin='joint-'+node.key;
+            button.setAttribute('aria-label',node.joint.slide?'拨动滑块':'拨动转轴');
+            button.innerHTML='<span>'+(node.joint.slide?'↔':'↻')+'</span><em></em>';
+            node.button=button;pins.append(button);
+          }
+        }
+        for(const node of rig.nodes.values()){
+          const btn=node.button;
+          if(!btn)continue;
+          const j=node.joint;
+          const point=node.center.clone().applyQuaternion(node.rot).add(node.pos);
+          const [x,y]=screen(point);
+          btn.hidden=x<10||x>safeW-10||y<34||y>safeH-60;
+          btn.style.left=x+'px';btn.style.top=y+'px';
+          if(j.slide){
+            const [a,b]=screen(point.add(j.axis));
+            const angle=Math.hypot(a-x,b-y)<12?Math.PI/2:Math.atan2(b-y,a-x);
+            btn.firstChild.style.transform='rotate('+angle+'rad)';
+          }
+          const label=btn.lastChild;
+          label.hidden=!held;
+          if(held)label.textContent=j.slide?(j.q*22.1).toFixed(1)+' mm':Math.round(j.q*180/Math.PI)+'°';
+        }
+        return;
+      }
+    }
+    handleRig=null;
     if(ui.tab==='make'&&!ui.placing&&!ui.readOnly){
       const part=phys.resolvedExternals.find(p=>p.sheet?.id===ui.sheetId&&!p.mirror);
       ui.axes={};
@@ -351,6 +438,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const size=renderer.getSize(new THREE.Vector2());
     if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
     const moving=tween.sample();
+    advance();
     const {yaw,pitch,lift,zoom,drawer,spread,door}=pose;
     const portrait=matchMedia('(max-width:720px) and (orientation:portrait)').matches;
     safeW=w-(portrait?0:aside.offsetWidth*drawer);
@@ -477,15 +565,50 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       ix:point?Math.round((point.x/fit.x-G.originX)/G.cellX):-1,
       iz:point?Math.round((point.z/fit.z-G.originZ)/G.cellZ):-1};
   }
+  function roof(){
+    const probe=new THREE.Raycaster(new V(0,6,0),new V(0,-1,0));
+    const h=probe.intersectObject(car.rootGroup,true).find(h=>{
+      if(h.object.userData.sheet||h.object.userData.hardware||!h.face)return false;
+      for(let m=h.object;m;m=m.parent)if(!m.visible)return false;
+      return true;
+    });
+    return [0,(h?.point.y??bounds.max.y)-shellY,0];
+  }
+  function trace(e){
+    const r=stage.getBoundingClientRect();
+    pointer=[e.clientX-r.left,e.clientY-r.top];redraw();
+  }
+  function grab(hit,pin){
+    if(!rig)return;
+    const key=pin?.startsWith('joint-')?pin.slice(6):hit?.sheet?sheetKey(hit.sheet,hit.mirror):null;
+    const node=rig.nodes.get(key);
+    if(!node)return;
+    const point=pin?node.center.clone().applyQuaternion(node.rot).add(node.pos):new V(...hit.at);
+    const g=rig.grab(key,point);
+    if(!g)return;
+    const a=project(point),b=project(point.clone().add(g.axis));
+    const x=b[0]-a[0],y=b[1]-a[1],length=Math.hypot(x,y);
+    held=true;
+    const factor=1/Math.max(length,g.slide?75:45);
+    return {...g,x:length<12?0:x/length*factor,y:length<12?-factor:y/length*factor};
+  }
+  function pull(value){
+    if(!held)return;
+    rig.pull(value);wake();
+  }
+  function release(rate=0){
+    if(!held)return;
+    rig.release(rate);held=false;wake();
+  }
   function close() {
-    panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
+    clearRig();panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
     home.appendChild(renderer.domElement);
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,refresh,pick,surface,hover,resetView,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,refresh,pick,surface,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

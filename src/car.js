@@ -1,11 +1,12 @@
+import {mechanism} from './mechanism.js?v=215';
 import {sheetMesh} from './sheetMesh.js?v=214';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=214';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=214';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=215';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=215';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1565,7 +1566,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
   const bayFit={x:profile.length/3.32,z:profile.width/1.56};
   const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
-  const hasAeroSurfaces=wbPhys?.resolvedExternals.some(r=>r.downforceCoef);
+  const linkedParts=[];
+  let movingDrag=0;
   const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
@@ -1658,8 +1660,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const basis=a=>new THREE.Vector3(a[0],a[1],re.mirror?-a[2]:a[2]);
         const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
           basis(re.u).multiplyScalar(re.mirror?-1:1),basis(re.v),basis(re.n)));
-        world.createCollider(RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
+        const col=world.createCollider(RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
           .setTranslation(re.x,re.y,re.z).setRotation(rotation).setMass(re.rapierMass).setCollisionGroups(0),body);
+        linkedParts.push({part:re,mesh:visual,col});
         wbStaticMassSum+=re.rapierMass;
         continue;
       }
@@ -1684,6 +1687,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
+  const mechanismRig=config.workbenchBuild?.links?.length?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
+  const hasAeroSurfaces=mechanismRig||wbPhys?.resolvedExternals.some(r=>r.downforceCoef);
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
 
@@ -2197,6 +2202,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let compoundWearRate = config.wheel === 'ceramic' ? 1.35 : config.wheel === 'monster' ? 0.65 : 1.0;
 
   function syncPose(alpha = 1.0, dt = 1 / 60) {
+    mechanismRig?.draw();
     interpPos.lerpVectors(prevPos, currPos, alpha);
     interpQuat.slerpQuaternions(prevQuat, currQuat, alpha);
 
@@ -2265,6 +2271,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   function applyRemoteSnapshot(s) {
     if (!s || !Array.isArray(s.p) || !Array.isArray(s.q)) return;
+    mechanismRig?.receive(s.joints);
     remoteTargetPos.set(s.p[0], s.p[1], s.p[2]);
     remoteTargetQuat.set(s.q[0], s.q[1], s.q[2], s.q[3]).normalize();
     if (Array.isArray(s.v)) remoteVel.set(s.v[0], s.v[1], s.v[2]);
@@ -2329,6 +2336,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       visualQuat.slerp(remoteTargetQuat, smRot);
     }
 
+    mechanismRig?.draw();
     rootGroup.position.copy(visualPos);
     rootGroup.quaternion.copy(visualQuat);
     updateDraft?.(stepDt, draftStrength, _telOut.speedKmh);
@@ -2396,6 +2404,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(qThree);
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
+    if(mechanismRig&&dt>0)movingDrag=mechanismRig.race(dt,vLin,qThree);
     // 1. Melting Ice Mass Update (both legacy mod & individual Workbench Dry Ice blocks!)
     let iceRemain = 1;
     let dynIceTotal = 0;
@@ -2936,7 +2945,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const airGroundMult = groundedCount === 0
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
-      const wbAeroDragMult = wbPhys ? (1.0 + wbPhys.aeroDragDelta * 1.45) : 1.0;
+      const wbAeroDragMult = wbPhys ? (1.0 + (wbPhys.aeroDragDelta+movingDrag) * 1.45) : 1.0;
       const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
       // 随胎耗减弱尾流效应（胎耗越高，尾流减阻与前推吸力最多衰减 72%，无法靠残胎硬蹭尾流！）
       const wearLossAero = 1.0 - tireWear;
@@ -3685,7 +3694,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   return {
     body,
-    rootGroup,paintMat,
+    rootGroup,paintMat,mechanismRig,
     wheelMeshes,
     wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),
@@ -3752,6 +3761,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       } catch {}
     },
     dispose() {
+      mechanismRig?.dispose();
       const disposeObj = (obj) => {
         obj.traverse((child) => {
           if (child.isMesh && !child.userData.facetShared) {

@@ -3508,3 +3508,20 @@ body.mp-online.mp-racing #btn-workbench { display: none !important; }
 @media(max-width:720px){#wb-overlay nav svg{display:none}}
 @media(max-width:620px) and (orientation:landscape){#wb-overlay header select{max-width:12vw}#wb-overlay nav button{padding-inline:2px}}
 #sheet-drawing [data-pivot]{cursor:move}
+
+#wb-overlay[data-tool=joint] .wb-lift{display:none}
+#wb-overlay[data-tool=joint] .wb-inspect{gap:12px}
+.joint-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#wb-overlay .joint-grid button{display:grid;gap:3px;justify-items:center}
+.joint-grid span{font-size:11px;color:var(--dim)}
+.joint-grid svg,.joint-guide svg{width:24px;height:24px;stroke:var(--orange);stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:1.6}
+.joint-guide{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px;padding:16px;background:#ffa34f11;border-radius:12px}
+.joint-guide p{grid-column:1/-1}
+#wb-overlay .wb-pin.joint-handle{cursor:grab;width:29px;height:29px;padding:0;border:2px solid #fff;box-shadow:0 0 0 5px #ff993929}
+#wb-overlay .wb-pin.joint-handle:active{cursor:grabbing}
+#wb-overlay nav button{padding-inline:.8vw}
+@media(max-width:1240px){#wb-overlay nav button{padding-inline:.5vw}}
+@media(max-width:970px){#wb-overlay nav svg{display:none}}
+@media(max-width:690px) and (orientation:landscape){#wb-overlay header{gap:2px;padding-inline:3px}#wb-overlay nav button{padding-inline:2px}#wb-overlay .wb-actions{gap:1px}}
+.joint-handle span{display:block}
+.joint-handle em{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);font:600 12px/1.6 monospace;color:white;border-radius:6px;padding:2px 7px;background:#111419e6;pointer-events:none}

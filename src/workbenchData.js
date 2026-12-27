@@ -1,3 +1,4 @@
+import {copyLinks} from './jointData.js?v=215';
 import {copySheets,resolveSheet} from './sheetData.js?v=214';
 /**
  * Engineering Workbench v2.0 — Complete Physical Chassis Bay, Undercarriage Mechanics & Custom External Fabrication
@@ -734,6 +735,7 @@ export function nextPartId() {
 
 export function cloneWorkbenchBuild(build) {
   if (!build) return null;
+  const sheets=copySheets(build.sheets)||[];
   return {
     version: 2,
     rulesMode: build.rulesMode === 'sandbox' ? 'sandbox' : 'regulation',
@@ -751,7 +753,7 @@ export function cloneWorkbenchBuild(build) {
         }))
       : [],
     undercarriage: normalizeUndercarriage(build.undercarriage),
-    sheets: copySheets(build.sheets) || [],
+    sheets,links:copyLinks(build.links,sheets)||[],
     externals: Array.isArray(build.externals)
       ? build.externals.map((e) => ({ ...e }))
       : [],
@@ -906,7 +908,7 @@ export function encodeBlueprint(build) {
     r: build.rulesMode === 'sandbox' ? 1 : 0,
     p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0]),
     u: [u.polish, u.lube, u.wheels.map((w) => [w.toeDeg, w.camberDeg, w.liftMm, w.treadWidth, w.diameterScale])],
-    f: build.sheets || [],
+    f: build.sheets || [],j:build.links||[],
     e: (build.externals || []).map((x) => ({ ...x })),
   };
   try {
@@ -925,6 +927,8 @@ export function decodeBlueprint(code) {
     if (!obj || !Array.isArray(obj.p)) return null;
     const sheets=copySheets(obj.f);
     if(!sheets)return null;
+    const links=copyLinks(obj.j,sheets);
+    if(!links)return null;
     const externals = [];
     if (Array.isArray(obj.e)) {
       for (const ex of obj.e) {
@@ -962,7 +966,7 @@ export function decodeBlueprint(code) {
       presetName: '导入蓝图',
       parts,
       undercarriage: uc,
-      sheets,
+      sheets,links,
       externals,
     };
   } catch {
