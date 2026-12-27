@@ -1,0 +1,46 @@
+// Run with await import('./tests/pitSetup.mjs') on the loaded local game page.
+// Advance only the pit state machine. The test owns its world and car.
+import * as THREE from 'three';
+import RAPIER from 'rapier3d';
+import {buildRapierCar} from '../src/car.js?v=221';
+
+const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
+const spline={
+  isLoop:true, sample:s=>({s,pos:new V(s,0,0),T,U,R}),findNearestS:p=>p.x,
+  pitZone:{guideStart:50,entryStart:60,laneStart:75,laneEnd:130,exitEnd:150,
+    fastLaneOffset:2,boxLaneOffset:5,dividerOffset:4,stopDur:2,boxes:[{carIdx:0,centerS:100}]}
+};
+const world=new RAPIER.World({x:0,y:-42,z:0});
+const cfg={wheel:'standard',mods:['doors','spoiler'],weightMass:2,comX:0,comY:.05,comZ:0};
+const car=buildRapierCar(cfg,spline.sample(0),new THREE.Scene(),world,RAPIER,0);
+const motion={position:new V(),velocity:new V()};
+let tick=0;
+function step(s){
+  motion.position.set(s,.22,s===100?8:0);
+  car.applyForces(1/120,tick++/120,{},spline.sample(s),3,.6,spline,motion,[],false);
+}
+export const results=[];
+function stop(change,seconds,kind){
+  car.setLiveCom(.43,.25,.11);
+  car.setNextPitSetup({enabled:true,...car.getInstalledSetup(),...change});
+  const estimate=car.getPitPlan().extra;
+  car.requestPit(true);
+  for(const s of [55,76,96,100])step(s);
+  car.setLiveCom(-.35,.18,-.09);
+  for(let i=0;i<400 && car.getPitState()==='stopping';i++)step(100);
+  const flag=car.consumePitSwapFlag();
+  if(car.pitDuration!==seconds || estimate+2!==seconds || flag!==kind)
+    throw Error(JSON.stringify({change,estimate,actual:car.pitDuration,flag}));
+  results.push([flag,car.pitDuration]);
+  step(10);
+}
+try{
+  stop({},2,'renew');
+  stop({wheel:'ceramic'},2,'tire');
+  stop({mods:['spoiler','doors']},2,'renew');
+  stop({mods:['ice'],weightMass:4,comY:.2},3,'setup');
+  stop({wheel:'monster'},2,'tire');
+  const installed=car.getInstalledSetup();
+  if(installed.comY!==.2 || installed.weightMass!==4 || installed.mods.join()!=='ice')
+    throw Error('Tyre change overwrote installed setup');
+}finally{car.dispose();world.free()}

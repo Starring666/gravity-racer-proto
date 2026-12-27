@@ -2111,22 +2111,34 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let nextPitSetup = null;
   let pitSwapJustDone = null; // null | 'tire' | 'setup'
 
-  function needsExtraSwapTime(setup) {
-    if (!setup || !setup.enabled) return false;
-    // 仅更换轮胎种类（wheel）属于正常换胎，不需要额外 +1.0s！
-    // 只有调整了配重质量、重心坐标或改装件时才增加 +1.0s 技师改装时间
-    if (setup.weightMass !== undefined && Math.abs(setup.weightMass - curWeightMass) > 1e-3) return true;
-    if (setup.comX !== undefined && Math.abs(setup.comX - curComX) > 1e-3) return true;
-    if (setup.comY !== undefined && Math.abs(setup.comY - curComY) > 1e-3) return true;
-    if (setup.comZ !== undefined && Math.abs(setup.comZ - curComZ) > 1e-3) return true;
-    if (Array.isArray(setup.mods)) {
-      const nextMods = compatibleMods(setup.mods);
-      if (nextMods.length !== activeMods.length) return true;
-      for (let i = 0; i < nextMods.length; i++) {
-        if (nextMods[i] !== activeMods[i]) return true;
+  // The adjustable ballast moves every frame. Compare only with the last
+  // installed static setup, never with an AI/manual live position.
+  const installedCom = {comX:config.comX,comY:config.comY,comZ:config.comZ};
+  let servicePlan = null;
+  function installedSetup(){
+    return {...installedCom,weightMass:curWeightMass,mods:activeMods.slice(),wheel:curWheelId};
+  }
+  function planService(setup = nextPitSetup){
+    const changes=[], patch={};
+    if(setup?.enabled){
+      if(setup.wheel && WHEELS[setup.wheel]) patch.wheel=setup.wheel;
+      if(Number.isFinite(setup.weightMass) && Math.abs(setup.weightMass-curWeightMass)>1e-3){
+        changes.push('配重');patch.weightMass=setup.weightMass;
+      }
+      for(const key of Object.keys(installedCom)){
+        if(Number.isFinite(setup[key]) && Math.abs(setup[key]-installedCom[key])>1e-3){
+          if(!changes.includes('重心')) changes.push('重心');
+          patch[key]=setup[key];
+        }
+      }
+      if(Array.isArray(setup.mods)){
+        const mods=compatibleMods(setup.mods);
+        if([...mods].sort().join()!==[...activeMods].sort().join()){
+          changes.push('改装件');patch.mods=mods;
+        }
       }
     }
-    return false;
+    return {setup,patch,changes,extra:changes.length?1:0};
   }
 
   function setLiveCom(x, y, z) {
@@ -3407,7 +3419,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         } else if (pitState === 'pulling_in' && (distToBox <= 0.55 || pitPhaseTimer > 2.0)) {
           pitState = 'stopping';
           // 仅更换轮胎种类不额外加时；改动配重/质心/改装件才额外 +1.0s！
-          const extraSwapTime = needsExtraSwapTime(nextPitSetup) ? 1.0 : 0.0;
+          servicePlan = planService();
+          const extraSwapTime = servicePlan.extra;
           pitStopDuration = pz.stopDur + extraSwapTime;
           pitStopTimer = pitStopDuration;
           pitPhaseTimer = 0;
@@ -3492,17 +3505,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
               // 若开启了进站预配（仅换胎 0s 加时 / 改配重或改装件 +1.0s），在此瞬间热切换（零 WASM 碰撞体增删！）
-              if (nextPitSetup && nextPitSetup.enabled) {
-                const isSetupSwap = needsExtraSwapTime(nextPitSetup);
-                const wheelChanged = !!(nextPitSetup.wheel && WHEELS[nextPitSetup.wheel] && nextPitSetup.wheel !== curWheelId);
-                applyLiveSetup(nextPitSetup, raceTime, springFiredRef);
-                nextPitSetup.enabled = false;
-                if (isSetupSwap) {
-                  pitSwapJustDone = 'setup';
-                } else if (wheelChanged) {
-                  pitSwapJustDone = 'tire';
-                }
+              // Freeze the work order at box entry. Edits made during
+              // service are for the next stop and cannot change this bill.
+              if (servicePlan?.setup?.enabled) {
+                const {setup,patch,extra}=servicePlan;
+                const wheelChanged=patch.wheel && patch.wheel!==curWheelId;
+                for(const key of Object.keys(installedCom)) if(key in patch) installedCom[key]=patch[key];
+                if(extra || wheelChanged) applyLiveSetup(patch, raceTime, springFiredRef);
+                if(nextPitSetup===setup) nextPitSetup.enabled=false;
+                pitSwapJustDone=extra?'setup':wheelChanged?'tire':'renew';
               }
+              servicePlan=null;
 
               // F1 真实「安全放行（Safe Release）」棒棒糖检测：
               // 收紧为真正会侧面相撞的 (-7.5m..+3.8m) 窗口、最长按住 0.40s，既防硬插又绝不人为拉开大差距！
@@ -3756,7 +3769,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (Array.isArray(setup.mods)) next.mods = [...setup.mods];
       nextPitSetup = next;
     },
-    getNextPitSetup: () => nextPitSetup,
+    getNextPitSetup: () => servicePlan ? servicePlan.setup : nextPitSetup,
+    getInstalledSetup: installedSetup,
+    getPitPlan: planService,
+    hasPendingSetup: () => !!nextPitSetup?.enabled,
+    syncInstalledSetup(setup){
+      for(const key of Object.keys(installedCom)) installedCom[key]=setup[key];
+      applyLiveSetup(setup,0,null);
+    },
     consumePitSwapFlag() {
       const f = pitSwapJustDone;
       pitSwapJustDone = null;
