@@ -1,5 +1,6 @@
-import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=215';
-import {newSheet} from './sheetData.js?v=214';
+import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=216';
+import {assembly} from './alignment.js?v=216';
+import {newSheet} from './sheetData.js?v=216';
 
 export const activeLink=ui=>ui.build.links?.find(l=>l.id===ui.linkId);
 const tools={
@@ -15,7 +16,7 @@ const icons={
 };
 export function linkHint(ui){
   if(ui.kind)return ui.start?'再点车身或另一块板，确定第二端':'先点一块板，或从板上拖到另一端';
-  return ui.build.links.length?'拖板件或橙点试动 · 拖空白处旋转':'先选连接方式，再点两个位置';
+  return ui.build.links.length?'点连接选中 · 拖板件或橙点试动':'先选连接方式，再点两个位置';
 }
 function title(ui,key){
   if(key==='body')return '车身';
@@ -34,10 +35,21 @@ export function jointPanel(ui,{button,toggles,range}){
       '<p>'+({hinge:'第一点是轴心。两点连线也可以用作转轴方向。',slide:'滑轨默认顺着两点连线，也可改成前后、左右或上下。',spring:'两端可以装在不同板件上。没有主连接时，第一块板会沿弹簧方向滑动。',bearing:'第一点是轴心。轴承不设角度限位。',rod:'建议先装两条滑轨或转轴。连杆会尽量保持两端间距。',fixed:'第一块板会跟着第二个部件一起运动。'})[ui.kind]+'</p>'+
       button('jointCancel','取消连接');
   }
-  if(links.length)html+='<div class="wb-row">'+button('jointPlay','拨一下','hot')+button('jointZero','回到原位')+'</div>';
+  if(p){
+    html+='<select id="joint-list" aria-label="已装连接">'+links.map((l,i)=>'<option value="'+l.id+'" '+(l===p?'selected':'')+'>'+(i+1)+' · '+jointNames[l.kind]+'　'+title(ui,l.a.key)+' → '+title(ui,l.b.key)+'</option>').join('')+'</select>';
+    const group=assembly(links,p);
+    const locked=ui.build.sheets.filter(v=>group.sheets.has(v.id)).every(v=>v.locked);
+    if(ui.removing===p.id){
+      return html+'<p>选中组包含 '+group.links.length+' 条连接和 '+group.sheets.size+' 块原板。其他独立机构会保留。</p>'+
+        button('jointStrip','只拆这组连接，保留板件')+button('jointErase','连同这组板件一起拆','danger')+button('jointBack','取消');
+    }
+    html+='<div class="joint-actions">'+button('jointRemove','删除此连接','danger')+button('jointGroup','拆整组')+
+      button('jointLock',locked?'位置已锁定':'锁定位置',locked?'active':'')+button('jointMirror',p.twin?'取消同步':'整组镜像',p.twin?'active':'')+'</div>'+
+      '<div class="wb-row">'+button('jointPlay','拨一下','hot')+button('jointZero','复位')+button('jointRewire','重选两端')+'</div>';
+    if(p.twin)html+='<p>左右参数同步。删除仅移除选中的一条连接。</p>';
+  }
   html+='<div class="joint-grid">'+Object.keys(tools).map(k=>button('jointTool:'+k,icon(k)+'<b>'+jointNames[k]+'</b><span>'+tools[k]+'</span>')).join('')+'</div>';
   if(!links.length)return html+'<p>选连接方式，再从板件拖到车身或另一块板。完成后直接用手拨动。</p>'+button('jointDemo','添加双滑轨示例');
-  html+='<select id="joint-list" aria-label="已装连接">'+links.map((l,i)=>'<option value="'+l.id+'" '+(l===p?'selected':'')+'>'+(i+1)+' · '+jointNames[l.kind]+'　'+title(ui,l.a.key)+' → '+title(ui,l.b.key)+'</option>').join('')+'</select>';
   if(!p)return html;
   const kind=p.kind;
   if(primary(kind)&&kind!=='fixed'){
@@ -48,7 +60,7 @@ export function jointPanel(ui,{button,toggles,range}){
   if(kind==='spring')html+=range(['stiffness','弹簧硬度',1,100,1,''],p.stiffness)+range(['rest','自然长度比',.45,1.55,.01,'%'],p.rest);
   if(kind!=='fixed'&&kind!=='rod')html+=range(['damping','阻尼',0,100,1,''],p.damping);
   if(kind==='rod')html+='<p>连杆负责传力。两端都固定时，先给板件安装转轴或滑轨。</p>';
-  return html+'<div class="wb-row">'+button('jointRewire','重选两端')+button('jointRemove','拆下连接')+'</div>';
+  return html;
 }
 
 // This is an ordinary editable assembly, including the two independent guides.

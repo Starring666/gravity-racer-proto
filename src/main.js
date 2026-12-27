@@ -2,21 +2,21 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=215';
+import { createTunnel } from './tunnel.js?v=216';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=211';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=215';
-import { GhostSystem } from './ghost.js?v=215';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=216';
+import { GhostSystem } from './ghost.js?v=216';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=215';
+import { LATEST_BUILD } from './changelog.js?v=216';
 import { createF1Strategist } from './ai_strategist.js?v=180';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
-import { createWorkbench } from './workbench.js?v=215';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=215';
+import { createWorkbench } from './workbench.js?v=216';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=216';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,

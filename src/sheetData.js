@@ -69,6 +69,7 @@ export function copySheets(list){
     ids.add(p.id);
     const item={id:p.id,mat:p.mat,pivot:p.pivot.slice(),at:p.at.slice(),n:p.n.slice(),points:p.points.map(v=>v.slice()),mirror:p.mirror,finish:p.finish,color:p.color};
     for(const [key] of dimensions)item[key]=p[key];
+    if(p.locked)item.locked=true;
     out.push(item);
   }
   return out;

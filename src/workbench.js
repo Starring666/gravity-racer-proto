@@ -1,12 +1,13 @@
-import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=215';
-import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=215';
-import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=214';
-import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=214';
-import {benchView} from './benchView.js?v=215';
+import {assembly,reflectedAssembly} from './alignment.js?v=216';
+import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=216';
+import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=216';
+import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=216';
+import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=216';
+import {benchView} from './benchView.js?v=216';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=215';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=216';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -39,7 +40,7 @@ export function createWorkbench(options) {
   const root=document.querySelector('#wb-overlay'), $=s=>root.querySelector(s);
   const panel=$('.wb-inspect'),stage=$('#wb-stage'),slots=$('select');
   const viewer=benchView({...options,stage});
-  const ui={names};
+  const ui={names,snap:true};
   const drafts=new Map();
   let opened=false,fit,phys,drag,toastTimer,gesture,revision=0;
   const activePart=()=>ui.build.parts.find(p=>p.id===ui.selected);
@@ -66,7 +67,8 @@ export function createWorkbench(options) {
       const available=framesFor(ui.build.sheets);
       ui.build.links=ui.build.links.filter(l=>available.has(l.a.key)&&(l.b.key==='body'||available.has(l.b.key)));
     }
-    if(!activeLink(ui))ui.linkId=ui.build.links.at(-1)?.id;
+    for(const l of ui.build.links)if(l.twin&&!ui.build.links.some(t=>t.id===l.twin))delete l.twin;
+    if(!activeLink(ui)){ui.removing=null;ui.linkId=ui.build.links.at(-1)?.id}
     phys=computeBuildPhysics(ui.build,fit);
     viewer.refresh(ui,phys);
     const stats=[['模型质量',phys.totalGrams.toFixed(1)+' g'],['前轴配重',phys.frontPct.toFixed(1)+'%'],['滚阻系数比',phys.avgRollDragMult.toFixed(2)+'×']];
@@ -74,7 +76,7 @@ export function createWorkbench(options) {
     $('[data-do="undo"]').disabled=!state().undo.length;
     $('[data-do="redo"]').disabled=!state().redo.length;
     if(ui.tab==='make'&&!current(ui)&&!ui.placing)selectSheet(ui.build.sheets?.[0]?.id);
-    if(redraw)inspect();
+    if(redraw){viewer.clearSnap();inspect()}
   }
   function setSlot(idx) {
     if(gesture)gesture=null;
@@ -83,7 +85,7 @@ export function createWorkbench(options) {
       drafts.set(idx,{build,before:clone(build),undo:[],redo:[]});
     }
     Object.assign(ui,{slot:idx,build:drafts.get(idx).build,targets:[0,1],selected:null,
-      start:null,kind:null,rewire:null,linkId:null,
+      start:null,kind:null,rewire:null,linkId:null,removing:null,
       sheetMat:'carbon',form:'rect',placing:!drafts.get(idx).build.sheets.length,
       sheetId:drafts.get(idx).build.sheets[0]?.id,vertex:null,copy:null,paint:'#'+cars[idx].paintColor.toString(16).padStart(6,'0'),
       level:0,material:'tungsten',rot:0,mount:'side_r',expanded:true,tab:'home',shell:'on',scrubbing:false,partial:null});
@@ -95,7 +97,7 @@ export function createWorkbench(options) {
     ui.partial=null;ui.shell=shell;viewer.resetView(name);refresh();
   }
   function tab(name) {
-    ui.tab=name;ui.start=ui.kind=ui.rewire=null;
+    ui.tab=name;ui.removing=null;ui.start=ui.kind=ui.rewire=null;
     if(name==='make'&&!current(ui))ui.placing=true;
     if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
     else if(name==='mass')view('top','off');
@@ -198,14 +200,22 @@ export function createWorkbench(options) {
     if(ui.readOnly)panel.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);
     $('aside').scrollTop=scroll;
     dynamic();viewBar();
+    if(ui.tab==='make'&&current(ui)?.locked&&!ui.placing){
+      for(const el of panel.querySelectorAll('[data-key],[data-do=fabReset],[data-do=fabStand],[data-do=fabRemovePoint],[data-do=fabCenter]'))el.disabled=true;
+    }
   }
   function viewBar() {
+    const snap=$('#wb-snap');
+    snap.classList.toggle('active',ui.snap);
+    snap.setAttribute('aria-pressed',String(ui.snap));
+    snap.textContent=ui.snap?'◎ 吸附开':'○ 吸附关';
     $('.wb-views').innerHTML=Object.entries({orbit:'立体',top:'俯视',front:'车头',rear:'车尾',side:'侧面',...(['make','joint'].includes(ui.tab)?{bottom:'车底'}:{})}).map(([k,n])=>button('view:'+k,n,viewer.view===k?'active':'')).join('');
     $('[data-do=shell]').textContent=ui.shell==='on'?'拆开车壳':'装回车壳';
     $('[data-do=hide]').textContent=ui.shell==='off'?'显示车壳':'移开车壳';
     $('.wb-hint').textContent=ui.readOnly?'比赛中仅可查看，回到车库即可改装':
       ui.tab==='home'?(ui.shell==='on'?'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转':'点底盘放配重，点轮胎调校'):
       ui.tab==='joint'?linkHint(ui):
+      ui.tab==='make'&&current(ui)?.locked&&!ui.placing?'位置已锁定 · 解锁后可移动和裁切':
       ui.tab==='make'?(ui.placing?'点车身放板材 · 拖空白处旋转':'拖板件移位 · 拖长宽手柄缩放') :
       ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖配重移位 · 橙点为重心'):ui.tab==='ext'?'点车身安装位选择部件':
       ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖橙色圆点调角度 · 点轮胎单独调整':'拖动旋转 · 滚轮缩放';
@@ -243,7 +253,7 @@ export function createWorkbench(options) {
     if(!hit)return toast('请点车身或已安装板件的表面');
     if((ui.build.sheets?.length||0)>=MAX_SHEETS)return toast('每车最多 '+MAX_SHEETS+' 块原件');
     const id=nextPartId();
-    const piece=ui.copy?{...structuredClone(ui.copy),id,at:hit.at,n:hit.n,dx:0,dy:0,dz:0}:newSheet(id,mat,ui.form,hit);
+    const piece=ui.copy?{...structuredClone(ui.copy),locked:false,id,at:hit.at,n:hit.n,dx:0,dy:0,dz:0}:newSheet(id,mat,ui.form,hit);
     change(()=>{(ui.build.sheets??=[]).push(piece);selectSheet(id)});
   }
   function fabrication(cmd,key){
@@ -256,8 +266,19 @@ export function createWorkbench(options) {
     if(cmd==='fabForm'){ui.form=key;inspect();return}
     if(cmd==='fabMat'&&(ui.placing||!p)){ui.sheetMat=key;inspect();return}
     if(!p)return;
+    if(cmd==='fabLock')return change(()=>p.locked=!p.locked);
+    if(cmd==='fabCenter'){
+      if(p.mirror)return toast('先关闭左右镜像，避免两块板重叠');
+      if(p.locked)return;
+      if(Math.abs(p.n[2])>.75)return toast('侧面板件请用左右镜像，居中会埋进车身');
+      const aligned=viewer.centerSheet(p);
+      if(!aligned)return toast('中线没有可安装的表面');
+      return change(()=>Object.assign(p,aligned,{dz:0}));
+    }
+    if(cmd==='fabMirror'&&p.mirror&&ui.build.links.some(l=>[l.a.key,l.b.key].includes(p.id+':true')))
+      return toast('镜像板仍有连接，请先在机构里删除对应连接');
     if(cmd==='fabMirror'&&!p.mirror&&Math.abs(p.at[2]+p.dz)<.03)
-      toast('安装点靠近中线，镜像可能重叠。可拖向车侧调整。');
+      return toast('板件已在中线，请先移到一侧再镜像');
     if(cmd==='fabRemovePoint'){
       const next=p.points.filter((_,i)=>i!==ui.vertex);
       if(!validOutline(next))return toast('请保留至少三个点，轮廓线不能交叉');
@@ -296,8 +317,40 @@ export function createWorkbench(options) {
       change(()=>{ui.linkId=example(ui.build,roof,nextPartId);viewer.resetView('top')});
       viewer.play(ui.linkId);return;
     }
-    if(cmd==='jointAxis'&&p)return change(()=>p.axis=key);
-    if(cmd==='jointRemove'&&p)return change(()=>ui.build.links=links.filter(l=>l!==p));
+    const group=p?assembly(links,p):null;
+    if(cmd==='jointGroup'||cmd==='jointBack'){
+      ui.removing=cmd==='jointGroup'?p.id:null;inspect();$('aside').scrollTop=0;return;
+    }
+    if(cmd==='jointLock'&&p){
+      const boards=ui.build.sheets.filter(v=>group.sheets.has(v.id));
+      const lock=!boards.every(v=>v.locked);
+      change(()=>{for(const board of boards)board.locked=lock});
+      return toast(lock?'整组安装位置已锁定，仍可拨动':'已解锁板件位置');
+    }
+    if(cmd==='jointMirror'&&p){
+      if(p.twin){
+        change(()=>{for(const l of group.links)delete l.twin});
+        return toast('已解除参数同步，保留两侧连接');
+      }
+      const result=reflectedAssembly(ui.build,p,nextPartId);
+      if(result.error)return toast(result.error);
+      change(()=>{ui.build.sheets=result.sheets;ui.build.links=result.links});
+      return toast('已镜像 '+result.count+' 条连接，左右参数同步');
+    }
+    if(cmd==='jointAxis'&&p)return change(()=>{
+      for(const l of links)if(l===p||l.id===p.twin)l.axis=key;
+    });
+    if(['jointStrip','jointErase','jointRemove'].includes(cmd)&&p){
+      const removing=cmd==='jointRemove'?[p]:group.links;
+      change(()=>{
+        ui.build.links=links.filter(l=>!removing.includes(l));ui.removing=null;
+        if(cmd==='jointErase')ui.build.sheets=ui.build.sheets.filter(v=>!group.sheets.has(v.id));
+      });
+      $('aside').scrollTop=0;
+      return toast('已拆下 '+removing.length+' 条连接'+(cmd==='jointErase'?'和相关板件':'，板件保留')+' · 可撤销');
+    }
+    if(cmd==='jointRewire'&&ui.build.sheets.some(v=>v.locked&&group.sheets.has(v.id)))return toast('请先解锁这一组的安装位置');
+    if(cmd==='jointRewire'&&p?.twin)return toast('先解除镜像同步，再单独重选安装点');
     if(cmd==='jointTool'||cmd==='jointRewire'||cmd==='jointCancel'){
       ui.rewire=cmd==='jointRewire'?p:null;
       ui.kind=ui.rewire?.kind||key;ui.start=null;
@@ -327,6 +380,7 @@ export function createWorkbench(options) {
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
+    if(cmd==='snap'){ui.snap=!ui.snap;viewer.clearSnap();viewer.hover(null);inspect();return}
     if(cmd==='fold')return tab('home');
     if(cmd==='tab') {tab(key);$('aside').scrollTop=0;return}
     if(cmd==='view') {
@@ -343,7 +397,7 @@ export function createWorkbench(options) {
     if(cmd==='undo'||cmd==='redo') {
       if(!s[cmd].length)return;
       s[cmd==='undo'?'redo':'undo'].push(clone(ui.build));ui.build=s[cmd].pop();ui.selected=null;
-      ui.kind=ui.start=ui.rewire=null;
+      ui.removing=ui.kind=ui.start=ui.rewire=null;
       if(ui.tab==='make')selectSheet(current(ui)?.id||ui.build.sheets.at(-1)?.id);
       refresh();return;
     }
@@ -397,7 +451,10 @@ export function createWorkbench(options) {
       if(!check.ok){toast(check.reason);return false}
     }
     if(!gesture){remember();gesture=true}
-    if(ui.tab==='joint')activeLink(ui)[key]=value;
+    if(ui.tab==='joint'){
+      const p=activeLink(ui);
+      for(const l of ui.build.links)if(l===p||l.id===p.twin)l[key]=value;
+    }
     else if(ui.tab==='make')current(ui)[key]=value;
     else if(ui.tab==='wheel'){
       if(key==='polish')ui.build.undercarriage.polish=value;
@@ -427,7 +484,7 @@ export function createWorkbench(options) {
       ui.scrubbing=false;ui.partial=+el.value/100;
       ui.shell=ui.partial?'lift':'on';refresh();return;
     }
-    if(el.id==='joint-list'){ui.linkId=el.value;refresh();return}
+    if(el.id==='joint-list'){ui.removing=null;ui.linkId=el.value;refresh();return}
     if(el.id==='sheet-list'&&el.value){selectSheet(el.value);refresh();return}
     if(el===slots)setSlot(Number(el.value));
     if(el.hasAttribute('data-mount'))selectMount(el.value);
@@ -443,6 +500,7 @@ export function createWorkbench(options) {
     if(ui.tab==='make'&&!ui.readOnly){
       const svg=e.target.closest('#sheet-drawing');
       const stockButton=e.target.closest('[data-do^="fabMat:"]');
+      if(svg&&current(ui)?.locked)return;
       if(svg){
         const vertex=e.target.closest('[data-vertex]'),edge=e.target.closest('[data-edge]');
         const pivot=!!e.target.closest('[data-pivot]');
@@ -462,13 +520,17 @@ export function createWorkbench(options) {
       }
     }
     const template=e.target.closest('#wb-template');
-    if(!template&&!stage.contains(e.target)||e.target.closest('.wb-views,.wb-lift'))return;
+    if(!template&&!stage.contains(e.target)||e.target.closest('.wb-views,.wb-lift,#wb-snap'))return;
     const pin=e.target.closest('[data-pin]')?.dataset.pin;
     viewer.render(ui,phys);
-    const hit=['make','joint'].includes(ui.tab)?viewer.surface(e):viewer.pick(e,ui.level);
+    const hit=(ui.tab==='make'&&ui.placing)||(ui.tab==='joint'&&ui.kind)?viewer.aligned(e,ui):
+      ['make','joint'].includes(ui.tab)?viewer.surface(e):viewer.pick(e,ui.level);
     drag={id:e.pointerId,pin,hit,template,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY};
     if(ui.tab==='joint'&&!ui.readOnly){
-      if(!ui.kind)drag.handle=viewer.grab(hit,pin);
+      if(!ui.kind){
+        drag.link=pin?null:viewer.jointAt(e);
+        drag.handle=viewer.grab(hit,pin);
+      }
       if(drag.handle){drag.last=drag.handle.start;drag.time=performance.now()}
       drag.wire=ui.kind&&!ui.start&&hit?.sheet;
     }
@@ -476,7 +538,7 @@ export function createWorkbench(options) {
       if(pin?.startsWith('scale-')){
         drag.dimension=pin.slice(6);drag.start=current(ui)[drag.dimension];drag.axis=ui.axes[drag.dimension];
       }else if(!ui.placing&&hit?.sheet){
-        selectSheet(hit.sheet);drag.movePiece=current(ui);refresh();
+        selectSheet(hit.sheet);drag.locked=current(ui).locked;if(!drag.locked)drag.movePiece=current(ui);refresh();
       }
     }
     if(ui.tab==='home'&&hit.body&&hit.wheel<0&&!pin&&viewer.view==='orbit')
@@ -494,20 +556,21 @@ export function createWorkbench(options) {
     e.preventDefault();
   });
   root.addEventListener('pointermove',e=>{
-    if(!drag&&opened&&ui.tab==='joint'&&ui.kind&&e.target.closest('#wb-stage')&&!e.target.closest('.wb-views')){
-      const h=viewer.surface(e);
+    if(!drag&&opened&&ui.tab==='joint'&&ui.kind&&e.target.closest('#wb-stage')&&!e.target.closest('.wb-views,#wb-snap')){
+      const h=viewer.aligned(e,ui);
       viewer.hover(h?.sheet||ui.start?h:null);
       if(ui.start)viewer.trace(e);
       return;
     }
-    if(!drag&&opened&&ui.tab==='make'&&ui.placing&&!ui.readOnly&&e.target.closest('#wb-stage')&&!e.target.closest('.wb-views')){
-      previewSheet(viewer.surface(e));return;
+    if(!drag&&opened&&ui.tab==='make'&&ui.placing&&!ui.readOnly&&e.target.closest('#wb-stage')&&!e.target.closest('.wb-views,#wb-snap')){
+      previewSheet(viewer.aligned(e,ui));return;
     }
     if(!drag||drag.id!==e.pointerId)return;
     const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;
     if(!d.moved&&Math.hypot(dx,dy)<3)return;
     if(!d.moved&&d.bodyStart!=null&&Math.abs(dy)>Math.abs(dx))d.lifting=true;
     d.moved=true;
+    if(d.locked)return;
     if(d.handle){
       const now=performance.now(),value=d.handle.start+dx*d.handle.x+dy*d.handle.y;
       d.rate=(value-d.last)*1000/Math.max(10,now-d.time);d.time=now;d.last=value;
@@ -515,16 +578,16 @@ export function createWorkbench(options) {
     }
     if(d.wire){
       if(!ui.start)connect(d.hit);
-      viewer.trace(e);return;
+      viewer.hover(viewer.aligned(e,ui));viewer.trace(e);return;
     }
     if(d.stock){
       const r=stage.getBoundingClientRect();
       const over= document.elementFromPoint(e.clientX,e.clientY)?.closest('#wb-stage');
-      d.target=over&&r.width?viewer.surface(e):null;
+      d.target=over&&r.width?viewer.aligned(e,ui):null;
       previewSheet(d.target);return;
     }
     if(d.svg){
-      const p=current(ui),pts=p.points.slice(),point=drawingPoint(d.svg,e,p);
+      const p=current(ui),pts=p.points.slice(),point=drawingPoint(d.svg,e,p,ui.snap);
       if(d.pivot)return mutate(()=>p.pivot=onSheet(pts,point));
       pts[ui.vertex]=point;
       if(validOutline(pts))mutate(()=>{p.points=pts;p.pivot=onSheet(pts,p.pivot)});
@@ -535,7 +598,7 @@ export function createWorkbench(options) {
       input(el,+clamp(d.start+dx*d.axis[0]+dy*d.axis[1],+el.min,+el.max).toFixed(3));return;
     }
     if(d.movePiece){
-      const hit=viewer.surface(e,d.movePiece.id);
+      const hit=viewer.aligned(e,ui,d.movePiece.id);
       if(hit){
         if(d.hit.mirror){hit.at[2]*=-1;hit.n[2]*=-1}
         mutate(()=>Object.assign(d.movePiece,{at:hit.at,n:hit.n,dx:0,dy:0,dz:0}));
@@ -578,21 +641,28 @@ export function createWorkbench(options) {
     if(drag?.handle)viewer.release();
     if(drag?.wire){ui.start=null;refresh()}
     if(ui.scrubbing){ui.scrubbing=false;refresh()}
-    viewer.hover(null);
+    viewer.clearSnap();viewer.hover(null);
     drag=null;gesture=false;
   });
   root.addEventListener('pointerup',e=>{
     if(!drag||drag.id!==e.pointerId)return;
-    const {pin,moved,template,hit,lifting,stock:mat,target,svg,movePiece,handle,wire,time,rate}=drag;
+    const {pin,moved,template,hit,lifting,stock:mat,target,svg,movePiece,handle,link,wire,time,rate}=drag;
+    viewer.clearSnap();
     drag=null;gesture=false;
     if(ui.tab==='joint'){
       if(ui.readOnly)return;
+      if(!moved&&!ui.kind&&(link||handle)){
+        viewer.release();
+        ui.linkId=link||handle.id;ui.removing=null;refresh();$('aside').scrollTop=0;
+        if(handle&&!link)viewer.play(handle.id);
+        return;
+      }
       if(handle){
         viewer.release(moved&&performance.now()-time<115?rate:0);
         if(!moved)viewer.play(handle.id);
       }else if(ui.kind){
         if(!moved)connect(hit);
-        else if(wire){const target=viewer.surface(e);refresh();connect(target)}
+        else if(wire){const target=viewer.aligned(e,ui);refresh();connect(target)}
       }else if(!moved&&hit?.sheet)toast('选转轴、滑轨或弹簧，为这块板添加活动连接');
       return;
     }
@@ -633,10 +703,16 @@ export function createWorkbench(options) {
     if(p.iz===4&&dz>1)p.iz--;
     place(p);
   });
-  stage.addEventListener('pointerleave',()=>viewer.hover(null));
+  stage.addEventListener('pointerleave',()=>{viewer.clearSnap();viewer.hover(null)});
   stage.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
+    if(e.key==='Delete'&&!ui.readOnly&&!drag&&!ui.kind&&!e.repeat&&!e.target.closest('input,textarea,select')){
+      if(ui.tab==='joint'&&activeLink(ui))perform('jointRemove');
+      if(ui.tab==='make'&&!ui.placing&&current(ui))perform('fabDelete');
+      return;
+    }
+    if(e.key==='Escape'&&ui.removing)return jointAction('jointBack');
     if(e.key==='Escape'&&ui.kind)return jointAction('jointCancel');
     if(e.key==='Escape')ui.tab==='home'?close(false):tab('home');
     if((e.ctrlKey||e.metaKey)&&e.key==='z'&&e.target.tagName!=='TEXTAREA'){
@@ -650,7 +726,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=215');
+      const {trial}=await import('./benchTrial.js?v=216');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

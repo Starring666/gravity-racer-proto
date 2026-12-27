@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=215';
-import {sheets} from './sheetData.js?v=214';
-import {sheetKey} from './jointData.js?v=215';
+import {linkage} from './linkage.js?v=216';
+import {sheets} from './sheetData.js?v=216';
+import {sheetKey} from './jointData.js?v=216';
 
 const V=THREE.Vector3,up=new V(0,1,0);
 

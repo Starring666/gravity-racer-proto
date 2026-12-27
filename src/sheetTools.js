@@ -1,4 +1,4 @@
-import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=214';
+import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=216';
 export const current=ui=>ui.build.sheets?.find(p=>p.id===ui.sheetId);
 const forms={rect:'方板',taper:'梯形',tri:'三角',oval:'圆片'};
 const hex=mat=>'#'+sheets[mat][2].toString(16).padStart(6,'0');
@@ -20,6 +20,7 @@ export function makePanel(ui,{button,toggles,range}){
   return '<small>FABRICATION　 /　 '+(parts.indexOf(p)+1)+'</small>'+
     '<div class="wb-line"><h2>'+sheets[p.mat][0]+'</h2><b id="sheet-mass"></b></div>'+
     '<div class="wb-row">'+button('fabNew','＋ 加一块','hot')+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
+    '<div class="wb-row">'+button('fabCenter','车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+button('fabDelete','删除板件','danger')+'</div>'+
     '<svg id="sheet-drawing" viewBox="0 0 280 154" aria-label="自由裁切轮廓"></svg>'+
     '<p>拖白环换安装点，拖橙点改形，点边线加点。</p>'+
     '<div class="wb-row">'+button('fabStand','沿底边立起')+button('fabReset','平贴')+button('fabRemovePoint','删点')+'</div>'+
@@ -27,7 +28,7 @@ export function makePanel(ui,{button,toggles,range}){
     '<b>表面处理</b>'+toggles('fabFinish',{body:'原车漆',raw:'原材料',color:'调色'},p.finish)+
     (p.finish==='color'?'<input type="color" aria-label="板件颜色" id="sheet-color" value="'+p.color+'">':'')+
     palette(p.mat)+'<b>方向与位置</b>'+dimensions.slice(3).map(f=>range(f,p[f[0]])).join('')+
-    '<div class="wb-row">'+button('fabDelete','拆下板件')+'</div>'+list+
+    list+
     '<p>拖动板件会重新贴到所指的面。相互贴合的板件独立保存，镜像副本随原件同步。</p>';
 }
 export function drawing(ui,root){
@@ -40,6 +41,7 @@ export function drawing(ui,root){
   const xy=pts.map(a=>a.join(',')).join(' ');
   const fill=p.finish==='color'?p.color:p.finish==='raw'?hex(p.mat):ui.paint;
   let html='<polygon points="'+xy+'" fill="'+fill+'" stroke="#ffac59" stroke-width="1.5"/>';
+  if(ui.snap)html+='<path d="M140 9V145M13 77H267" stroke="#e6faff" stroke-dasharray="4 4" opacity=".7" pointer-events="none"/>';
   pts.forEach(([x,y],i)=>{
     const [a,b]=pts[(i+1)%pts.length];
     html+='<line data-edge="'+i+'" x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="transparent" stroke-width="18"/>';
@@ -58,11 +60,12 @@ function drawingSize(p){
   const ratio=Math.min(3.4,Math.max(.68,p.length/p.width));
   return [Math.min(232,116*ratio),Math.min(116,232/ratio)];
 }
-export function drawingPoint(svg,e,p){
+export function drawingPoint(svg,e,p,snap=false){
   const [w,h]=drawingSize(p);
   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
   const bound=n=>Math.max(-.5,Math.min(.5,Math.round(n*200)/200));
-  return [bound((pt.x-140)/w),bound((77-pt.y)/h)];
+  const distance=snap&&!e.altKey?7*280/svg.getBoundingClientRect().width:0;
+  return [Math.abs(pt.x-140)<distance?0:bound((pt.x-140)/w),Math.abs(pt.y-77)<distance?0:bound((77-pt.y)/h)];
 }
 export function addVertex(p,i){
   if(p.points.length>=MAX_POINTS)return false;
