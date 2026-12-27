@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=218';
+import { buildRapierCar } from './car.js?v=219';
 import { MODS, WHEELS } from './parts.js?v=218';
 
 const V = THREE.Vector3;

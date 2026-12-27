@@ -1,4 +1,4 @@
-import {resistSlip} from './wheelContact.js?v=218';
+import {resistSlip,lateralResistance} from './wheelContact.js?v=219';
 import {mechanism} from './mechanism.js?v=217';
 import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
@@ -1332,7 +1332,7 @@ export function normalizeCarMesh(rootGroup, targetLength = 3.44, targetBottomY =
  * - 8 widest perimeter points for zero-clipping curved guardrail contact (cornerOffsets)
  * - 4 bottom nose/tail skid-plate points for smooth 360° loop bottoming (skidPts)
  * - 4 wheel arch anchor positions tucked cleanly inside body width (wheelAnchors)
- * - Physically accurate yaw moment of inertia (baseIy)
+ * - Mass-normalized inertia of the shell
  */
 export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   rootGroup.updateMatrixWorld(true);
@@ -1444,15 +1444,21 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
     new THREE.Vector3(centerX - wheelBaseHalf, wheelAnchorY, centerZ + wheelZ), // RR
   ];
 
-  // 5) Physically scaled yaw moment of inertia
-  const baseIy = Math.max(1.2, (3.6 / 12) * (length * length + width * width) * 0.45);
+  // A die-cast shell carries mass around the outside of the car. The
+  // rounded collision core is inset for smooth contacts and much too small
+  // to use as the mass distribution. Blend a floor panel with a rim.
+  const rim = .65;
+  const x2 = length*length/12 * (1 + 2*rim*width/(length+width));
+  const z2 = width*width/12 * (1 + 2*rim*length/(length+width));
+  const y2 = (mainHalfY + borderR)**2/3;
+  const inertia = {x:y2+z2, y:x2+z2, z:x2+y2};
 
   return {
     length, width, height, centerX, centerZ, minY, maxY,
     cornerOffsets,
     skidPts,
     wheelAnchors,
-    baseIy,
+    inertia,
     mainColSpec: { hx: mainHalfX, hy: mainHalfY, hz: mainHalfZ, r: borderR, x: centerX, y: mainY, z: centerZ },
     cabinColSpec: { hx: cabinHalfX, hy: cabinHalfY, hz: cabinHalfZ, r: Math.min(0.10, cabinHalfZ * 0.3), x: centerX - halfL * 0.10, y: cabinY, z: centerZ },
   };
@@ -1510,7 +1516,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     wheelInset: isF40 ? 0.048 : 0.14,
     wheelWidthOverride: isF40 ? f40WheelW : undefined,
   });
-  const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
+  const { cornerOffsets, skidPts, wheelAnchors, inertia, mainColSpec, cabinColSpec } = profile;
   if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
   let isSoap = hasMod('soap');
@@ -1537,11 +1543,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const body = world.createRigidBody(bodyDesc);
 
+  const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
+  const bayFit={x:profile.length/3.32,z:profile.width/1.56};
+  const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
+  const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
+  const shellMass=3.6+wheelMassDelta;
+  const baseIy=shellMass*inertia.y;
   // Auto-Adapted Full-Hull Capsule Collider (derived 100% from real 3D mesh Box3!)
   const mainCol = world.createCollider(
     RAPIER.ColliderDesc.roundCuboid(mainColSpec.hx, mainColSpec.hy, mainColSpec.hz, mainColSpec.r)
       .setTranslation(mainColSpec.x, mainColSpec.y, mainColSpec.z)
-      .setMass(3.6)
+      .setMassProperties(shellMass, {x:0,y:0,z:0},
+        {x:shellMass*inertia.x, y:baseIy, z:shellMass*inertia.z}, {x:0,y:0,z:0,w:1})
       .setFriction(chassisFriction)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
       .setRestitution(0.0)
@@ -1564,13 +1577,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   );
 
   // Pre-create lightweight mass-only colliders (collisionGroups = 0) so mid-race Pit-Stop Re-Tuning NEVER creates/destroys Rapier colliders!
-  const wbActive = hasCustomWorkbenchBuild(config.workbenchBuild);
-  const bayFit={x:profile.length/3.32,z:profile.width/1.56};
-  const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
   const linkedParts=[];
   let movingDrag=0;
-  const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
-  if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
   const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
   const wbDryIceItems = [];  // { col, initMass, meltSec }
@@ -2509,6 +2517,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     let groundedCount = 0;
     // Four contacts share the chassis. A conservative impulse budget also
     // leaves room for roll and yaw when the contact point is off-centre.
+    const spinRate = vAng.dot(upW);
     const stopRate = mass * .045 / Math.max(dt, 1e-5);
     const comW = body.worldCom();
     comVec.set(comW.x, comW.y, comW.z);
@@ -2603,7 +2612,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
         const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (1.0 - wearLoss * 0.76) * lowCgBonus * (wCraft?.latGripMult ?? 1);
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
-        const fLat = resistSlip(vLat, Fn * slideMu, stopRate);
+        const yawSlip = spinRate * tmpCross.crossVectors(upW, rVec).dot(rightProj);
+        const fLat = lateralResistance(vLat, yawSlip, Fn * slideMu, stopRate);
         // Phase 2: Real axle polish + lube (graphite break-in vs oil dust decay) + camber hub-scrub + shaved tread roll drag
         let craftRollMult = 1.0;
         if (wCraft) {
@@ -2787,10 +2797,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           // Only the contact impulses above may turn the car at a rail.
         }
 
-        // --- 解析平滑车头/车底护板接触（自动采用 extractCarPhysicsProfile 提取的 skidPts 与 baseIy，零分配！）---
+        // --- 解析平滑车头/车底护板接触（使用底部接触点与车身俯仰惯量，零分配！）---
         if (trackSpline) {
           const skidInvMass = 1.0 / Math.max(0.5, mass);
-          const skidInvPitchI = 1.0 / Math.max(1.2, baseIy + curWeightMass * curComX * curComX);
+          const skidInvPitchI = 1.0 / Math.max(1.2, shellMass*inertia.z + curWeightMass * curComX * curComX);
           const skidMu = isSoap ? 0.002 : 0.015;
           let maxSkidPen = 0;
           let hasMaxSkidUp = false;
