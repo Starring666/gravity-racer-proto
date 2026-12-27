@@ -79,8 +79,10 @@ export function createDraftFlow(root, profile, carIndex) {
   mesh.visible = false;
   root.add(mesh);
 
-  return function update(dt, target, kmh) {
+  return function update(dt, target, kmh, travelEnd = 1) {
     if (!mesh.visible && target < 0.01) return;
+    mesh.scale.x = travelEnd;
+    mesh.position.x = centerX * (1 - travelEnd);
     const strength = uniforms.strength;
     strength.value += (target - strength.value) * (1 - Math.exp(-dt * 15));
     mesh.visible = strength.value >= 0.01;

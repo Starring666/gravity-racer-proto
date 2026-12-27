@@ -2,7 +2,7 @@ import {mechanism} from './mechanism.js?v=217';
 import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
-import { createDraftFlow } from './draftFlow.js?v=188';
+import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=217';
@@ -1384,10 +1384,19 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   for (let i = 0; i < allPts.length; i += 3) {
     const px = allPts[i], pz = allPts[i + 2];
     const bi = Math.min(bandCount - 1, Math.max(0, Math.floor(((px - minX) / length) * bandCount)));
+    bands[bi].top = Math.max(bands[bi].top ?? minY, allPts[i+1]);
     if (pz < bands[bi].minZ) { bands[bi].minZ = pz; bands[bi].minZX = px; }
     if (pz > bands[bi].maxZ) { bands[bi].maxZ = pz; bands[bi].maxZX = px; }
   }
 
+  // Estimate end bluntness once from the outer sixth of each end.
+  // The calibrated nose-first drag stays unchanged. This is not CFD.
+  const fullness = b => {
+    if (!Number.isFinite(b.minZ)) return 0;
+    return (b.maxZ-b.minZ)/width * (b.top-minY)/height;
+  };
+  const reverseDrag = 1 + THREE.MathUtils.clamp(
+    .48*(fullness(bands[0])-fullness(bands[bandCount-1])), -.3, .45);
   const cornerOffsets = [];
   for (const b of bands) {
     if (isFinite(b.minZ) && isFinite(b.maxZ)) {
@@ -1447,7 +1456,7 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   const baseIy = Math.max(1.2, (3.6 / 12) * (length * length + width * width) * 0.45);
 
   return {
-    length, width, height, centerX, centerZ, minY, maxY,
+    length, width, height, centerX, centerZ, minY, maxY, reverseDrag,
     cornerOffsets,
     skidPts,
     wheelAnchors,
@@ -1828,6 +1837,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const updateDraft = options.enableDraft ? createDraftFlow(rootGroup, profile, options.carIdx) : null;
   let draftStrength = 0;
+  let trackEnd = 0, travelEnd = 1;
 
   // Soft Underbody Contact AO Shadow (1 lightweight quad per car -> instant planted weight on desktop & mobile!)
   const contactShadowGeo = new THREE.PlaneGeometry(profile.length * 1.12, profile.width * 1.24);
@@ -2233,7 +2243,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     rootGroup.position.copy(visualPos);
     rootGroup.quaternion.copy(visualQuat);
-    updateDraft?.(dt, draftStrength, _telOut.speedKmh);
+    updateDraft?.(dt, draftStrength, _telOut.speedKmh, travelEnd);
 
     upW.set(0, 1, 0).applyQuaternion(visualQuat);
 
@@ -2339,13 +2349,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     mechanismRig?.draw();
     rootGroup.position.copy(visualPos);
     rootGroup.quaternion.copy(visualQuat);
-    updateDraft?.(stepDt, draftStrength, _telOut.speedKmh);
+
 
     fwdW.set(1, 0, 0).applyQuaternion(visualQuat);
     upW.set(0, 1, 0).applyQuaternion(visualQuat);
     rightW.set(0, 0, 1).applyQuaternion(visualQuat);
 
-    const spdMs = (_telOut.speedKmh || 0) / 3.6;
+    const remoteAlong = remoteVel.dot(fwdW);
+    if (Math.abs(remoteAlong) > .5) travelEnd = Math.sign(remoteAlong);
+    updateDraft?.(stepDt, draftStrength, _telOut.speedKmh, travelEnd);
+    const spdMs = travelEnd * (_telOut.speedKmh || 0) / 3.6;
     wheelSpin += (spdMs / Math.max(0.15, wheelSpec.radius)) * stepDt;
     const targetDrop = (_telOut.groundedCount || 0) >= 2 ? wheelSpec.restLen * 0.65 : wheelSpec.restLen;
 
@@ -2486,6 +2499,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     const mass = cachedTotalMass;
     const speed = vLin.length();
+    // Nearest end along the track, with a narrow deadband at broadside.
+    // Actual airflow can be reversed independently (rolling back uphill).
+    const along = vLin.dot(fwdW);
+    const facing = trackFrame ? fwdW.dot(trackFrame.T) : along / Math.max(speed, .01);
+    if (!trackEnd || Math.abs(facing) > .05) trackEnd = facing < 0 ? -1 : 1;
+    if (Math.abs(along) > Math.max(.35, speed * .05)) travelEnd = Math.sign(along);
+    else if (speed < .35) travelEnd = trackEnd;
     const downDir = { x: -upW.x, y: -upW.y, z: -upW.z };
 
 
@@ -2586,17 +2606,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const vFwd = ptVel.dot(fwdProj);
         const vLat = ptVel.dot(rightProj);
 
-        // 玩具硬胎真实滑动物理 + 后轮方向稳定性（类似箭羽效应）：
-        // 1) 保留真实前后水平力臂（只压低垂直力臂防翻滚），且后轮侧向稳定性略高于前轮（1.35× vs 0.85×）
-        // 2) 车一旦被撞歪或打滑，后轮会自然产生回正力矩把车尾拉回行驶方向，不再像冰球一样横着乱滑！
-        // 强化轮胎损耗物理衰减：磨耗越大，侧向抓地力大幅下降（车身明显更滑更不稳），滚阻大幅上升（极速明显下降）！
+        // 行进方向后方的车轴提供更强的侧向稳定性，倒滚时前桥承担这一作用。
         const wearLoss = 1.0 - tireWear;
         // 压低重心 (comY -> -0.10) 降低侧倾力矩，提升轮胎贴地抓地与抗侧滑稳定性（与配重质量成正比）
         const ballastRatio = Math.min(1.0, curWeightMass / 6.0);
         const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
         const wCraft = wbPhys?.wheelCraft?.[i] || null;
         const craftGripMult = wCraft ? wCraft.latGripMult : 1.0;
-        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * (i >= 2 ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus * craftGripMult;
+        const gripMult = (hasMod('magnet') ? 1.8 : 1.0) * ((i >= 2) === (travelEnd > 0) ? 1.35 : 0.85) * (1.0 - wearLoss * 0.76) * lowCgBonus * craftGripMult;
         const slideMu = isSoap ? 0.02 : wheelSpec.latGrip * gripMult;
         const maxLatF = Fn * slideMu;
         // Phase 2: Real Rail-Riding Steer (front axle toe smoothly guides car onto chosen wall!)
@@ -2798,11 +2815,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             body.setTranslation({ x: pThree.x, y: pThree.y, z: pThree.z }, true);
           }
 
-          // 3) 垂直顶墙自解脱回正力矩：当车头几乎垂直顶住护栏（fwdW·T < 0.72）时，两侧前角力臂对称抵消容易卡死，
-          // 施加顺坡向前的回正偏航力矩 + 轻微离墙推力，让车头自然顺着赛道方向滑出回正！
-          const fwdDotT = fwdW.dot(trackFrame.T);
+          // 横着顶墙时，让更接近赛道前方的一端转向赛道切线。
+          const fwdDotT = trackEnd * facing;
           if (fwdDotT < 0.72) {
-            const noseSide = fwdW.dot(trackFrame.R); // >0 车头偏右，右手系 +U 力矩转向左回到 +T
+            const noseSide = trackEnd * fwdW.dot(trackFrame.R);
             const alignSign = Math.abs(noseSide) > 0.08 ? Math.sign(noseSide) : (rubbingWall || 1);
             const wedgeFactor = THREE.MathUtils.clamp((0.72 - fwdDotT) / 0.72, 0.15, 1.0);
             const yawRateU = vAng.dot(trackFrame.U);
@@ -2917,15 +2933,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 必须至少 3 轮着地且车距 > 3.8m（严格在前车车尾后方留出真实空气间隔），彻底杜绝骑在前车车顶被尾流吸住不下来！
     // Both cars must be moving along the chase direction. Use the slower
     // speed once, so two cars at 75 km/h get a 50% ramp, not 25%.
-    const forwardSpeed = motion.velocity.dot(fwdW);
+    const forwardSpeed = travelEnd * along;
     if (otherList.length && forwardSpeed > 50 / 3.6 && groundedCount >= 3) {
       for (let oi = 0; oi < otherList.length; oi++) {
         toLead.subVectors(otherList[oi].position, pThree);
-        const distAhead = toLead.dot(fwdW);
+        const distAhead = travelEnd * toLead.dot(fwdW);
         const latGap = Math.abs(toLead.dot(rightW));
         const vertGap = Math.abs(toLead.dot(upW));
         if (distAhead > 3.8 && distAhead < 52.0 && latGap < 2.6 && vertGap < 2.0) {
-          const leadSpeed = otherList[oi].velocity.dot(fwdW);
+          const leadSpeed = travelEnd * otherList[oi].velocity.dot(fwdW);
           const speedGain = THREE.MathUtils.smoothstep(Math.min(forwardSpeed, leadSpeed), 50 / 3.6, 100 / 3.6);
           if (!speedGain) continue;
           // 尾流效应随距离变远平滑减弱，最远端 (52m) 比峰值弱 20% (1.00 -> 0.80)
@@ -2946,7 +2962,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
       const wbAeroDragMult = wbPhys ? (1.0 + (wbPhys.aeroDragDelta+movingDrag) * 1.45) : 1.0;
-      const cAir = 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
+      // Blend continuously through sideways motion; never flip the drag force.
+      const rearExposure = Math.max(0, -along / speed);
+      const directionDrag = 1 + (profile.reverseDrag - 1) * rearExposure ** 2;
+      const cAir = directionDrag * 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
       // 随胎耗减弱尾流效应（胎耗越高，尾流减阻与前推吸力最多衰减 72%，无法靠残胎硬蹭尾流！）
       const wearLossAero = 1.0 - tireWear;
       effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
@@ -2964,7 +2983,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       );
 
       if (cleanAirSpeedBonus > 0.01) {
-        const flowF = mass * 1.70 * cleanAirSpeedBonus;
+        const flowF = travelEnd * mass * 1.70 * cleanAirSpeedBonus;
         body.addForce(
           { x: fwdW.x * flowF, y: fwdW.y * flowF, z: fwdW.z * flowF },
           true
@@ -2972,7 +2991,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
 
       if (effDraftFactor > 0.02) {
-        const draftBoostF = Math.min(mass * 11.09, (mass * 4.16 + 0.00624 * speed * speed) * effDraftFactor);
+        const draftBoostF = travelEnd * Math.min(mass * 11.09, (mass * 4.16 + 0.00624 * speed * speed) * effDraftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
@@ -2985,7 +3004,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const yawRate = vAng.dot(upW);
         const wearStabMult = 1.0 - wearLossAero * 0.55;
         const aeroYawTorque = THREE.MathUtils.clamp(
-          (-velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0) * wearStabMult,
+          (-travelEnd * velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0) * wearStabMult,
           -45,
           45
         );
@@ -3003,7 +3022,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const latLoop = Math.abs(relCenter.dot(trackFrame.R));
         if (hLoop > -0.15 && hLoop < 1.25 && latLoop < trackHalfWidth + 0.35 && upW.dot(trackFrame.U) > 0.35) {
           const loopFactor = THREE.MathUtils.clamp((0.85 - trackFrame.U.y) / 0.55, 0, 1);
-          const yawErr = fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
+          const yawErr = trackEnd * fwdW.dot(trackFrame.R); // >0 表示车头偏右，右手系 +U 力矩回正向左
           const loopYawRate = vAng.dot(trackFrame.U);
           const loopYawTorque = THREE.MathUtils.clamp(
             (yawErr * 32.0 - loopYawRate * 7.5) * mass * loopFactor,
@@ -3086,7 +3105,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (wbPhys && groundedCount >= 2 && trackFrame && !trackFrame.isGap && trackFrame.slope < -0.04 && pitState === 'none' && !isFinished) {
       const inertiaSave = THREE.MathUtils.clamp(1.0 - wbPhys.avgRotInertiaMult, -0.25, 0.55);
       if (Math.abs(inertiaSave) > 0.02) {
-        const accelBonus = mass * (-trackFrame.slope) * 3.8 * inertiaSave;
+        const accelBonus = travelEnd * mass * (-trackFrame.slope) * 3.8 * inertiaSave;
         body.addForce({ x: fwdW.x * accelBonus, y: fwdW.y * accelBonus, z: fwdW.z * accelBonus }, true);
       }
     }
@@ -3149,7 +3168,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         for (let oi = 0; oi < otherList.length; oi++) {
           const otherPos = otherList[oi].position;
           toLead.subVectors(otherPos, pThree);
-          const distAhead = toLead.dot(fwdW);
+          const distAhead = (trig === 'draft' ? travelEnd : 1) * toLead.dot(fwdW);
           const latDiff = Math.abs(toLead.dot(rightW));
           const vertDiff = Math.abs(toLead.dot(upW));
           if (distAhead > (trig === 'contact' ? -0.4 : 2.2) && distAhead < maxDist && latDiff < maxLat && vertDiff < 0.65) {
@@ -3262,7 +3281,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             );
           }
           // 变道期间保持车头顺直对齐赛道切线 T，绝不打转甩尾
-          const yawErrD = fwdW.dot(trackFrame.R);
+          const yawErrD = trackEnd * fwdW.dot(trackFrame.R);
           const yawRateD = vAng.dot(trackFrame.U);
           const stabT = THREE.MathUtils.clamp((yawErrD * 28.0 - yawRateD * 6.5) * mass, -mass * 26, mass * 26);
           body.addTorque(
