@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {magnet,assembly,reflectedAssembly} from '../src/alignment.js';
+import {footprint,snapFeatures,magnet,assembly,reflectedAssembly} from '../src/alignment.js';
 import {newLink,sheetKey,framesFor,location} from '../src/jointData.js';
 import {newSheet} from '../src/sheetData.js';
 import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js';
@@ -38,3 +38,16 @@ assert.equal(restored.sheets[0].locked,true);
 assert.deepEqual(restored.links,clone.links);
 assert.ok(reflectedAssembly(clone,clone.links[0],id).error);
 console.log('Snap thresholds, component isolation, reflection and blueprint checks passed');
+
+const features=(at,opts={})=>snapFeatures({at,free:1,pixel:.005,held:new Map(),
+  span:[[-2,2],[0,1],[-1,1]],axles:[[1.32,.3,.78]],boards:[],anchors:[],...opts});
+const source=footprint(a);
+const mirror=features([-.48,.5,-.38],{boards:[source]});
+assert.equal(mirror.get(0).label,'镜像对齐');
+assert.equal(mirror.get(0).value,-.5);
+assert.equal(mirror.get(2).value,-.45);
+assert.equal(features([1.31,.5,.51]).get(0).value,1.32);
+assert.equal(features([1.31,.5,.51]).get(2).value,.5);
+assert.equal(features([.25,.5,.26],{boards:[source],blank:footprint(b)}).get(0).label,'边缘相接');
+assert.equal(features([1.1,.51,-.8],{free:2,anchors:[[1.09,.5,.8]]}).get(1).label,'镜像对齐');
+assert.equal(features([.67,.5,.23]).size,0);

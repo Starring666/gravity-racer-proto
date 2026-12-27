@@ -1,4 +1,4 @@
-import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=216';
+import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=217';
 export const current=ui=>ui.build.sheets?.find(p=>p.id===ui.sheetId);
 const forms={rect:'方板',taper:'梯形',tri:'三角',oval:'圆片'};
 const hex=mat=>'#'+sheets[mat][2].toString(16).padStart(6,'0');
@@ -21,13 +21,17 @@ export function makePanel(ui,{button,toggles,range}){
     '<div class="wb-line"><h2>'+sheets[p.mat][0]+'</h2><b id="sheet-mass"></b></div>'+
     '<div class="wb-row">'+button('fabNew','＋ 加一块','hot')+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
     '<div class="wb-row">'+button('fabCenter','车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+button('fabDelete','删除板件','danger')+'</div>'+
+    '<div id="sheet-compass"><span>随视角裁切</span><b></b></div>'+
     '<svg id="sheet-drawing" viewBox="0 0 280 154" aria-label="自由裁切轮廓"></svg>'+
-    '<p>拖白环换安装点，拖橙点改形，点边线加点。</p>'+
+    '<p>青点与车上同角对应。拖白环换安装点，点边线加点。</p>'+
     '<div class="wb-row">'+button('fabStand','沿底边立起')+button('fabReset','平贴')+button('fabRemovePoint','删点')+'</div>'+
     dimensions.slice(0,3).map(f=>range(f,p[f[0]])).join('')+
     '<b>表面处理</b>'+toggles('fabFinish',{body:'原车漆',raw:'原材料',color:'调色'},p.finish)+
     (p.finish==='color'?'<input type="color" aria-label="板件颜色" id="sheet-color" value="'+p.color+'">':'')+
-    palette(p.mat)+'<b>方向与位置</b>'+dimensions.slice(3).map(f=>range(f,p[f[0]])).join('')+
+    palette(p.mat)+'<b>方向</b>'+dimensions.slice(3,6).map(f=>range(f,p[f[0]])).join('')+
+    '<b>安装位置</b>'+range(['standoff','支柱高度',0,.75,.005,'mm'],Math.hypot(p.dx,p.dy,p.dz))+
+    '<p>沿表面微调，或拖动换面。支柱沿安装面垂直伸出，归零即贴合。</p>'+
+    '<div class="wb-row">'+button('nudge:left','←')+button('nudge:up','↑')+button('nudge:down','↓')+button('nudge:right','→')+'</div>'+
     list+
     '<p>拖动板件会重新贴到所指的面。相互贴合的板件独立保存，镜像副本随原件同步。</p>';
 }
@@ -36,36 +40,48 @@ export function drawing(ui,root){
   if(!svg||!p)return;
   const {grams}=resolveSheet(p);
   root.querySelector('#sheet-mass').textContent=(grams*(p.mirror?2:1)).toFixed(2)+' g'+(p.mirror?' / 对':'');
-  const [w,h]=drawingSize(p);
-  const pts=p.points.map(([x,y])=>[140+x*w,77-y*h]);
+  const [a,b,c,d]=drawingSize(p,ui.orientation);
+  const pos=(x,y)=>[140+x*a+y*c,77+x*b+y*d];
+  const pts=p.points.map(([x,y])=>pos(x,y));
+  svg.dataset.axes=[a,b,c,d].join(',');
+  const compass=root.querySelector('#sheet-compass b');
+  if(compass)compass.innerHTML=ui.orientation?.front||'车头 →';
   const xy=pts.map(a=>a.join(',')).join(' ');
   const fill=p.finish==='color'?p.color:p.finish==='raw'?hex(p.mat):ui.paint;
   let html='<polygon points="'+xy+'" fill="'+fill+'" stroke="#ffac59" stroke-width="1.5"/>';
-  if(ui.snap)html+='<path d="M140 9V145M13 77H267" stroke="#e6faff" stroke-dasharray="4 4" opacity=".7" pointer-events="none"/>';
+  if(ui.snap)for(const [x,y] of [[a,b],[c,d]])html+='<line x1="'+(140-x*.54)+'" y1="'+(77-y*.54)+'" x2="'+(140+x*.54)+'" y2="'+(77+y*.54)+'" stroke="#e6faff" stroke-dasharray="4 4" opacity=".7" pointer-events="none"/>';
   pts.forEach(([x,y],i)=>{
     const [a,b]=pts[(i+1)%pts.length];
     html+='<line data-edge="'+i+'" x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="transparent" stroke-width="18"/>';
     if(Math.hypot(x-a,y-b)>45)html+='<text x="'+(x+a)/2+'" y="'+((y+b)/2+4)+'" text-anchor="middle" pointer-events="none" fill="white">＋</text>';
   });
   pts.forEach(([x,y],i)=>{
-    html+='<g data-vertex="'+i+'"><circle cx="'+x+'" cy="'+y+'" r="12" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="5.5" fill="'+(ui.vertex===i?'white':'#ff993d')+'" stroke="#2c1f13"/></g>';
+    html+='<g data-vertex="'+i+'"><circle cx="'+x+'" cy="'+y+'" r="12" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="5.5" fill="'+(ui.vertex===i?'white':i===0?'#6affe9':'#ff993d')+'" stroke="#2c1f13"/></g>';
   });
-  const [px,py]=p.pivot;
-  html+='<g data-pivot transform="translate('+(140+px*w)+' '+(77-py*h)+')"><circle r="12" fill="transparent"/><circle r="8" fill="#181f27" stroke="white" stroke-width="2"/><circle r="2.5" fill="white"/></g>';
+  const [px,py]=pos(...p.pivot);
+  html+='<g data-pivot transform="translate('+px+' '+py+')"><circle r="12" fill="transparent"/><circle r="8" fill="#181f27" stroke="white" stroke-width="2"/><circle r="2.5" fill="white"/></g>';
   svg.innerHTML=html;
-  root.querySelector('[data-do=fabRemovePoint]').disabled=ui.readOnly||p.points.length<=3||!p.points[ui.vertex];
+  root.querySelector('[data-do=fabRemovePoint]').disabled=ui.readOnly||p.locked||p.points.length<=3||!p.points[ui.vertex];
 }
 // Keep narrow pieces large enough to edit using touch.
-function drawingSize(p){
-  const ratio=Math.min(3.4,Math.max(.68,p.length/p.width));
-  return [Math.min(232,116*ratio),Math.min(116,232/ratio)];
+function drawingSize(p,orientation){
+  const ratio=Math.min(4,Math.max(.45,p.length/p.width));
+  const [ux,uy,vx,vy]=orientation?.axes||[1,0,0,-1];
+  const scale=Math.min(240/(ratio*Math.abs(ux)+Math.abs(vx)),116/(ratio*Math.abs(uy)+Math.abs(vy)));
+  return [ux*scale*ratio,uy*scale*ratio,vx*scale,vy*scale];
 }
-export function drawingPoint(svg,e,p,snap=false){
-  const [w,h]=drawingSize(p);
+export function drawingPoint(svg,e,p,snap=false,index=null){
+  const [a,b,c,d]=svg.dataset.axes.split(',').map(Number);
   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-  const bound=n=>Math.max(-.5,Math.min(.5,Math.round(n*200)/200));
-  const distance=snap&&!e.altKey?7*280/svg.getBoundingClientRect().width:0;
-  return [Math.abs(pt.x-140)<distance?0:bound((pt.x-140)/w),Math.abs(pt.y-77)<distance?0:bound((77-pt.y)/h)];
+  const x=pt.x-140,y=pt.y-77,det=a*d-b*c;
+  const distance=snap&&!e.altKey?6*280/svg.getBoundingClientRect().width:0;
+  function coord(v,len,i){
+    v=Math.max(-.5,Math.min(.5,Math.round(v*200)/200));
+    const refs=p.points.flatMap((pt,k)=>k===index?[]:[pt[i],-pt[i]]);
+    const match=[0,-.5,.5,-.25,.25,...refs].sort((a,b)=>Math.abs(a-v)-Math.abs(b-v))[0];
+    return Math.abs(v-match)*len<distance?match:v;
+  }
+  return [coord((d*x-c*y)/det,Math.hypot(a,b),0),coord((a*y-b*x)/det,Math.hypot(c,d),1)];
 }
 export function addVertex(p,i){
   if(p.points.length>=MAX_POINTS)return false;

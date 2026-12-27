@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {sheets} from './sheetData.js?v=216';
+import {sheets} from './sheetData.js?v=217';
 
 export function sheetMesh(piece,paint,selected=false){
   const {sheet:p,anchor,u,v,n,mirror}=piece;
@@ -19,9 +19,20 @@ export function sheetMesh(piece,paint,selected=false){
   mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis(u),axis(v),axis(n)));
   mesh.userData.sheet=p.id;mesh.userData.mirror=mirror;
   mesh.castShadow=true;root.add(mesh);
+  const offset=new THREE.Vector3(p.dx,p.dy,p.dz),height=offset.length();
+  if(height>.0001){
+    const metal=new THREE.MeshStandardMaterial({color:0x78828c,metalness:.74,roughness:.3});
+    const radius=piece.postRadius;
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius*1.35,height,10),metal);
+    post.position.fromArray(p.at).addScaledVector(offset,.5);
+    post.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),offset.normalize());
+    post.userData.sheet=p.id;post.userData.mirror=mirror;post.userData.hardware=true;
+    post.castShadow=true;root.add(post);
+  }
   if(selected){
+    const ref=selected==='reference';
     const border=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,10),
-      new THREE.LineBasicMaterial({color:0xffa54c,depthTest:false,transparent:true,opacity:.92}));
+      new THREE.LineBasicMaterial({color:ref?0xc6f9ff:0xffa54c,depthTest:ref,transparent:true,opacity:ref?.64:.92}));
     border.renderOrder=8;border.raycast=()=>{};mesh.add(border);
   }
   return root;

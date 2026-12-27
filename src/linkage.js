@@ -1,5 +1,5 @@
 import {Vector3 as V,Quaternion as Q} from 'three';
-import {framesFor,location,primary} from './jointData.js?v=216';
+import {framesFor,location,primary} from './jointData.js?v=217';
 
 const clamp=(x,m)=>Math.max(-m,Math.min(m,x));
 const identity={rot:new Q(),pos:new V()};

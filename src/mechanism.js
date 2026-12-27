@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=216';
-import {sheets} from './sheetData.js?v=216';
-import {sheetKey} from './jointData.js?v=216';
+import {linkage} from './linkage.js?v=217';
+import {sheets} from './sheetData.js?v=217';
+import {sheetKey} from './jointData.js?v=217';
 
 const V=THREE.Vector3,up=new V(0,1,0);
 
@@ -24,13 +24,15 @@ export function mechanism(build,parts,root,activeId){
   const steel=new THREE.MeshStandardMaterial({color:0xa9b3bf,roughness:.22,metalness:.85});
   const graphite=new THREE.MeshStandardMaterial({color:0x242930,roughness:.32,metalness:.6});
   const gold=new THREE.MeshStandardMaterial({color:0xdf9b49,roughness:.32,metalness:.72});
+  const highlight=new THREE.MeshStandardMaterial({color:0xff922f,emissive:0xb8460a,emissiveIntensity:.8,metalness:.38,roughness:.3});
   const cylinder=new THREE.CylinderGeometry(1,1,1,12),ball=new THREE.SphereGeometry(1,10,8);
   let coil;
   const line=new V(),base=new V();
+  let linkId;
   function piece(geometry,material){
     const mesh=new THREE.Mesh(geometry,material);
     mesh.userData.hardware=true;
-    mesh.raycast=()=>{};
+    mesh.userData.link=linkId;
     hardware.add(mesh);return mesh;
   }
   function along(obj,center,dir,r,h){
@@ -38,13 +40,14 @@ export function mechanism(build,parts,root,activeId){
     obj.quaternion.setFromUnitVectors(up,dir);
   }
   const update=rig.links.map(l=>{
+    linkId=l.conf.id;
     const {kind}=l.conf,spring=kind==='spring',rail=kind==='slide',rotary=kind==='hinge'||kind==='bearing';
-    const metal=l.conf.id===activeId?gold:steel;
-    const bridge=piece(spring?(coil??=new THREE.TubeGeometry(new Coil(),96,.007,5,false)):cylinder,spring?gold:metal);
-    const capA=piece(ball,graphite),capB=piece(ball,metal);
+    const selected=l.conf.id===activeId,metal=selected?highlight:steel;
+    const bridge=piece(spring?(coil??=new THREE.TubeGeometry(new Coil(),96,.007,5,false)):cylinder,spring&&!selected?gold:metal);
+    const capA=piece(ball,selected?highlight:graphite),capB=piece(ball,metal);
     capA.scale.setScalar(.034);capB.scale.setScalar(.031);
     const spindle=rail||rotary?piece(cylinder,metal):null;
-    const sleeve=rail||rotary?piece(cylinder,graphite):null;
+    const sleeve=rail||rotary?piece(cylinder,selected?highlight:graphite):null;
     return ()=>{
       capA.position.copy(l.A);capB.position.copy(l.B);
       const end=rail?l.pivot:l.A;
@@ -65,6 +68,6 @@ export function mechanism(build,parts,root,activeId){
   draw();
   return {...rig,draw,dispose(){
     rig.reset();hardware.removeFromParent();
-    for(const resource of [steel,graphite,gold,cylinder,ball,coil])resource?.dispose();
+    for(const resource of [steel,graphite,gold,highlight,cylinder,ball,coil])resource?.dispose();
   }};
 }

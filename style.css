@@ -3538,3 +3538,8 @@ body.mp-online.mp-racing #btn-workbench { display: none !important; }
 .joint-actions{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #wb-overlay .wb-inspect select{width:100%}
 @media(max-width:960px),(max-height:620px){#wb-overlay #wb-snap{font-size:11px;top:10px;padding:7px 9px}}
+#sheet-compass{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--dim)}
+#sheet-compass b{color:#95f5e5}
+#sheet-compass span{display:inline-block}
+#sheet-compass b span{font-size:19px;margin-inline:5px;line-height:1}
+#wb-overlay .wb-inspect [data-do^=nudge]{font-size:18px;padding:5px}

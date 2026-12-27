@@ -1,16 +1,16 @@
-import {magnet} from './alignment.js?v=216';
-import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=216';
-import {onSheet} from './sheetTools.js?v=216';
-import {mechanism} from './mechanism.js?v=216';
-import {resolveSheet,MAX_POINTS} from './sheetData.js?v=216';
-import {sheetMesh} from './sheetMesh.js?v=216';
+import {footprint,snapFeatures} from './alignment.js?v=217';
+import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=217';
+import {onSheet,drawing} from './sheetTools.js?v=217';
+import {mechanism} from './mechanism.js?v=217';
+import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=217';
+import {sheetMesh} from './sheetMesh.js?v=217';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=216';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=216';
+import {buildRapierCar} from './car.js?v=217';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=217';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=216';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=217';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -259,11 +259,12 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         const selected=(ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing)||
           !!(connected&&connected.a.key===key&&!ui.kind);
         let node=panels.children.find(n=>n.name===key);
-        const stamp=JSON.stringify(part.sheet)+selected;
+        const outline=selected?true:ui.tab==='make'?'reference':false;
+        const stamp=JSON.stringify(part.sheet)+outline;
         if(node?.userData.stamp===stamp){bindings.push({part,mesh:node});continue}
         const oldMesh=node?.children[0];
         if(node){panels.remove(node);discard(node,car.paintMat)}
-        node=sheetMesh(part,car.paintMat,selected);
+        node=sheetMesh(part,car.paintMat,outline);
         node.name=key;node.userData.stamp=stamp;
         panels.add(node);bindings.push({part,mesh:node});
         if(oldMesh&&ui.fold===part.sheet.id&&!reduce.matches){
@@ -289,7 +290,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     }
     ui.fold=null;installed=next;
     if(ui.build.links?.length){
-      rig=mechanism(ui.build,bindings,car.rootGroup,ui.tab==='joint'?ui.linkId:null);
+      rig=mechanism(ui.build,bindings,car.rootGroup,ui.tab==='joint'&&!ui.kind?ui.linkId:null);
     }
     redraw();
   }
@@ -297,6 +298,29 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const point=v.clone().project(cam);
     return [(1+point.x)*stage.clientWidth/2,(1-point.y)*stage.clientHeight/2];
   };
+  function orientEditor(ui,phys){
+    if(ui.tab!=='make'||ui.placing)return;
+    const p=phys.resolvedExternals.find(t=>t.sheet?.id===ui.sheetId&&t.mirror===!!ui.mirrorSide);
+    if(!p)return;
+    const projectDir=a=>{
+      const dir=new V(...a).applyQuaternion(cam.quaternion.clone().invert());
+      return [dir.x,-dir.y];
+    };
+    const flip=a=>[a[0],a[1],p.mirror?-a[2]:a[2]];
+    const [a,b]=projectDir(flip(p.u)),[c,d]=projectDir(flip(p.v));
+    const det=a*d-b*c,sign=Math.sign(det)||-1;
+    // Unfold the shorter projected axis to keep edge-on sheets editable.
+    const l=Math.hypot(a,b),m=Math.hypot(c,d);
+    const axes=l>=m?[a/l,b/l,-sign*b/l,sign*a/l]:[sign*d/m,-sign*c/m,c/m,d/m];
+    const [fx,fy]=projectDir([1,0,0]);
+    const front=Math.hypot(fx,fy)<.1?(cam.position.x>0?'车头朝向你':'车尾朝向你'):
+      '车头 <span style="transform:rotate('+Math.atan2(fy,fx)+'rad)">→</span>';
+    const stamp=[p.sheet.id,p.mirror,front,...axes].join();
+    if(ui.orientation?.stamp!==stamp){
+      ui.orientation={axes,front,stamp};
+      drawing(ui,stage.parentNode);
+    }
+  }
   function markers(ui,phys) {
     let html='',lines='';
     function pin(pt,text,key,active,css='') {
@@ -347,16 +371,29 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       }
     }
     handleRig=null;
+    if(ui.tab==='make'&&!ui.placing){
+      const part=phys.resolvedExternals.find(p=>p.sheet?.id===ui.sheetId&&p.mirror===!!ui.mirrorSide);
+      if(part){
+        const p=part.sheet,[x,y]=p.points[0];
+        const v=new V(...part.anchor).addScaledVector(new V(...part.u),x*p.length)
+          .addScaledVector(new V(...part.v),y*p.width).addScaledVector(new V(...part.n),p.thick);
+        if(part.mirror)v.z*=-1;
+        const [a,b]=project(v.add(car.rootGroup.position));
+        lines+='<circle cx="'+a+'" cy="'+b+'" r="5.5" stroke="#103837" fill="#6affe9" stroke-width="2"/>';
+      }
+    }
     if(ui.tab==='make'&&!ui.placing&&!ui.readOnly&&!ui.build.sheets.find(s=>s.id===ui.sheetId)?.locked){
-      const part=phys.resolvedExternals.find(p=>p.sheet?.id===ui.sheetId&&!p.mirror);
+      const part=phys.resolvedExternals.find(p=>p.sheet?.id===ui.sheetId&&p.mirror===!!ui.mirrorSide);
       ui.axes={};
       if(part){
         const p=part.sheet;
         const center=new V(...part.anchor).addScaledVector(new V(...part.n),p.thick);
+        if(part.mirror)center.z*=-1;
         center.y+=car.rootGroup.position.y;
         const c=project(center);
         for(const [key,axis,label] of [['length',part.u,'长'],['width',part.v,'宽']]){
-          const a=project(center.clone().add(new V(...axis)));
+          const direction=new V(...axis);if(part.mirror)direction.z*=-1;
+          const a=project(center.clone().add(direction));
           const dx=a[0]-c[0],dy=a[1]-c[1],len=Math.hypot(dx,dy);
           if(len<20)continue;
           const end=[c[0]+dx*p[key]/2,c[1]+dy*p[key]/2];
@@ -521,18 +558,19 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
     renderer.setClearColor(clear,alpha);
+    orientEditor(ui,phys);
     pins.hidden=moving||ui.scrubbing||arrival;
     if(!pins.hidden)markers(ui,phys);
   }
-  function cast(e){
+  function cast(e,offset){
     const r=stage.getBoundingClientRect();
-    ray.setFromCamera({x:(e.clientX-r.left)*2/r.width-1,y:1-(e.clientY-r.top)*2/r.height},cam);
+    ray.setFromCamera({x:(e.clientX-r.left-(offset?.[0]||0))*2/r.width-1,y:1-(e.clientY-r.top-(offset?.[1]||0))*2/r.height},cam);
   }
-  function surface(e,ignore=null){
-    cast(e);
+  function surface(e,ignore=null,offset=null){
+    cast(e,offset);
     if(!car.rootGroup.visible)return null;
     const h=ray.intersectObject(car.rootGroup,true).find(h=>{
-      if(!h.face||!h.object.isMesh||ignore&&h.object.userData.sheet===ignore)return false;
+      if(!h.face||!h.object.isMesh||h.object.userData.hardware||ignore&&h.object.userData.sheet===ignore)return false;
       for(let m=h.object;m;m=m.parent)if(!m.visible)return false;
       return true;
     });
@@ -571,46 +609,95 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const free=Math.abs(p.n[0])>Math.abs(p.n[1])?0:1;
     return probeShell([p.at[0],p.at[1],0],free,p.n,1.2);
   }
-  function aligned(e,ui,ignore){
-    const hit=surface(e,ignore);
+  function nudge(p,key,mirror){
+    const [x,y]={left:[-1,0],right:[1,0],up:[0,1],down:[0,-1]}[key];
+    const v=new V(x,y,0).applyQuaternion(cam.quaternion);
+    if(mirror)v.z*=-1;
+    const normal=new V(...p.n);
+    v.addScaledVector(normal,-v.dot(normal));
+    if(v.length()<.15)return null;
+    const at=new V(...p.at).add(v.setLength(.25/22.1)).toArray();
+    const n=p.n.map(Math.abs);
+    return probeShell(at,n.indexOf(Math.max(...n)),p.n,.08);
+  }
+  function dragOffset(e,p,mirror){
+    const at=new V(...p.at);
+    if(mirror)at.z*=-1;
+    const [x,y]=project(at.add(car.rootGroup.position)),r=stage.getBoundingClientRect();
+    return [e.clientX-r.left-x,e.clientY-r.top-y];
+  }
+  function aligned(e,ui,ignore,offset){
+    const hit=surface(e,ignore,offset);
     if(!hit||!ui.snap||e.altKey){clearSnap();return hit}
     const pixel=(cam.right-cam.left)/stage.clientWidth;
     const next=new Map(),lines=[];
     const key=hit.sheet?sheetKey(hit.sheet,hit.mirror):'body';
-    function near(i,v,target,scale=1){
-      return magnet((v-target)*scale,0,pixel,latched.get(key+i)===target);
-    }
-    let text='';
+    let text='',source=null;
+    const frames=framesFor(ui.build.sheets);
+    const anchors=ui.build.links.flatMap(l=>[l.a,l.b])
+      .filter(t=>!ignore||!t.key.startsWith(ignore+':')).map(t=>location(t,frames));
     if(hit.sheet){
-      const frames=framesFor(ui.build.sheets),f=frames.get(key),end=endpoint(hit,frames);
+      const f=frames.get(key),end=endpoint(hit,frames);
       const p=ui.build.sheets.find(s=>s.id===hit.sheet);
+      const refs=p.points.flatMap((a,i)=>{
+        const b=p.points[(i+1)%p.points.length];
+        return [a,[(a[0]+b[0])/2,(a[1]+b[1])/2]];
+      });
+      // Project the opposite connection into this sheet's own coordinates.
+      // Keep the depth of the clicked face, including on tilted plates.
+      let pair=null,best=Math.min(.12,16*pixel);
+      for(const a of anchors){
+        if(a[2]*hit.at[2]>=0)continue;
+        const at=[a[0],a[1],-a[2]];
+        const dist=Math.hypot(...at.map((x,i)=>x-hit.at[i]));
+        if(dist>=best)continue;
+        const point=endpoint({...hit,at},frames).point;
+        if(onSheet(p.points,point).some((v,i)=>Math.abs(v-point[i])>.00001))continue;
+        pair=point;source=a;best=dist;
+      }
       for(const i of [0,1]){
-        if(!near(i,end.point[i],0,f.scale[i]))continue;
-        const candidate=end.point.slice(0,2);candidate[i]=0;
+        if(pair){
+          end.point[i]=pair[i];next.set(key+i,pair[i]);
+          lines.push({axis:new V(...f.axes[1-i])});continue;
+        }
+        const options=[0,p.pivot[i],...refs.map(r=>r[i])];
+        const chosen=options.map(v=>({v,d:Math.abs(v-end.point[i])*f.scale[i]}))
+          .filter(t=>t.d<Math.min(.08,pixel*(latched.get(key+i)===t.v?13:8)))
+          .sort((a,b)=>a.d-b.d)[0];
+        if(!chosen)continue;
+        const candidate=end.point.slice(0,2);candidate[i]=chosen.v;
         const clipped=onSheet(p.points,candidate);
         if(Math.hypot(...clipped.map((v,k)=>v-candidate[k]))>.00001)continue;
-        end.point[i]=0;next.set(key+i,0);
-        lines.push(new V(...f.axes[1-i]));
+        end.point[i]=chosen.v;next.set(key+i,chosen.v);
+        lines.push({axis:new V(...f.axes[1-i])});
       }
-      if(lines.length){hit.at=location(end,frames);text=lines.length===2?'板件中心':'板件中线'}
+      if(lines.length){
+        hit.at=location(end,frames);
+        text=pair?'镜像对齐':end.point[0]===0&&end.point[1]===0?'板件中心':lines.length===2?'边角对齐':'板件对齐';
+      }
     }else{
       const normal=hit.n.map(Math.abs);
       const free=normal.indexOf(Math.max(...normal));
       const at=hit.at.slice();
-      for(const i of [2,0,1]){
-        if(i===free)continue;
-        const target=i!==1&&near(i,at[i],0)?0:ui.start?.at[i];
-        if(target==null||!near(i,at[i],target))continue;
-        at[i]=target;next.set(key+i,target);
-        if(target===0&&i===2)text='左右居中';
-        else if(target===0&&i===0)text='前后居中';
-        else text='与起点对齐';
-        const axis=new V();axis.setComponent(3-i-free,1);lines.push(axis);
+      const boards=[];
+      for(const p of ui.build.sheets){
+        if(p.id===ignore)continue;
+        boards.push(footprint(p));if(p.mirror)boards.push(footprint(p,true));
+      }
+      const raw=ui.copy||ui.build.sheets.find(p=>p.id===ignore)||newSheet('',ui.sheetMat,ui.form,hit);
+      const blank=ui.tab==='make'?footprint({...raw,at,n:hit.n,dx:0,dy:0,dz:0}):null;
+      const span=[[-car.halfL,car.halfL],[bounds.min.y-shellY,bounds.max.y-shellY],[-car.halfW,car.halfW]];
+      const choices=snapFeatures({at,free,pixel,held:latched,span,axles:basePositions.map(p=>p.toArray()),boards,blank,start:ui.start?.at,anchors});
+      for(const [i,c] of choices){
+        at[i]=c.value;next.set(key+i,c.value);
+        const axis=new V();axis.setComponent(3-i-free,1);
+        lines.push({axis,i,value:c.guide});source??=c.source;
       }
       if(next.size){
         const adjusted=probeShell(at,free,hit.n,.22);
         if(!adjusted){clearSnap();return hit}
         Object.assign(hit,adjusted);
+        text=[...new Set([...choices.values()].map(c=>c.label))].join(' · ');
         if(at[0]===0&&at[2]===0)text='整车中心';
       }
     }
@@ -619,23 +706,39 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const [x,y]=project(center);
     const changed=latched.size!==next.size||[...next].some(([k,v])=>latched.get(k)!==v);
     latched=next;
-    guidesSvg.innerHTML=lines.map(axis=>{
-      const [a,b]=project(center.clone().addScaledVector(axis,-2.2));
-      const [c,d]=project(center.clone().addScaledVector(axis,2.2));
+    guidesSvg.innerHTML=lines.map(({axis,i,value})=>{
+      const ref=center.clone();
+      if(i!=null)ref.setComponent(i,value+car.rootGroup.position.getComponent(i));
+      const [a,b]=project(ref.clone().addScaledVector(axis,-2.2));
+      const [c,d]=project(ref.clone().addScaledVector(axis,2.2));
       return '<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'"/>';
     }).join('')+'<circle cx="'+x+'" cy="'+y+'" r="6"/><text x="'+x+'" y="'+(y-22)+'">'+text+'</text>';
+    if(source){
+      const [u,v]=project(new V(...source).add(car.rootGroup.position));
+      guidesSvg.innerHTML+='<line x1="'+u+'" y1="'+v+'" x2="'+x+'" y2="'+y+'"/><circle cx="'+u+'" cy="'+v+'" r="4"/>';
+    }
     if(changed&&!reduce.matches)guidesSvg.querySelector('circle').animate([{r:'15px',opacity:.2},{r:'6px',opacity:1}],{duration:160});
     return hit;
   }
-  function jointAt(e){
-    if(!rig)return;
+  function jointAt(e,exact=false){
+    if(!rig||!car.rootGroup.visible)return;
     const r=stage.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
     const screen=v=>project(v.clone().add(car.rootGroup.position));
-    let best=e.pointerType==='touch'?16:10,id;
+    cast(e);
+    const first=ray.intersectObject(car.rootGroup,true).find(h=>{
+      if(!h.face||!h.object.isMesh)return false;
+      for(let m=h.object;m;m=m.parent)if(!m.visible)return false;
+      return true;
+    });
+    if(first?.object.userData.link)return first.object.userData.link;
+    if(exact)return;
+    const depth=p=>p.clone().add(car.rootGroup.position).sub(ray.ray.origin).dot(ray.ray.direction);
+    let best=e.pointerType==='touch'?15:7,id;
     function segment(l,u,v){
       const [a,b]=screen(u),[c,d]=screen(v);
       const t=THREE.MathUtils.clamp(((x-a)*(c-a)+(y-b)*(d-b))/Math.max(.01,(c-a)**2+(d-b)**2),0,1);
       const dist=Math.hypot(a+t*(c-a)-x,b+t*(d-b)-y);
+      if(first&&depth(u.clone().lerp(v,t))>first.distance+.045)return;
       if(dist<best){best=dist;id=l.conf.id}
     }
     for(const l of rig.links){
@@ -719,7 +822,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,refresh,pick,surface,aligned,centerSheet,clearSnap,jointAt,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

@@ -84,9 +84,18 @@ export function resolveSheet(p,mirror=false){
   const [fraction,x,y]=polygon(p.points);
   const center=add(add(add(anchor,u,p.length*x),v,p.width*y),n,p.thick*.48);
   const area=fraction*p.length*p.width;
-  const grams=area*p.thick*(MM/10)**3*sheets[p.mat][1];
+  const plateGrams=area*p.thick*(MM/10)**3*sheets[p.mat][1];
+  // Tapered aluminium spacer, with its wider end on the mounting surface.
+  const postRadius=Math.min(.024,p.width*.22,p.length*.22);
+  const r=1.35,height=Math.hypot(p.dx,p.dy,p.dz);
+  const volume=Math.PI*postRadius**2*height*(1+r+r*r)/3;
+  const grams=plateGrams+volume*(MM/10)**3*sheets.alu[1];
+  if(height){
+    const postCenter=add(p.at,[p.dx,p.dy,p.dz],(r*r+2*r+3)/(4*(r*r+r+1)));
+    for(let i=0;i<3;i++)center[i]+=(postCenter[i]-center[i])*(1-plateGrams/grams);
+  }
   // Estimate drag from the face and leading edges. Fixed to the car, no per-frame mesh sampling.
   const edge=p.thick*(p.width*Math.abs(u[0])+p.length*Math.abs(v[0]));
-  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,grams,x:center[0],y:center[1],z:center[2]*(mirror?-1:1),
+  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1),
     dragDelta:area*(.013+.46*n[0]**2)+edge*.28,downforceCoef:.24*area*n[0]*n[1]};
 }

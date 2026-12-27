@@ -1,12 +1,12 @@
-import {mechanism} from './mechanism.js?v=216';
-import {sheetMesh} from './sheetMesh.js?v=216';
+import {mechanism} from './mechanism.js?v=217';
+import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=188';
 import { WHEELS, MODS } from './parts.js?v=180';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=216';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=216';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=217';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=217';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=216';
+import {buildRapierCar} from './car.js?v=217';
 
 // Two fresh, isolated releases. No races, replays, leaderboard or AI state
 // are mutated. Copy only the collision mesh, never the city or its materials.

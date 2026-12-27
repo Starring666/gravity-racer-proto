@@ -1,6 +1,6 @@
-import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=216';
-import {assembly} from './alignment.js?v=216';
-import {newSheet} from './sheetData.js?v=216';
+import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=217';
+import {assembly} from './alignment.js?v=217';
+import {newSheet} from './sheetData.js?v=217';
 
 export const activeLink=ui=>ui.build.links?.find(l=>l.id===ui.linkId);
 const tools={
@@ -16,7 +16,7 @@ const icons={
 };
 export function linkHint(ui){
   if(ui.kind)return ui.start?'再点车身或另一块板，确定第二端':'先点一块板，或从板上拖到另一端';
-  return ui.build.links.length?'点连接选中 · 拖板件或橙点试动':'先选连接方式，再点两个位置';
+  return ui.build.links.length?'点连接选中 · 点板件编辑 · 拖动试装':'先选连接方式，再点两个位置';
 }
 function title(ui,key){
   if(key==='body')return '车身';
