@@ -1,3 +1,4 @@
+import { tyreSeverity } from './tyreWear.js?v=222';
 import {mechanism} from './mechanism.js?v=217';
 import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
@@ -2536,6 +2537,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
+    const wearLoss = tyreSeverity(tireWear);
     let groundedCount = 0;
     const comW = body.worldCom();
     comVec.set(comW.x, comW.y, comW.z);
@@ -2619,7 +2621,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const vLat = ptVel.dot(rightProj);
 
         // 行进方向后方的车轴提供更强的侧向稳定性，倒滚时前桥承担这一作用。
-        const wearLoss = 1.0 - tireWear;
         // 压低重心 (comY -> -0.10) 降低侧倾力矩，提升轮胎贴地抓地与抗侧滑稳定性（与配重质量成正比）
         const ballastRatio = Math.min(1.0, curWeightMass / 6.0);
         const lowCgBonus = 1.0 + ballastRatio * THREE.MathUtils.clamp((0.20 - curComY) * 0.42, -0.10, 0.14);
@@ -2978,16 +2979,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const rearExposure = Math.max(0, -along / speed);
       const directionDrag = 1 + (profile.reverseDrag - 1) * rearExposure ** 2;
       const cAir = directionDrag * 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
-      // 随胎耗减弱尾流效应（胎耗越高，尾流减阻与前推吸力最多衰减 72%，无法靠残胎硬蹭尾流！）
-      const wearLossAero = 1.0 - tireWear;
-      effDraftFactor = draftFactor * (1.0 - wearLossAero * 0.72);
-      // 尾流减阻（满胎最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
+      effDraftFactor = draftFactor;
+      // 尾流减阻（最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
       // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h，约为满胎尾流的 1/3）
       const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
         ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
         : 0.0;
       const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
-      const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLossAero * wearLossAero * mass * 4.2) : 0;
+      const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLoss * wearLoss * mass * 4.2) : 0;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult + wearScrubF);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
@@ -3014,7 +3013,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       if (speed > 6.0 && groundedCount > 0) {
         const velLat = vLin.dot(rightW) / speed; // sin(侧滑角)
         const yawRate = vAng.dot(upW);
-        const wearStabMult = 1.0 - wearLossAero * 0.55;
+        const wearStabMult = 1.0 - wearLoss * 0.55;
         const aeroYawTorque = THREE.MathUtils.clamp(
           (-travelEnd * velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0) * wearStabMult,
           -45,
@@ -3311,13 +3310,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛且未进站时激活加速带；跑满圈数完赛后自动关闭并平滑减速停稳！)
-    // 加速带上限叠加「有效尾流增益 (+8.5 m/s)」与「胎耗衰减 (-10%)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
+    // 加速带上限叠加「有效尾流增益 (+8.5 m/s)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
     let boostActive = false;
     if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && pitState === 'none' && groundedCount >= 2) {
       for (const bz of trackSpline.boostZones) {
         if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
           const vAlongT = vLin.dot(trackFrame.T);
-          const effTargetSpd = bz.targetSpeed * (1.0 - (1.0 - tireWear) * 0.10) + effDraftFactor * 8.5;
+          const effTargetSpd = bz.targetSpeed + effDraftFactor * 8.5;
           if (vAlongT < effTargetSpd) {
             boostActive = true;
             const deficit = Math.min(1.0, (effTargetSpd - vAlongT) / 14.0);

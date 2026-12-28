@@ -1,3 +1,4 @@
+import { lapLoss } from './tyreWear.js?v=222';
 /**
  * Game-Native F1 Chief Race Strategist AI (src/ai_strategist.js)
  *
@@ -75,13 +76,8 @@ export function createF1Strategist() {
     }
   }
 
-  /**
-   * Physics-matched nonlinear lap time curve from car.js:
-   * rollDrag (1 + 4.5w + 4w²), wearScrubF (4.2w²), latGrip (-76%w), draft (-72%w).
-   */
   function lapTimeAtWear(baseLap, wear) {
-    const w = Math.max(0, Math.min(1, 1.0 - wear));
-    return baseLap * (1.0 + 0.045 * w + 0.24 * w * w + 0.14 * w * w * w);
+    return baseLap * (1 + lapLoss(wear));
   }
 
   function stintTime(baseLap, startWear, wearPerLap, nLaps) {
@@ -290,7 +286,6 @@ export function createF1Strategist() {
 
       let carsAheadTotal = 0;
       let closestAheadGap = Infinity;
-      let closestAheadWear = 1.0;
       let closestAheadSpeed = avgFieldKmh;
       let closestAheadPitting = false;
       let closeRivalPitting = false;
@@ -319,7 +314,6 @@ export function createF1Strategist() {
           carsAheadTotal++;
           if (dAhead < closestAheadGap) {
             closestAheadGap = dAhead;
-            closestAheadWear = oWear;
             closestAheadSpeed = oSpd;
             closestAheadPitting = oPitting;
           }
@@ -472,15 +466,12 @@ export function createF1Strategist() {
         ? rejoinSlowJamCount * jamUnitPenalty
         : (rejoinSlowJamCount === 1 && !hasDoors ? 0.35 : 0);
 
-      // 3) Current Slipstream Tow Retention (don't abandon a golden fast tow while tires still absorb draft well!):
-      //    In our game, draft efficiency = 1 - 0.72*(1 - wear). Above 35% wear, tow is still strong; below 32%, tow collapses!
-      const draftEff = 1.0 - 0.72 * (1.0 - wear);
-      const ridingGoodTow = curDraft > 0.22 && closestAheadGap < 44 && closestAheadWear >= 0.42 && closestAheadSpeed >= avgFieldKmh * 0.92 && wear >= 0.33;
-      const currentTowHoldPenalty = ridingGoodTow ? (0.95 * draftEff) : 0;
+      // 3) Use actual tow and pace. Worn tyres no longer reduce draft directly.
+      const ridingGoodTow = curDraft > 0.22 && closestAheadGap < 44 && closestAheadSpeed >= avgFieldKmh * 0.92;
+      const currentTowHoldPenalty = ridingGoodTow ? 0.95 : 0;
 
-      // 4) Undercut Bonus:
-      //    Stuck close behind a slower/worn rival where we CANNOT draft fast anymore (either rival is slow OR our worn tires killed our draft!)
-      const stuckBehindSlowRival = closestAheadGap < 50 && !closestAheadPitting && (closestAheadWear < 0.56 || wear < 0.42);
+      // 4) Undercut a slow rival.
+      const stuckBehindSlowRival = closestAheadGap < 50 && !closestAheadPitting && closestAheadSpeed < avgFieldKmh * 0.92;
       const undercutBonus = (stuckBehindSlowRival && wearAtPitEntry < 0.68 && lapsAfterThis >= 2)
         ? (hasDoors ? 0.65 : 0.95)
         : 0;
