@@ -1,7 +1,7 @@
 // Import in a running game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=240';
+import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=241';
 import {newSheet} from '../src/sheetData.js?v=232';
 import {action} from '../src/actionData.js?v=225';
 import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=240';
@@ -98,10 +98,10 @@ results.clearance=clearance();
 
 // Use identical one-step snapshots, without relying on a Rapier contact
 // manifold. Off-axis cars must not fire the front or rear bumper switches.
-function windowTest(trigger){
+function windowTest(trigger,mode='swing',retry=false){
   const world=new RAPIER.World({x:0,y:-42,z:0});
   const p=newSheet('p_window','carbon','rect',{at:[0,.16,.74],n:[0,0,1]});
-  p.action=action(trigger);p.mirror=true;
+  p.action=action(trigger,mode);p.mirror=true;
   const stock=trigger==='stock',sign=trigger==='rear'?-1:1;
   const cfg={wheel:'standard',mods:stock?['doors']:[],weightMass:0,comX:0,comY:0,comZ:0,
     workbenchBuild:stock?null:cloneWorkbenchBuild({parts:[],sheets:[p]})};
@@ -111,7 +111,8 @@ function windowTest(trigger){
   try{
     function step(x,y,z){
       other.position.set(x*sign,y,z).add(motion.position);
-      return car.applyForces(1/120,1,{fired:false},spline.sample(0),5,.6,spline,motion,[other],false).doorActive;
+      const tel=car.applyForces(1/120,1,{fired:false},spline.sample(0),5,.6,spline,motion,[other],false);
+      return mode==='swing'?tel.doorActive:car.mechanismRig.actuators.some(m=>m.elapsed>=0);
     }
     for(const pos of [[-3.2,0,0],[2.85,0,0],[3.58,0,0],[3.1,0,.82],[3.2,0,-.84],[3.2,.66,0],[0,0,1.5]]){
       if(step(...pos))throw Error(trigger+' false trigger '+pos);
@@ -124,13 +125,30 @@ function windowTest(trigger){
       if(step(3.25,0,.6))throw Error(trigger+' fired on side contact '+dx+','+dz);
     }
     other.velocity.set(30-sign*5,0,0);
-    if(step(3.24,0,.3))throw Error(trigger+' fired after lateral contact settled');
+    if(retry==='cooldown'){
+      if(!step(3.3,0,0))throw Error('Missing first deployment');
+      for(let i=0;i<470;i++){
+        const active=step(3.3,0,0);
+        if(i>70&&active)throw Error('Door cooldown bypassed');
+      }
+      for(let i=0;i<15;i++)if(step(3.3,0,0))return true;
+      throw Error('Did not recheck bumper after cooldown');
+    }
+    if(retry){
+      if(!step(3.24,0,.3))throw Error(trigger+' missed renewed approach '+mode);
+      return true;
+    }
     step(3.8,0,0);
     if(!step(3.57,.64,-.81))throw Error(trigger+' missed bumper');
     return car.body.linvel().z;
   }finally{car.dispose();world.free()}
 }
-results.window=['stock','front','rear'].map(windowTest);
+results.window=['stock','front','rear'].map(t=>windowTest(t));
+for(const t of ['stock','front','rear']){
+  windowTest(t,'swing',true);
+  windowTest(t,'swing','cooldown');
+}
+for(const t of ['front','rear'])for(const mode of ['extend','retract','buffer'])windowTest(t,mode,true);
 if(results.window.some(v=>Math.abs(v-12.5)>.02))throw Error('First impulse '+results.window);
 
 // The same real side contact must still drive a side switch.

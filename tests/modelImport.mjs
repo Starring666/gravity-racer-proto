@@ -3,7 +3,7 @@
 import {prepareFacetCar} from '../src/facetCar.js?v=230';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=240';
+import {buildRapierCar} from '../src/car.js?v=241';
 const V=THREE.Vector3,frame={pos:new V(),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)};
 const loads={};
 const file=await (await fetch(new URL('../assets/w11.glb',import.meta.url))).arrayBuffer();

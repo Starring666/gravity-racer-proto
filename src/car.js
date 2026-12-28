@@ -7,7 +7,7 @@ import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
 import {harvest,assistedKick,panelTime} from './harvest.js?v=240';
 import {doorDuration,doorFraction,pulse} from './actionRig.js?v=238';
-import {bumperSwitch,contactSensors} from './actionContact.js?v=238';
+import {bumper,signalBumper,contactSensors} from './actionContact.js?v=241';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
 import {mechanism} from './mechanism.js?v=238';
@@ -1704,13 +1704,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       !a.reverse&&Math.abs(m.j.child.part.sheet.n[2])>.55;
     return m.bumper;
   })||[];
+  const bumperActions=mechanismRig?.actuators.filter(m=>!m.bumper&&
+    (m.a.trigger==='front'||m.a.trigger==='rear'))||[];
   const bank=harvest(config.workbenchBuild?.parts,mechanismRig);
   const events=bank?{}:null;
   let braking=false;
   const bankReadout=bank?.cells.map(({type})=>({type,energy:0,active:false}));
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
   const stroke=mechanismRig?.joints.length&&strokeLimiter(world,body,mechanismRig,RAPIER,pads);
-  const deploy=senseActions&&deployment(body,mechanismRig);
+  const deploy=mechanismRig?.actuators.length&&deployment(body,mechanismRig);
 
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
@@ -2128,7 +2130,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   let doorTimer = 0;       // 0..0.55s 弹射超车门展开/收回动画与变道计时器
   let doorCooldown = 0;    // 冷却计时器
-  const bumper=bumperSwitch();
   let queuedDoor=null,doorPower=1,doorAssist=0;
   let doorOvertakeDir = 1; // +1 向右变道 / -1 向左变道
 
@@ -3282,7 +3283,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // contact resolution can change the impact speed or the bumper position.
     let doorActive = false;
     const stockDoor=hasMod('doors');
-    if (stockDoor||bumperDoors.length) {
+    if (stockDoor||bumperDoors.length||bumperActions.length) {
       doorCooldown=Math.max(0,doorCooldown-dt);
       const ready=pitState==='none'&&!isFinished&&trackFrame&&!trackFrame.isGap&&groundedCount>=2&&speed>4;
       if(!ready&&queuedDoor){
@@ -3291,17 +3292,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           m.elapsed=-1;m.bumperCycle=false;
         }
       }
-      // Keep tracking exits during cooldown so a new approach can re-arm.
-      if(otherList.length){
+      if(ready&&otherList.length){
         for(const other of otherList){
           toLead.subVectors(other.position,motion.position);
           const end=bumper(motion,other,toLead,fwdW,upW,rightW);
-          if(!end||!ready||queuedDoor||doorTimer>0||doorCooldown>0)continue;
+          if(!end)continue;
+          const impact=Math.abs(motion.velocity.dot(fwdW)-other.velocity.dot(fwdW))*3.6;
+          for(const m of bumperActions)signalBumper(m,end,impact,toLead,fwdW,upW,rightW);
+          if(queuedDoor||doorTimer>0||doorCooldown>0)continue;
           let driver=null;
           if(stockDoor){
             if(end!=='front')continue;
           }else{
-            const impact=Math.abs(motion.velocity.dot(fwdW)-other.velocity.dot(fwdW))*3.6;
             for(const m of bumperDoors){
               if(m.a.trigger!==end||impact<m.a.impact||!pulse(m))continue;
               m.bumperCycle=true;
