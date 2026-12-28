@@ -1,9 +1,9 @@
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment} from './deployment.js?v=233';
-import {panelRail} from './panelRail.js?v=233';
+import {panelRail} from './panelRail.js?v=234';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
-import {mountContacts,updatePads,railTips} from './partContact.js?v=233';
+import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
 import {contactSensors} from './actionContact.js?v=233';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
@@ -2848,7 +2848,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const jn = Math.min(mass * 32, ct.mEff * vInto);
                 wallImpulseSum += jn;
                 const vTan = ptVel.dot(ct.tangent);
-                const mu=ct.pad&&!isSoap?ct.pad.material.wall:muWall;
+                const mu=isSoap ? muWall : (ct.pad?.material.wall ?? muWall);
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * Math.min(mu*jn,mass*Math.abs(vTan)) : 0;
 
                 // Phase 3: Genuine Guide Roller Downthrust! Tilted front roller converts wall impact into downward nose press!

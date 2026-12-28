@@ -7,7 +7,7 @@ import {sheetMesh} from './sheetMesh.js?v=232';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=233';
+import {buildRapierCar} from './car.js?v=234';
 import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=232';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
   cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=232';

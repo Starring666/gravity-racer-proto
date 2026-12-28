@@ -4,13 +4,16 @@ import {probes,plateGroups} from './undertray.js?v=233';
 // Effective contact properties in the game's chassis units. Flex is the
 // available elastic travel before the part starts carrying chassis weight.
 const materials={
-  carbon:[.18,.014,.015], alu:[.26,.023,.009], brass:[.31,.029,.007],
-  pc:[.21,.012,.025], plastic:[.24,.019,.033], rubber:[.74,.12,.057],
-  ptfe:[.08,.0012,.018], mild:[.42,.05,.06], hard:[.78,.08,.04]
+  carbon:[.18,.015], alu:[.26,.009], brass:[.31,.007],
+  pc:[.21,.025], plastic:[.24,.033], rubber:[.74,.057],
+  ptfe:[.08,.018], mild:[.42,.06], hard:[.78,.04]
 };
 function profile(p){
-  const [mu,wall,flex]=materials[p.sheet?.mat||p.material]||materials.alu;
-  return {mu,wall:p.wallFric??wall,flex};
+  const [mu,flex]=materials[p.sheet?.mat||p.material]||materials.alu;
+  // Sheets and spring doors share the shell's rail lubrication. Surface
+  // friction still applies to the deck and to other cars.
+  const wall=p.sheet||p.type==='spring_paddle' ? null : p.wallFric;
+  return {mu,wall,flex};
 }
 
 // Each convex piece shares the original centre of mass as its local origin.

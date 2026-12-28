@@ -10,7 +10,7 @@ export function panelRail(parts,rig,body,scratch){
   for(const {part} of parts){
     const node=rig?.nodes.get(part.sheet.id+':'+part.mirror);
     const m=node?.joint?.motor;
-    if(m||Math.abs(part.n[2])>.55)pads.push({m,node,points:probes(part),touch:0,was:0});
+    if(m)pads.push({m,node,points:probes(part),touch:0,was:0});
   }
   if(!pads.length)return null;
   const point=new Vector3(),offset=new Vector3(),tip=new Vector3();
@@ -27,7 +27,7 @@ export function panelRail(parts,rig,body,scratch){
     let best=0,wall=0;
     for(const pad of pads){
       const {m,points,node}=pad;
-      const opening=m?Math.max(0,m.j.q/m.extent):0;
+      const opening=Math.max(0,m.j.q/m.extent);
       // Reject pads away from either wall before querying the local spline.
       let far=0;
       for(const v of points){
@@ -48,33 +48,30 @@ export function panelRail(parts,rig,body,scratch){
         if(!local.isGap&&h>=-.04&&h<=height+.025&&Math.abs(lateral)>=hw*(local.widthMult||1)-.012)
           contact=Math.sign(lateral);
       }
-      if(m?.rail)contact=m.rail;
-      const a=m?.a;
-      const door=a?.motion==='swing'&&!a.reverse&&Math.abs(node.n.z)>.55;
+      if(m.rail)contact=m.rail;
+      const a=m.a;
+      const door=a.motion==='swing'&&!a.reverse&&Math.abs(node.n.z)>.55;
       const sideHit=side&&far&&Math.sign(far-center)===side;
       const trigger=contact||(sideHit?side:0);
       const sideSensor=node?.center.z>0?'right':'left';
-      if(m&&trigger&&!pad.touch&&(a.trigger==='wall'||(door&&['front','hit',sideSensor].includes(a.trigger)))){
+      if(trigger&&!pad.touch&&(a.trigger==='wall'||(door&&['front','hit',sideSensor].includes(a.trigger)))){
         pulse(m);
       }
       pad.touch=trigger;
       if(contact){
-        const approach=fr.R.dot(velocity)*contact;
-        const strike=(opening>.03||m?.rail&&m.elapsed>=m.a.delay)&&(!pad.was||opening>pad.was+.001);
-
-        // No stacking or repeated pumping while scraping. A retracted plate
-        // can cushion incoming speed but cannot launch a car from rest.
-        let spring=0;
+        // The chassis solver already absorbs inward speed. Only an
+        // actual spring strike may add a second, outward impulse.
+        const strike=(opening>.03||m.rail&&m.elapsed>=m.a.delay)&&(!pad.was||opening>pad.was+.001);
         if(strike&&!cooldown&&m.direction>0){
-          spring=effectivePower(m)*5;
+          const outward=-fr.R.dot(velocity)*contact;
+          const kick=Math.min(7,effectivePower(m)*5)-Math.max(0,outward);
+          if(kick>best){best=kick;wall=contact}
         }
-        const kick=Math.min(7,Math.max(0,approach)*1.15+spring)-Math.max(0,-approach);
-        if(kick>best){best=kick;wall=contact}
         pad.was=opening;
       }else pad.was=0;
     }
     if(best>0){
-      if(best>Math.max(0,fr.R.dot(velocity)*wall)*1.15+.001)cooldown=1.25;
+      cooldown=1.25;
       body.applyImpulse(point.copy(fr.R).multiplyScalar(-wall*body.mass()*best),true);
     }
     return wall;
