@@ -43,9 +43,9 @@ export function jointPanel(ui,{button,toggles,range}){
       return html+'<p>选中组包含 '+group.links.length+' 条连接和 '+group.sheets.size+' 块原板。其他独立机构会保留。</p>'+
         button('jointStrip','只拆这组连接，保留板件')+button('jointErase','连同这组板件一起拆','danger')+button('jointBack','取消');
     }
-    html+='<div class="joint-actions">'+button('jointRemove','删除此连接','danger')+button('jointGroup','拆整组')+
+    html+='<div class="joint-actions">'+button('jointGroup','拆整组')+
       button('jointLock',locked?'位置已锁定':'锁定位置',locked?'active':'')+button('jointMirror',p.twin?'取消同步':'整组镜像',p.twin?'active':'')+'</div>'+
-      '<div class="wb-row">'+button('jointPlay','拨一下','hot')+button('jointZero','复位')+button('jointRewire','重选两端')+'</div>';
+      '<div class="wb-row">'+button('jointPlay','拨一下','hot')+button('jointZero','复位')+'</div>';
     if(p.twin)html+='<p>左右参数同步。删除仅移除选中的一条连接。</p>';
   }
   html+='<div class="joint-grid">'+Object.keys(tools).map(k=>button('jointTool:'+k,icon(k)+'<b>'+jointNames[k]+'</b><span>'+tools[k]+'</span>')).join('')+'</div>';

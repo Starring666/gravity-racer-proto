@@ -1,4 +1,4 @@
-import { createView } from './tunnelView.js?v=226';
+import { createView } from './tunnelView.js?v=227';
 import { createFlow, drawShell } from './tunnelFlow.js?v=183';
 import { WHEELS, MODS } from './parts.js?v=223';
 import { compounds } from './compounds.js?v=182';
@@ -16,6 +16,47 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   let tab='base', inspecting=false, angle=0, pitch=0, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let speed=Number($('wind').value), time=0, last=0, raf=0, orbitFrame=0;
   const changed=new Set();
+  let poses=[],values=[],selected=0,poseFrame=0;
+  function poseReadout(){
+    const c=poses[selected],input=$('travel');
+    if(!c||!input)return;
+    const pct=Math.round(c.value*100);
+    input.value=pct;fill(input);
+    $('extent').textContent=c.slide?(c.extent*c.value*22.1).toFixed(1)+' mm':Math.round(c.extent*c.value*180/Math.PI)+'°';
+    $('auto').setAttribute('aria-pressed',String(values[selected]==null&&!!c.auto));
+    $('auto').hidden=!c.auto;
+    $('sides').hidden=!c.pair;
+    for(const b of $('sides').children)b.setAttribute('aria-pressed',String(+b.dataset.side===c.side));
+    for(const b of settings.querySelectorAll('[data-pct]'))b.setAttribute('aria-pressed',String(+b.dataset.pct===pct));
+  }
+  function schedulePose(){
+    if(!poseFrame)poseFrame=requestAnimationFrame(()=>{
+      poseFrame=0;
+      if(dialog.open)measure();
+    });
+  }
+  function poseControls(){
+    if(!poses.length){
+      settings.innerHTML='<p>当前车辆没有活动件。</p><small>在工坊选中板件，添加动作或机械连接并应用，再回到风洞测试。</small>';
+      return;
+    }
+    settings.innerHTML='<select id="wt-part" aria-label="活动部件"></select>'+
+      '<div id="wt-sides" class="wt-pcts" aria-label="选择左右侧"><button data-side="-1">左侧</button><button data-side="0">双侧</button><button data-side="1">右侧</button></div>'+
+      '<label><span class="wt-row">展开程度<output id="wt-extent"></output></span><input type="range" min="0" max="100" step="1" id="wt-travel" aria-label="展开程度"></label>'+
+      '<div class="wt-pcts"><button data-pct="0">收起</button><button data-pct="50">半开</button><button data-pct="100">全开</button></div>'+
+      '<button id="wt-auto">随风速变化</button><div class="wt-row">阻力功率<output id="wt-power"></output></div>'+
+      '<button id="wt-rest">全部复位</button><small>切换部件会保留当前姿态。仅供测量，不会改写赛车。</small>';
+    poses.forEach((c,i)=>$('part').add(new Option(c.name,i)));
+    $('part').value=selected;
+    $('part').onchange=()=>{selected=+$('part').value;poseReadout()};
+    const set=v=>{values[selected]=v;schedulePose()};
+    for(const b of $('sides').children)b.onclick=()=>{poses[selected].side=+b.dataset.side;schedulePose()};
+    $('travel').oninput=e=>{fill(e.target);set(e.target.value/100)};
+    for(const b of settings.querySelectorAll('[data-pct]'))b.onclick=()=>set(b.dataset.pct/100);
+    $('auto').onclick=()=>set(values[selected]==null?poses[selected].value:null);
+    $('rest').onclick=()=>{values=poses.map(()=>0);for(const c of poses)c.side=0;schedulePose()};
+    poseReadout();readings();
+  }
 
   function refreshShell() {
     if (dialog.open && shell.naturalWidth && test) drawShell($('shell'),shell,$('model'));
@@ -43,6 +84,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   $('pause').onclick=()=>{ paused=!paused; playback(); };
   $('wind').oninput=()=>{
     speed=Number($('wind').value);
+    if(poses.some((p,i)=>p.auto&&values[i]==null))return schedulePose();
     readings();
     playback();
   };
@@ -51,7 +93,8 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     $('speed').textContent=speed;
     fill($('wind'));
     const d=drag(test,speed);
-    const down=cfg.mods.includes('spoiler') ? Math.min(test.mass*38, MODS.spoiler.downforce*(speed/3.6)**2) : 0;
+    const wing=cfg.mods.includes('spoiler') ? Math.min(test.mass*38, MODS.spoiler.downforce*(speed/3.6)**2) : 0;
+    const down=wing+test.down.reduce((sum,k)=>sum+Math.max(-24*test.mass,Math.min(24*test.mass,k*(speed/3.6)**2)),0);
     $('drag').textContent=d.toFixed(2)+' N';
     $('down').textContent=down.toFixed(2)+' N';
     $('area').textContent=test.area.toFixed(4)+' m²';
@@ -60,7 +103,9 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       $(key).textContent=Math.round(test.size[axis]*100);
     }
     const f=speed/300;
-    const x=4+192*f, y=51-46*f*f;
+    const factor=test.area*test.cd/Math.max(.00001,baseline.area*baseline.cd);
+    const x=4+192*f, y=51-46*f*f*Math.min(1,factor);
+    $('curve').previousElementSibling.setAttribute('d','M4 51 Q100 51 196 '+(51-46/Math.max(1,factor)));
     $('curve').setAttribute('d','M4 51 Q'+(4+96*f)+' 51 '+x+' '+y);
     $('point').setAttribute('cx',x);
     $('point').setAttribute('cy',y);
@@ -75,7 +120,15 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   };
 
   function fit() {
-    test=view.fit(cars[slot],model(slot),cfg,$('model'));
+    const sides=poses.map(c=>c.side);
+    poses=view.fit(cars[slot],model(slot),cfg);
+    poses.forEach((c,i)=>c.side=sides[i]||0);
+    if(selected>=poses.length)selected=0;
+    measure();
+  }
+  function measure(){
+    test=view.measure(cfg,$('model'),values,speed);
+    poseReadout();
     if (locked && live[slot]) test.mass=live[slot].getMass();
     if (!baseline) baseline={cd:test.cd,area:test.area,name:$('car').textContent};
     flow=createFlow($('flow'),test);
@@ -166,6 +219,8 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     for (const btn of $('tabs').children) btn.setAttribute('aria-pressed',btn.dataset.tab===tab);
     $('locked').hidden=!locked;
     $('locked').textContent=locked?'只读模式':'';
+    settings.dataset.tab=tab;
+    if(tab==='pose')return poseControls();
     if (tab==='base') {
       slider('配重块','weightMass','weight',v=>v.toFixed(1)+' kg');
       slider('前后偏移','comX','com-x',v=>v===0?'居中':(v>0?'前 ':'后 ')+Math.round(Math.abs(v)*100)+' mm');
@@ -181,7 +236,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       const wing=cfg.mods.includes('spoiler');
       const limit=!wing && cfg.mods.length>=3;
       settings.innerHTML='<button class="wt-switch" role="switch" aria-checked="'+wing+'">GT 尾翼<i></i></button>'+
-        '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'下压力沿用游戏的 GT 尾翼参数。')+'</small>'+
+        '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'下压力包含工坊翼面与 GT 尾翼。')+'</small>'+
         '<div class="wt-row">阻力功率<output id="wt-power"></output></div>'+
         '<small>根据车身投影、轮胎和改装件估算风阻。尺寸为 1∶10 模型值。</small>';
       settings.firstChild.disabled=locked || limit;
@@ -198,7 +253,8 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   function select() {
     slot=Number($('select').value);
     const car=live[slot];
-    cfg=locked && car ? car.getCurrentSetup() : configs[slot];
+    cfg=locked && car ? {...configs[slot],...car.getCurrentSetup()} : configs[slot];
+    values=[];poses=[];selected=0;
     $('car').textContent=!slot && !model(slot)?'F40':cars[slot].name;
     fit();
     controls();
@@ -208,6 +264,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   dialog.onclose=()=>{
     cancelAnimationFrame(raf);
     cancelAnimationFrame(orbitFrame);
+    cancelAnimationFrame(poseFrame);poseFrame=0;
     orbitFrame=0;
     inspecting=false;
     $('inspect').hidden=$('tip').hidden=true;

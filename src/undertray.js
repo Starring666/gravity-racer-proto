@@ -5,7 +5,7 @@ import {Vector3} from 'three';
 export const roadGroups = 0x0001ffff;
 export const plateGroups = 0x0002fffe;
 
-function probes(part) {
+export function probes(part) {
   if (part.mountId === 'front_lip') {
     const angle = part.aoaDeg * Math.PI / 180;
     const x = part.chord * .56, y = -.0275; // bottom leading corners of the endplates

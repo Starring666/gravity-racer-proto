@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=225';
+import {linkage} from './linkage.js?v=227';
 import {sheets} from './sheetData.js?v=225';
 import {sheetKey} from './jointData.js?v=225';
 
@@ -69,7 +69,7 @@ export function mechanism(build,parts,root,activeId){
   });
   function draw(){rig.draw();for(const fn of update)fn()}
   draw();
-  return {...rig,draw,dispose(){
+  return {...rig,draw,setPose(){rig.setPose();draw()},dispose(){
     rig.reset();hardware.removeFromParent();
     for(const resource of [steel,graphite,gold,highlight,cylinder,ball,coil])resource?.dispose();
   }};

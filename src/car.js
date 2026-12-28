@@ -1,9 +1,10 @@
-import {makeUndertray} from './undertray.js?v=226';
+import {panelRail} from './panelRail.js?v=227';
+import {makeUndertray} from './undertray.js?v=227';
 import {hasActionDoor} from './actionData.js?v=225';
-import {plateCollider,contactSensors} from './actionContact.js?v=226';
+import {plateCollider,contactSensors} from './actionContact.js?v=227';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=225';
+import {mechanism} from './mechanism.js?v=227';
 import {sheetMesh} from './sheetMesh.js?v=225';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
@@ -1837,8 +1838,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   syncModVisualsVisibility();
   // Measure the closed body. The movable ballast and pop-out door props
   // can protrude through imported shells whose local origin is at the floor.
+  const tunnelDoors=[];
   if (options.windTunnel) {
     ingot.visible = doorsGroup.visible = false;
+    if(hasMod('doors'))tunnelDoors.push({name:'弹射超车门',angle:1.18,set(value){
+      doorsGroup.visible=value>0;
+      for(const {pivot,side} of doorPivots)pivot.rotation.y=side*value*1.18;
+    }});
+    if(!actionDoor)for(const {pivot,side,ext} of wbPaddleVisuals){
+      const angle=(ext.angleDeg||32)*Math.PI/180;
+      tunnelDoors.push({name:side>0?'右弹簧门':'左弹簧门',angle,set(value){pivot.rotation.y=side*(.05+value*angle)}});
+    }
     if (facet) {
       soapPlate.visible = magnetBar.visible = false;
     }
@@ -2094,6 +2104,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _wheelFr = makeScratchFrame();
   const _cornerFr = makeScratchFrame();
   const _skidFr = makeScratchFrame();
+  const railResponse = panelRail(linkedParts,mechanismRig,body,_cornerFr);
   const undertray = makeUndertray(wbPhys?.resolvedExternals,mechanismRig,_skidFr);
   const contactPool = Array.from({ length: Math.max(16, cornerOffsets.length) }, () => ({
     rHoriz: new THREE.Vector3(),
@@ -2950,6 +2961,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    if(railResponse){
+      const hit=railResponse(dt,trackSpline,trackFrame,pThree,qThree,trackHalfWidth,trackRailH,rubbingWall,
+        dt>0&&raceTime>0&&!isFinished&&pitState==='none'&&groundedCount>=2&&speed>1&&effTrackHW>0);
+      if(hit){
+        rubbingWall=hit;
+        vLin.copy(body.linvel());
+      }
+    }
+
     // Flexible splitters cannot lever the chassis up at a mesh seam.
     const skim = undertray && trackSpline && trackFrame && !trackFrame.isGap && groundedCount && upW.dot(trackFrame.U)>.35
       ? undertray(trackSpline,trackFrame,pThree,qThree,trackHalfWidth,carExtraPitW) : 0;
@@ -3745,6 +3765,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   return {
     body,
     rootGroup,paintMat,mechanismRig,
+    tunnelDoors,aeroParts:wbPhys?.resolvedExternals||[],
     wheelMeshes,
     wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),

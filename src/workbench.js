@@ -1,11 +1,11 @@
 import {action,canFollow,cleanFollowers} from './actionData.js?v=225';
-import {actionPanel,presetFor,starter} from './actionTools.js?v=225';
+import {actionPanel,presetFor,starter} from './actionTools.js?v=227';
 import {assembly,reflectedAssembly} from './alignment.js?v=225';
-import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=225';
+import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=227';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=225';
-import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=225';
+import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=227';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=225';
-import {benchView} from './benchView.js?v=226';
+import {benchView} from './benchView.js?v=227';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
@@ -135,7 +135,7 @@ export function createWorkbench(options) {
       toggles('level',{0:'下层',1:'上层'},ui.level)+'<div class="wb-grid">'+Object.values(stock).map(m=>button('stock:'+m.id,'<i style="--metal:#'+m.colorHex.toString(16).padStart(6,'0')+'"></i>'+m.name+'<span>'+m.grams+' g</span>',ui.material===m.id?'active':'')).join('')+'</div>';
     if(!p)return html+(stock[ui.material].rotatable?button('rotate',ui.rot?'方向 · 横放':'方向 · 纵放'):'')+
       '<p class="wb-tip">钨块适合集中重量，黄铜适合微调。制震块占两层，干冰会在比赛中逐渐减轻。</p>';
-    html='<small>02　/　BALLAST</small><h2>加工配重</h2>'+button('palette','← 选择其他材料');
+    html='<small>02　/　BALLAST</small><h2>加工配重</h2>';
     const box=partToLocalBox(p);
     html+='<hr>'+row(stock[p.type].name,'<span id="wb-cutmass"></span>');
     if(p.type!=='damper'){
@@ -147,14 +147,14 @@ export function createWorkbench(options) {
       }).join('')+range(['biasX','格内前后微调',-1,1,.01,'%'],p.biasX||0)+range(['biasZ','格内左右微调',-1,1,.01,'%'],p.biasZ||0)+
         '<p>裁短或磨窄后可在格内微调。尺寸按模型比例估算，底座仍占原格位。</p>';
     }
-    return html+'<div class="wb-row">'+(stock[p.type].rotatable?button('rotate','旋转 90°'):'')+(p.type!=='damper'?button('transfer',ui.level?'移到下层':'移到上层'):'')+button('delete','拆下')+'</div>';
+    return html+'<div class="wb-row">'+(stock[p.type].rotatable?button('rotate','旋转 90°'):'')+(p.type!=='damper'?button('transfer',ui.level?'移到下层':'移到上层'):'')+'</div>';
   }
   function extPanel() {
     const ext=activeExt(),id=ui.mount;
     let html='<small>03　/　FABRICATION</small><h2>'+names[id]+'</h2>'+
       '<select aria-label="安装位置" data-mount>'+Object.entries(names).map(([k,v])=>'<option value="'+k+'" '+(id===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
       '<p>'+mounts[id].desc+'</p>';
-    if(!ext)return html+button('mount','＋ 安装'+names[id],'hot')+'<p>装好后，可直接改材料和尺寸。点车上其他位置，继续加装。</p>';
+    if(!ext)return html+'<p>装好后，可直接改材料和尺寸。点车上其他位置，继续加装。</p>';
     const {type}=ext;
     if(choices[type])html+=toggles('mat',Object.fromEntries(choices[type].map(m=>[m,materials[m].name])),ext.material);
     if(type==='spring_paddle')html+=toggles('expand',{1:'展开检查',0:'收起'},+ui.expanded)+
@@ -162,8 +162,7 @@ export function createWorkbench(options) {
       '<svg id="wb-template" viewBox="0 0 250 100" style="width:100%;background:#101317;border-radius:10px;touch-action:none;cursor:move"></svg>';
     html+=fields[type].map(f=>range(f,ext[f[0]]??(f[0]==='height'?.115:f[0]==='station'?0:1))).join('');
     if(type==='spring_paddle')html+='<b>触发方式</b>'+toggles('trigger',{draft:'尾流',contact:'接近',timed:'2.5 秒'},ext.trigger);
-    const mirror=mounts[id].mirror;
-    return html+'<div class="wb-row">'+(mirror?button('mirror','复制到另一侧'):'')+button('mount','拆下')+'</div>';
+    return html;
   }
   function testPanel() {
     return '<small>04　/　TEST RUN</small><h2>赛道对照</h2><b>'+options.getTrackName()+'</b>'+
@@ -192,6 +191,31 @@ export function createWorkbench(options) {
       $('#wb-template').innerHTML='<path fill="#81909e" d="M22 '+(50-y)+'L'+x+' '+(50-h)+'V'+(50+h)+'L22 '+(50+y)+'Z"/><circle cx="22" cy="50" r="5" fill="white"/><circle cx="'+x+'" cy="'+(50-h)+'" r="8" fill="#ff902d"/>';
     }
   }
+  function toolBar(){
+    if(ui.readOnly)return '';
+    const item=(cmd,label,type='')=>{
+      const icon={hot:'M12 5v14M5 12h14',danger:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+        swap:'M4 8h15l-4-4M20 16H5l4 4'}[type];
+      return button(cmd,'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icon+'"/></svg>'+label,type);
+    };
+    let html='';
+    if(ui.tab==='make'&&current(ui)&&!ui.placing){
+      if(ui.actionEdit==='edit')html=item('actMore','替换动作','swap')+item('actRemove','删除动作','danger');
+      else if(!ui.actionEdit)html=item('fabNew','加装','hot')+
+        item('actOpen',current(ui).action?'编辑动作':'加动作','swap')+item('fabDelete','删除','danger');
+    }
+    if(ui.tab==='ext'){
+      if(activeExt()){
+        const mirror=mounts[ui.mount].mirror;
+        const replacing=ui.build.externals.some(e=>e.mountId===mirror);
+        html=(mirror?item('mirror',replacing?'替换对侧':'加装对侧',replacing?'swap':'hot'):'')+item('mount','拆下外装','danger');
+      }else html=item('mount','加装'+names[ui.mount],'hot');
+    }
+    if(ui.tab==='mass'&&activePart())html=item('palette','加装配重','hot')+item('delete','删除配重','danger');
+    if(ui.tab==='joint'&&activeLink(ui)&&!ui.kind&&!ui.removing)
+      html=item('jointRewire','重选两端','swap')+item('jointRemove','删除连接','danger');
+    return html?'<div class="wb-tools" role="group" aria-label="当前部件操作">'+html+'</div>':'';
+  }
   function inspect() {
     $('nav').innerHTML=tools.map(([id,name,path])=>button('tab:'+id,'<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+name,id===ui.tab?'active':'')).join('');
     const home=ui.tab==='home';
@@ -202,8 +226,9 @@ export function createWorkbench(options) {
     const detailsOpen=$('details')?.open;
     const sheet=current(ui);
     const make=()=>ui.actionEdit&&sheet&&!ui.placing?actionPanel(ui,sheet,{button,range}):
-      ((!sheet||ui.placing)?starter(button):'<div class="wb-row">'+button('actOpen',sheet.action?'编辑动作　›':'＋ 添加动作','hot')+button('actDoor','试做超车门')+'</div>')+makePanel(ui,{button,toggles,range});
-    panel.innerHTML=({joint:()=>((!ui.kind&&!ui.removing)?starter(button):'')+jointPanel(ui,{button,toggles,range}),make,wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
+      ((!sheet||ui.placing)?starter(button):'')+makePanel(ui,{button,toggles,range})+
+      (sheet&&!ui.placing?button('actDoor','试做超车门'):'');
+    panel.innerHTML=toolBar()+({joint:()=>((!ui.kind&&!ui.removing)?starter(button):'')+jointPanel(ui,{button,toggles,range}),make,wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
     if(detailsOpen)$('details').open=true;
     if(ui.readOnly)panel.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);
     $('aside').scrollTop=scroll;
@@ -494,7 +519,7 @@ export function createWorkbench(options) {
       else {ui.material=key;ui.rot=0;if(key==='damper')ui.level=0}
       ui.selected=null;view('top','off');return;
     }
-    if(cmd==='palette'){ui.selected=null;refresh();return}
+    if(cmd==='palette'){ui.selected=null;refresh();$('aside').scrollTop=0;return}
     if(cmd==='transfer') {
       const other=1-p.iy,next={...p,iy:other};
       if(canPlacePart(ui.build.parts,next,p.id,ui.build.externals).ok)ui.level=other;
@@ -524,7 +549,7 @@ export function createWorkbench(options) {
       if(!next||next.externals.some(e=>!canMountExternal(next,e).ok||!fields[e.type]?.every(([key,,min,max])=>
         (e[key]===undefined&&['height','tip','station'].includes(key))||
         (Number.isFinite(e[key])&&e[key]>=min&&e[key]<=max))))return toast('蓝图无效或部件冲突');
-      change(()=>{ui.build=clone(next);ui.selected=null});
+      change(()=>{ui.build=clone(next);ui.selected=null;ui.actionEdit=null});
     }
     if(cmd==='export') {
       const area=$('textarea');area.value=encodeBlueprint(ui.build);area.select();
@@ -869,7 +894,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=226');
+      const {trial}=await import('./benchTrial.js?v=227');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

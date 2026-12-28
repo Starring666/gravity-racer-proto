@@ -1,4 +1,4 @@
-import {plateGroups} from './undertray.js?v=226';
+import {plateGroups} from './undertray.js?v=227';
 import {Vector3 as V, Quaternion as Q} from 'three';
 import {pulse} from './actionRig.js?v=225';
 
@@ -20,7 +20,7 @@ export function plateCollider(RAPIER,part){
 export function contactSensors(world,body,hull,rig){
   const sensors=rig.actuators,cols=[...hull,...sensors.map(m=>m.j.child.col)];
   const local=new V(),inverse=new Q(),push=new V(),offset=new V();
-  let previous=new Set(),next=new Set(),wall=false,ground=false,armed=false,lock=0;
+  let previous=new Set(),next=new Set(),ground=false,armed=false,lock=0;
   function signal(face,strength,peer){
     for(const m of sensors){
       const a=m.a;
@@ -43,8 +43,7 @@ export function contactSensors(world,body,hull,rig){
     lock=Math.max(0,lock-dt);
     if(!enabled||!frame||frame.isGap){previous.clear();armed=false;for(const m of sensors)m.pending=null;return}
     if(armed&&tel.groundedCount>=2&&!ground)signal('ground',5);
-    if(tel.rubbingWall&&!wall)signal('wall',5);
-    ground=tel.groundedCount>=2;wall=!!tel.rubbingWall;
+    ground=tel.groundedCount>=2;
     armed=armed||ground;
     next.clear();
     inverse.copy(body.rotation()).invert();

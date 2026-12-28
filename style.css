@@ -3612,3 +3612,27 @@ body.night-mode #side-panel{background:rgba(18,20,26,.93);--lg-muted:#bdc5d5}
 .act-fields select,.act-fields label{min-width:0;width:100%}
 .act-fields label{font-size:12px;color:var(--dim)}
 #wb-overlay .act-grid button:hover,#wb-overlay .act-start:hover{border-color:var(--orange)}
+
+/* Keep part operations visible while scrolling through dimensions. */
+#wb-overlay .wb-inspect:has(.wb-tools){padding-top:0}
+#wb-overlay aside>button[data-do=fold]{z-index:4}
+#wb-overlay .wb-tools{
+ position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;
+ background:#1c2026;box-shadow:0 1px var(--line),0 7px 10px #13161b45;
+ padding:12px 42px 12px 0;min-height:64px;min-width:0
+}
+#wb-overlay .wb-tools button{
+ display:flex;align-items:center;justify-content:center;gap:4px;flex:1;
+ padding:10px 4px;min-height:39px;border-radius:9px;white-space:nowrap;font-weight:650
+}
+#wb-overlay .wb-tools svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#wb-overlay .wb-tools .swap{color:white;background:#394350;border-color:#566475}
+#wb-overlay .wb-tools .danger{color:#ffafa9;background:#49292b;border-color:#914843;margin-left:auto}
+#wb-overlay .wb-tools button:hover{filter:brightness(1.22)}
+#wb-overlay .wb-tools button:focus-visible{outline:2px solid white;outline-offset:2px}
+#wb-overlay aside:has(.wb-tools){scroll-padding-top:68px}
+#wb-overlay .wb-tools button.danger:only-child{flex:0 1 auto;padding-inline:14px}
+@media(max-width:1100px){
+ #wb-overlay .wb-tools button{font-size:12px;gap:3px}
+ #wb-overlay .wb-tools button svg{width:13px;height:13px}
+}

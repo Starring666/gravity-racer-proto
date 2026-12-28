@@ -1,6 +1,7 @@
+import {tunnelPose,panelAero} from './tunnelPose.js?v=227';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=226';
+import { buildRapierCar } from './car.js?v=227';
 import { MODS, WHEELS } from './parts.js?v=223';
 
 const V = THREE.Vector3;
@@ -14,7 +15,7 @@ export function createView(renderer) {
   const target = new THREE.WebGLRenderTarget(1,1, { colorSpace: THREE.SRGBColorSpace, samples: 4 });
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.01,50);
   const center = new V(), size = new V();
-  let vehicle;
+  let vehicle,pose;
   scene.add(new THREE.HemisphereLight(0xffffff,0xaaaacc,1.05));
   function light(x,y,z,power) {
     const key = new THREE.DirectionalLight(0xffffff,power);
@@ -74,7 +75,7 @@ export function createView(renderer) {
     return pixels;
   }
 
-  function fit(meta,facetCar,cfg,canvas) {
+  function fit(meta,facetCar,cfg) {
     vehicle?.dispose();
     vehicle = buildRapierCar(cfg,frame,scene,world,RAPIER,null,{...meta,facetCar,carIdx:meta.idx,windTunnel:true});
     vehicle.contactShadowMesh.visible = false;
@@ -87,6 +88,13 @@ export function createView(renderer) {
       wheel.position.copy(vehicle.wheelAnchors[i]);
       wheel.position.y = vehicle.wheelSize(i,cfg.wheel).radius;
     });
+    pose=tunnelPose(vehicle,cfg);
+    return pose.controls;
+  }
+  function measure(cfg,canvas,values,speed) {
+    const spec=WHEELS[cfg.wheel];
+    pose.apply(values,speed);
+    const aero=panelAero(vehicle);
     scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const meshBox = new THREE.Box3();
@@ -115,11 +123,11 @@ export function createView(renderer) {
     // increase pressure drag. Use the same part multipliers as the race.
     const mean = (a,b) => roof.slice(Math.floor(a*w),Math.floor(b*w)).reduce((s,v)=>s+v,0)/((b-a)*w);
     const shape = .16 + .13*mean(0,.15) + .1*mean(.88,1) + .22*size.y/size.x;
-    const cd = cfg.mods.reduce((v,id)=>v*(MODS[id]?.airMult ?? 1),shape*spec.airMult);
+    const cd = vehicle.getActiveMods().reduce((v,id)=>v*(MODS[id]?.airMult ?? 1),shape*spec.airMult*aero.dragMult);
     const scale = Math.min(818/size.x,285/size.y);
     const width = size.x*scale, height = size.y*scale;
     canvas.style.width = width/1774*100+'%';
-    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area };
+    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area,down:aero.down };
   }
   function inspect(canvas,angle,pitch) {
     const w = Math.min(1100,Math.round(canvas.clientWidth*devicePixelRatio));
@@ -136,5 +144,5 @@ export function createView(renderer) {
     scene.environment.dispose();
     world.free();
   }
-  return {fit,inspect,dispose};
+  return {fit,measure,inspect,dispose};
 }

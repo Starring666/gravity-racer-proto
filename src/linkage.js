@@ -221,6 +221,7 @@ export function linkage(build,bindings){
       for(const m of actuators)if(m.id===start.id||(!m.source&&m.a.trigger===start.a.trigger))pulse(m,1,true);
       return true;
     },
+    setPose(){pose();constrain(null)},
     snapshot:()=>joints.map(j=>+j.q.toFixed(4)),
     receive(values){
       if(!Array.isArray(values)||values.length!==joints.length||!values.every(Number.isFinite))return;

@@ -147,3 +147,11 @@
   .wt-stage::after { left:100%; background:radial-gradient(circle at 100% 100%, transparent 69.9%, black 71%); }
   #wt-inspect { border-radius:inherit; }
 }
+#wt-settings[data-tab=pose] {overflow:auto;overscroll-behavior:contain;gap:.7em;scrollbar-width:thin}
+#wt-settings[data-tab=pose]>* {flex-shrink:0}
+#tunnel #wt-part,#wt-settings[data-tab=pose] button {background:#ffffff0e;border-radius:.6em;border:1px solid #ffffff20;padding:.45em .25em;font-size:.9em}
+#tunnel #wt-part {width:100%;min-width:0;background:#303035}
+#wt-settings .wt-pcts {display:grid;grid-template-columns:repeat(3,1fr);gap:.28em}
+#wt-settings[data-tab=pose] [aria-pressed=true] {background:#fa35452b;border-color:#ff6676;color:white}
+#wt-settings #wt-auto[hidden]{display:none}
+#wt-sides[hidden]{display:none}

@@ -19,8 +19,8 @@ export function makePanel(ui,{button,toggles,range}){
   }
   return '<small>FABRICATION　 /　 '+(parts.indexOf(p)+1)+'</small>'+
     '<div class="wb-line"><h2>'+sheets[p.mat][0]+'</h2><b id="sheet-mass"></b></div>'+
-    '<div class="wb-row">'+button('fabNew','＋ 加一块','hot')+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
-    '<div class="wb-row">'+button('fabCenter','车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+button('fabDelete','删除板件','danger')+'</div>'+
+    '<div class="wb-row">'+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
+    '<div class="wb-row">'+button('fabCenter','车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+'</div>'+
     '<div id="sheet-compass"><span>随视角裁切</span><b></b></div>'+
     '<svg id="sheet-drawing" viewBox="0 0 280 154" aria-label="自由裁切轮廓"></svg>'+
     '<p>青点与车上同角对应。拖白环换安装点，点边线加点。</p>'+

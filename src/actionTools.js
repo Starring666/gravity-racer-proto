@@ -35,8 +35,7 @@ export function actionPanel(ui,p,{button,range}){
     (slide?range(['act_travel','行程',.03,1.2,.005,'mm'],a.travel):range(['act_angle','最大角度',5,150,1,'°'],a.angle))+
     range(['act_power','弹力',1,100,1,' / 100'],a.power)+
     range(['act_reset','保持与回弹',.15,3,.05,' s'],a.reset)+range(['act_delay','触发延迟',0,2,.05,' s'],a.delay)+
-    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板在车头或车尾碰撞时可推开对手，替代成品超车门。':'')+'</p>'+
-    '<div class="wb-row">'+button('actMore','换个动作')+button('actRemove','移除动作','danger')+'</div>';
+    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板碰到对手或护栏时可借力弹开，替代成品超车门。':'')+'</p>';
 }
 export function presetFor(trigger){
   return presets.find(p=>p[0]===trigger)?.[1];
