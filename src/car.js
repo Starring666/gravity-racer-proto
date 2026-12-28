@@ -1,11 +1,11 @@
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment,powerScale} from './deployment.js?v=239';
-import {panelRail} from './panelRail.js?v=239';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=240';
+import {panelRail} from './panelRail.js?v=240';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
-import {harvest,assistedKick} from './harvest.js?v=239';
+import {harvest,assistedKick,panelTime} from './harvest.js?v=240';
 import {doorDuration,doorFraction,pulse} from './actionRig.js?v=238';
 import {bumperSwitch,contactSensors} from './actionContact.js?v=238';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
@@ -17,8 +17,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=239';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=239';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=240';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=240';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1705,7 +1705,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     return m.bumper;
   })||[];
   const bank=harvest(config.workbenchBuild?.parts,mechanismRig);
-  const bankReadout=bank?.cells.map(({type})=>({type,energy:0,flash:0}));
+  const events=bank?{}:null;
+  let braking=false;
+  const bankReadout=bank?.cells.map(({type})=>({type,energy:0,active:false}));
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
   const stroke=mechanismRig?.joints.length&&strokeLimiter(world,body,mechanismRig,RAPIER,pads);
   const deploy=senseActions&&deployment(body,mechanismRig);
@@ -2127,7 +2129,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let doorTimer = 0;       // 0..0.55s 弹射超车门展开/收回动画与变道计时器
   let doorCooldown = 0;    // 冷却计时器
   const bumper=bumperSwitch();
-  let queuedDoor=null,doorPower=1;
+  let queuedDoor=null,doorPower=1,doorAssist=0;
   let doorOvertakeDir = 1; // +1 向右变道 / -1 向左变道
 
   function captureCurrPose() {
@@ -2475,6 +2477,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
   function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH, trackSpline, motion, otherList, isFinished) {
+    if(events)events.spring=events.damper=events.guide_roller=false;
     const pitBeforeStep=pitState;
     const effTrackHW = trackHalfWidth ? trackHalfWidth * (trackFrame?.widthMult || 1.0) : 0;
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
@@ -2559,6 +2562,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         if (dm.zRel < -dm.stroke) {
           dm.zRel = -dm.stroke;
           if (dm.vRel < -0.35) {
+            if(events)events.damper=true;
             const jMag = Math.min(cachedTotalMass * 2.2, dm.sliderMass * (-dm.vRel) * 1.35);
             const ptW = _tmpVecC.copy(pThree).add(rW);
             body.applyImpulseAtPoint(
@@ -2571,6 +2575,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         } else if (dm.zRel > dm.stroke) {
           dm.zRel = dm.stroke;
           if (dm.vRel > 0.35) {
+            if(events)events.damper=true;
             const jMag = Math.min(cachedTotalMass * 2.2, dm.sliderMass * dm.vRel * 1.35);
             const ptW = _tmpVecC.copy(pThree).add(rW);
             body.applyImpulseAtPoint(
@@ -2599,6 +2604,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 2. Timed Spring Booster
     if (hasMod('spring') && !springFiredRef.fired && (raceTime - springOriginTime) >= MODS.spring.triggerSec) {
       springFiredRef.fired = true;
+      if(events)events.spring=true;
       body.applyImpulse(
         {
           x: fwdW.x * MODS.spring.boostImpulse,
@@ -2855,6 +2861,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
               }
             }
           }
+          if(events&&wbWallRoller)events.guide_roller=true;
           const muWall = isSoap ? 0.0005 : (wbWallRoller ? wbWallRoller.wallFric : wheelSpec.rollDrag);
           for (let iter = 0; iter < 3; iter++) {
             const curLv = body.linvel();
@@ -3205,6 +3212,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    let brakeNow=false;
     // 6b. Phase 3 Rear Slope Brake Sponge (Tamiya Mini 4WD jump-ramp speed control: 0 drag on flat, engages on steep pitch-up!)
     if (wbPhys && wbPhys.slopeBrakeSpec && groundedCount >= 1 && trackFrame && !trackFrame.isGap && speed > 5.0 && pitState === 'none') {
       const sb = wbPhys.slopeBrakeSpec;
@@ -3213,6 +3221,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       // Lower gapMm engages earlier on gentler ramps; higher gapMm only bites on steep jump takeoffs!
       const engageThreshold = 0.04 + ((sb.gapMm || 2.0) - 1.0) * 0.055;
       if (slopeTrigger > engageThreshold) {
+        brakeNow=true;
         const bite = THREE.MathUtils.clamp((slopeTrigger - engageThreshold) * 4.5, 0, 1);
         const fBrake = Math.min(mass * 28, mass * 16.0 * (sb.brakeMu || 0.5) * (sb.width || 0.85) * bite);
         body.addForce({ x: (-vLin.x / speed) * fBrake, y: (-vLin.y / speed) * fBrake, z: (-vLin.z / speed) * fBrake }, true);
@@ -3310,7 +3319,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         }
       }
       if(queuedDoor&&(!queuedDoor.driver||queuedDoor.driver.elapsed>=queuedDoor.driver.a.delay)){
-        const kick=assistedKick(queuedDoor.driver,12.5*doorPower,mass,doorOvertakeDir*vLin.dot(trackFrame.R));
+        const kick=12.5*doorPower;
+        doorAssist=(assistedKick(queuedDoor.driver,kick,mass,doorOvertakeDir*vLin.dot(trackFrame.R))-kick)/panelTime;
         queuedDoor=null;
         doorTimer=doorDuration;
         doorCooldown=MODS.doors.doorCooldown;
@@ -3327,7 +3337,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
             // The default spring (65) reproduces the stock lateral thrust.
-            const latF = doorOvertakeDir * mass * 68.0 * doorPower;
+            const latF = doorOvertakeDir * mass * (68.0 * doorPower+doorAssist*Math.min(1,(panelTime-elapsed)/dt));
             body.addForce(
               {
                 x: trackFrame.R.x * latF,
@@ -3699,11 +3709,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     if(bank){
+      events.doors=doorActive;
+      events.spring_paddle=wbPaddleTimer>0;
+      events.slope_brake=braking&&!brakeNow;
+      braking=brakeNow;
+      events.magnet=magnetActive;
+      events.ice=hasMod('ice')&&iceRemain<=0;
       bank.step(dt,pitState==='none'&&pitBeforeStep==='none'&&!isFinished&&raceTime>0,
-        body,mass,fwdW,groundedCount,trackFrame);
+        body,mass,fwdW,groundedCount,trackFrame,events);
       for(let i=0;i<bank.cells.length;i++){
         bankReadout[i].energy=bank.cells[i].energy;
-        bankReadout[i].flash=bank.cells[i].flash;
+        bankReadout[i].active=bank.cells[i].remaining>0&&!bank.cells[i].delay;
       }
       _telOut.stores=bankReadout;
     }

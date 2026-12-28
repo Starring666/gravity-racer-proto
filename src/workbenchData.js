@@ -1,4 +1,4 @@
-import {stores,isStore,settings} from './harvest.js?v=239';
+import {stores,isStore,settings} from './harvest.js?v=240';
 import {copyLinks} from './jointData.js?v=232';
 import {copySheets,resolveSheet} from './sheetData.js?v=232';
 /**

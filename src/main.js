@@ -5,21 +5,21 @@ import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=239';
-import { createTunnel } from './tunnel.js?v=239';
+import { loadGarage } from './garage.js?v=240';
+import { createTunnel } from './tunnel.js?v=240';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=233';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=239';
-import { GhostSystem } from './ghost.js?v=239';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=240';
+import { GhostSystem } from './ghost.js?v=240';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=239';
+import { LATEST_BUILD } from './changelog.js?v=240';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=239';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=239';
+import { createWorkbench } from './workbench.js?v=240';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=240';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -280,14 +280,28 @@ const ghost = new GhostSystem(scene);
 // --- DOM Elements ---
 const loadingOverlay = document.getElementById('loading-overlay');
 const hudTime = document.getElementById('hud-time');
-import {capacity} from './harvest.js?v=239';
+import {capacity} from './harvest.js?v=240';
 const hudSpeedLabel=document.getElementById('hud-speed-label');
 const hudBank=document.getElementById('hud-bank');
+const gauges=Array.from(hudBank.children,el=>({
+  el,type:el.dataset.cell,bar:el.querySelector('em'),value:el.querySelector('output'),last:''
+}));
 function showStores(cells){
-  hudBank.hidden=!cells?.length;
-  if(hudBank.hidden)return;
-  const text=cells.map(c=>(c.type==='winder'?'发条 ':'转子 ')+(c.flash>0?'释放':Math.floor(100*c.energy/capacity)+'%')).join(' · ');
-  if(hudBank.textContent!==text)hudBank.textContent=text;
+  if(!cells?.length){if(!hudBank.hidden)hudBank.hidden=true;return}
+  if(hudBank.hidden)hudBank.hidden=false;
+  for(const g of gauges){
+    const c=cells.find(cell=>cell.type===g.type);
+    if(!c){if(!g.el.hidden)g.el.hidden=true;continue}
+    if(g.el.hidden)g.el.hidden=false;
+    const pct=Math.floor(100*c.energy/capacity);
+    const mode=c.active?'release':pct===100?'ready':'charge';
+    const key=mode+pct;
+    if(g.last===key)continue;
+    g.last=key;
+    if(g.el.dataset.mode!==mode)g.el.dataset.mode=mode;
+    g.bar.style.transform='scaleX('+(pct/100)+')';
+    g.value.textContent=pct+'%';
+  }
 }
 const hudSpeed = document.getElementById('hud-speed');
 const hudBest = document.getElementById('hud-best');

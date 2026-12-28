@@ -1,4 +1,4 @@
-import {assistedKick} from './harvest.js?v=239';
+import {assistedKick,panelTime} from './harvest.js?v=240';
 import {Vector3,Quaternion} from 'three';
 import {plateGroups} from './undertray.js?v=233';
 
@@ -106,7 +106,7 @@ export function strokeLimiter(world,body,rig,RAPIER,pads){
 // penetration at the tip of a long panel become a second angular impulse.
 export function deployment(body,rig){
   const delta=new Vector3(),force=new Vector3(),up=new Vector3(),forward=new Vector3();
-  let active=0,lock=0,dir=0,strength=0,brake=false,spent=0,travel=1;
+  let assist=0,active=0,lock=0,dir=0,strength=0,brake=false,spent=0,travel=1;
   function start(m,peer,fr,hw,halfW){
     if(lock>0||!peer?.isValid())return;
     const here=delta.subVectors(body.translation(),fr.pos).dot(fr.R);
@@ -124,7 +124,8 @@ export function deployment(body,rig){
     active=.55;brake=false;lock=4*Math.max(.65,powerScale(m.a.power));
     spent=.02*strength*strength;
     const mass=body.mass();
-    const kick=Math.min(assistedKick(m,12.5*strength,mass,dir*delta.copy(body.linvel()).dot(fr.R)),Math.sqrt(96*room));
+    const kick=Math.min(12.5*strength,Math.sqrt(96*room));
+    assist=(Math.min(assistedKick(m,kick,mass,dir*delta.copy(body.linvel()).dot(fr.R)),Math.sqrt(96*room))-kick)/panelTime;
     body.applyImpulse(force.copy(fr.R).multiplyScalar(dir*mass*kick),true);
     const peerRoom=hw+dir*there-halfW;
     if(peerRoom>.1)peer.applyImpulse(force.copy(fr.R).multiplyScalar(-dir*peer.mass()*
@@ -156,7 +157,7 @@ export function deployment(body,rig){
     const target=dir*v;
     if(elapsed>=.24||room<.15+Math.max(0,target)*.09+Math.max(0,target)**2/96)brake=true;
     if(grounded>=2){
-      const a=brake?clamp(-v*14,-48,48):dir*68*strength;
+      const a=brake?clamp(-v*14,-48,48):dir*(68*strength+assist*Math.min(1,(panelTime-elapsed)/dt));
       body.addForce(force.copy(fr.R).multiplyScalar(mass*a),true);
     }
     const av=delta.copy(body.angvel());

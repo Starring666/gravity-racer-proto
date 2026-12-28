@@ -1,4 +1,4 @@
-import {effectivePower} from './deployment.js?v=239';
+import {effectivePower} from './deployment.js?v=240';
 import {Vector3} from 'three';
 import {probes} from './undertray.js?v=233';
 import {pulse} from './actionRig.js?v=238';

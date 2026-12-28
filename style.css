@@ -3457,3 +3457,36 @@ body.night-mode #side-panel{background:rgba(18,20,26,.93);--lg-muted:#bdc5d5}
 #model-picker footer button {flex:1; padding:14px 6px; }
 #model-picker #model-apply { background:#8cebe0; color:#101415; }
 #model-picker #model-apply:disabled {opacity:.4; cursor:default}
+
+/* Storage instruments share the timing capsule and never change its width. */
+.telemetry:has(#hud-bank:not([hidden])) {
+  display:grid;grid-template-columns:auto auto auto;row-gap:5px;border-radius:21px;
+}
+#hud-bank:not([hidden]) {grid-column:1/-1;display:flex;gap:12px;width:0;min-width:100%}
+#hud-bank [data-cell]:not([hidden]) {
+  --tone:#efb96c;display:flex;align-items:center;gap:5px;min-width:0;flex:1;
+  font:600 10px/13px var(--font-mono);color:var(--tone);
+}
+#hud-bank [data-cell="rotor"] {--tone:#80d9ff}
+#hud-bank b {font:600 10px var(--font-display);white-space:nowrap}
+#hud-bank output {text-align:right;width:4ch;font-variant-numeric:tabular-nums}
+#hud-bank i {height:6px;flex:1;overflow:hidden;background:#949ca54d;border-radius:2px;
+  mask-image:repeating-linear-gradient(90deg,black 0 calc(10% - 1px),transparent calc(10% - 1px) 10%)}
+#hud-bank em {display:block;background:currentColor;height:100%;transform-origin:left;transition:transform 70ms linear}
+#hud-bank [data-mode="ready"] {animation:store-full 1.7s ease-in-out infinite}
+#hud-bank [data-mode="release"] {animation:store-flash .24s ease-out}
+#hud-bank [data-mode="release"] em {transition-duration:18ms;background:linear-gradient(90deg,currentColor 45%,white)}
+@keyframes store-full {50%{filter:drop-shadow(0 0 3px currentColor) brightness(1.25)}}
+@keyframes store-flash {from{filter:brightness(2) drop-shadow(0 0 4px currentColor)}}
+body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar-bottom,112px)}
+@media(max-width:560px){
+  #hud-bank:not([hidden]) {gap:6px}
+  #hud-bank [data-cell]:not([hidden]) {gap:2px;font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  #hud-bank [data-cell] {animation:none}
+  #hud-bank em {transition:none}
+}
+@media(min-width:901px){
+  .telemetry:has(#hud-bank:not([hidden])) .metric {white-space:nowrap}
+}

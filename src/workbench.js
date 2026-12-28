@@ -1,18 +1,18 @@
-import {settings,releases,isStore} from './harvest.js?v=239';
+import {settings,releases,isStore,signals} from './harvest.js?v=240';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
-import {action,canFollow,cleanFollowers} from './actionData.js?v=225';
+import {action,canFollow,cleanFollowers,hasActionDoor} from './actionData.js?v=225';
 import {actionPanel,presetFor,starter} from './actionTools.js?v=237';
 import {assembly,reflectedAssembly} from './alignment.js?v=232';
 import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=232';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=232';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=232';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=232';
-import {benchView} from './benchView.js?v=239';
+import {benchView} from './benchView.js?v=240';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=239';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=240';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -144,13 +144,22 @@ export function createWorkbench(options) {
     if(isStore(p.type)){
       const {release,target}=settings(p);
       const panels=ui.build.sheets.flatMap((s,i)=>s.action?[[s.id,'板件 '+(i+1)+' · '+sensors[s.action.trigger]+' → '+motions[s.action.motion]+(s.mirror?' ×2':'')]]:[]);
+      const installed=new Set([...(configs[ui.slot].mods||[]),...ui.build.parts.map(x=>x.type),
+        ...ui.build.externals.map(x=>x.type==='under_magnet'?'magnet':x.type)]);
+      if(hasActionDoor(ui.build)){
+        installed.add('doors');installed.delete('spring_paddle');
+      }else if(installed.has('spring_paddle'))installed.delete('doors');
+      const links=Object.entries(signals).filter(([id])=>installed.has(id))
+        .concat(panels.filter(([id])=>id!==target).map(([id,label])=>[id,label+' · 启动']));
       const options=(cmd,items,value)=>'<div class="wb-grid">'+items.map(([id,label])=>button(cmd+':'+id,label,id===value?'active':'')).join('')+'</div>';
       html=html.replace('加工配重','储能设置')+'<p>'+(p.type==='winder'?'车轮接地滚动时上弦，略增加滚阻。':'吸收各方向速度突变，轻微抵抗冲击。进出站不取能。')+'满仓才可释放，等待触发时停止取能。</p>'+
         '<h3>给谁用</h3>'+options('send',[['wheels','车轮 · 提速'],...panels],target)+
         (!panels.length?'<p>在「制造」里给板件加动作，就可以把能量传给它。</p>':'')+
         (target!=='wheels'&&!panels.some(([id])=>id===target)?'<p class="wb-tip">原板件已移除，储能暂停，请重新选择。</p>':'')+
         '<h3>什么时候释放</h3>'+options('fire',Object.entries(releases).filter(([id])=>target!=='wheels'||id!=='assist'),release)+
-        '<p class="wb-tip">'+(release==='assist'?'等板件本身启动再助力，不额外触发。':target==='wheels'?'轮胎接地时沿行驶方向瞬间提速。':'主动触发一次并加快展开，仍遵守板件冷却和行程限制。')+'释放后自动再充。</p>';
+        (links.length?'<h3>或由零件触发</h3>'+options('fire',links,release):'<p>装上活动板、弹射门或其他可联动零件后，可用它们触发释放。</p>')+
+        (!Object.hasOwn(releases,release)&&!links.some(([id])=>id===release)?'<p class="wb-tip">触发零件不可用，请重选。</p>':'')+
+        '<p class="wb-tip">'+(release==='assist'?'等板件本身启动再助力，不额外触发。':target==='wheels'?'接地时沿行驶方向持续提速 0.40 秒。':'触发板件并助力 0.24 秒，保留冷却和行程限制。')+'释放后自动再充。</p>';
     }else if(p.type!=='damper'){
       const cut=cutDimensions(p);
       html+=['长','厚','宽'].map((name,i)=>{
@@ -533,7 +542,7 @@ export function createWorkbench(options) {
       ui.selected=null;view('top','off');return;
     }
     if(cmd==='palette'){ui.selected=null;refresh();$('aside').scrollTop=0;return}
-    if(cmd==='send'&&p)return change(()=>{p.target=key;if(key==='wheels'&&p.release==='assist')p.release='full'});
+    if(cmd==='send'&&p)return change(()=>{p.target=key;if(key==='wheels'&&p.release==='assist')p.release='full';else if(key===p.release)p.release='assist'});
     if(cmd==='fire'&&p)return change(()=>{p.release=key});
     if(cmd==='transfer') {
       const other=1-p.iy,next={...p,iy:other};
@@ -909,7 +918,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=239');
+      const {trial}=await import('./benchTrial.js?v=240');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

@@ -6,23 +6,28 @@ export const stores={
 };
 export const isStore=t=>t==='winder'||t==='rotor';
 export const releases={full:'充满即放',rise:'进入上坡',exit:'出弯回直',shock:'突变冲击',land:'落地',assist:'动作启动时助力'};
+export const signals={
+  doors:'超车门打开',spring:'定时推进器启动',ice:'冰晶融尽',magnet:'磁吸恢复',
+  spring_paddle:'侧弹簧门打开',slope_brake:'刹车棉松开',guide_roller:'导轮触墙',damper:'制震块撞限位'
+};
+const sheetId=id=>/^p_[a-z0-9_]{1,48}$/.test(id);
 export function settings(p){
   if(!isStore(p.type))return {};
   const target=/^p_[a-z0-9_]{1,48}$/.test(p.target)?p.target:'wheels';
-  const release=Object.hasOwn(releases,p.release)&&(p.release!=='assist'||target!=='wheels')?p.release:'full';
+  const release=(Object.hasOwn(releases,p.release)||Object.hasOwn(signals,p.release)||sheetId(p.release))&&(p.release!=='assist'||target!=='wheels')?p.release:'full';
   return {target,release};
 }
 
 // Work in solver energy units. The same budget is used in both playback modes.
-// 320 units ~11.8 mJ at 1G. Losses on both charge and discharge.
-export const capacity=320;
+export const capacity=960;
+export const wheelTime=.4, panelTime=.24;
 const eff=.72;
 
-// Only augment the initial contact impulse. Never multiply sustained thrust.
+// Keep the original actuator limit. Spread this extra velocity over the push stroke.
 export function assistedKick(m,kick,mass,speed){
   if(!m?.extra)return kick;
   const v=Math.max(0,speed+kick);
-  const work=.85*capacity*m.extra/.45;
+  const work=.85*320*m.extra/.45;
   return kick+Math.min(kick*m.extra,Math.sqrt(v*v+2*work/mass)-v);
 }
 export function harvest(parts,rig){
@@ -32,7 +37,9 @@ export function harvest(parts,rig){
     const {target,release}=settings(p);
     const motors=target==='wheels'?null:rig?.actuators.filter(m=>m.id===target);
     if(target!=='wheels'&&!motors?.length)continue;
-    cells.push({type:p.type,release,motors,energy:0,flash:0,moving:false});
+    const source=sheetId(release)?rig?.actuators.filter(m=>m.id===release):null;
+    if(sheetId(release)&&!source?.length)continue;
+    cells.push({type:p.type,release,motors,source,energy:0,remaining:0,moving:false,high:false});
   }
   if(!cells.length)return null;
   let valid=false,x=0,y=0,z=0,ground=false,rise=false,turn=false,quiet=0,wasHit=false;
@@ -41,24 +48,32 @@ export function harvest(parts,rig){
     if(!motor){c.moving=false;return}
     if(c.moving)return;
     c.moving=true;
-    if(c.energy<capacity)return;
+    if(c.remaining||c.energy<capacity)return;
     boost(c);
   }
   function boost(c){
     // Mirrored panels share a single discharge and a single chassis reaction.
     for(const m of c.motors){
       m.extra=Math.min(.45,(m.extra||0)+.45*c.energy/capacity);
-      m.powerTime=m.a.delay+m.a.reset;
+      m.powerTime=m.a.delay+panelTime;
     }
-    c.energy=0;c.flash=.8;
+    const motor=c.motors.find(m=>m.elapsed>=0);
+    c.delay=motor?Math.max(0,motor.a.delay-motor.elapsed):0;
+    c.remaining=panelTime;
   }
-  function step(dt,enabled,body,mass,axis,count,frame){
-    for(const c of cells)c.flash=Math.max(0,c.flash-dt);
+  function step(dt,enabled,body,mass,axis,count,frame,events){
     if(!enabled||dt<=0){
       valid=turn=wasHit=false;quiet=0;
       return;
     }
     const v=body.linvel(),on=count>=2;
+    // Sample every edge before triggering another motor. Never queue an event
+    // from before full charge, or re-fire while a source stays open.
+    for(const c of cells){
+      const high=c.source?c.source.some(m=>Math.abs(m.j.q)>.001):!!events?.[c.release];
+      c.edge=high&&!c.high;
+      c.high=high;
+    }
     const up=(frame?.T?.y||0)>.045;
     const dx=v.x-x,dy=v.y-y,dz=v.z-z;
     const d2=dx*dx+dy*dy+dz*dz;
@@ -72,12 +87,12 @@ export function harvest(parts,rig){
     // Dampen relative velocity once, split the available work across rotors.
     if(hit){
       let room=0;
-      for(const c of cells)if(c.type==='rotor')room+=capacity-c.energy;
+      for(const c of cells)if(c.type==='rotor'&&!c.remaining)room+=capacity-c.energy;
       if(room>0){
         const k=1-Math.sqrt(1-2*Math.min(.062,room/(eff*mass*d2)));
         const work=eff*mass*d2*k*(1-.5*k);
         v.x-=k*dx;v.y-=k*dy;v.z-=k*dz;
-        for(const c of cells)if(c.type==='rotor'){
+        for(const c of cells)if(c.type==='rotor'&&!c.remaining){
           c.energy=Math.min(capacity,c.energy+work*(capacity-c.energy)/room);
           if(capacity-c.energy<1e-7)c.energy=capacity;
         }
@@ -87,7 +102,7 @@ export function harvest(parts,rig){
     const along=()=>v.x*axis.x+v.y*axis.y+v.z*axis.z;
     const shift=d=>{v.x+=axis.x*d;v.y+=axis.y*d;v.z+=axis.z*d;changed=true};
     for(const c of cells){
-      if(c.type==='winder'&&on&&c.energy<capacity){
+      if(c.type==='winder'&&on&&!c.remaining&&c.energy<capacity){
         const u=along(),s=Math.abs(u);
         const work=Math.min((capacity-c.energy)/eff,.5*mass*s*s,mass*.36*dt*s);
         if(work>0){
@@ -95,23 +110,35 @@ export function harvest(parts,rig){
           c.energy=Math.min(capacity,c.energy+work*eff);
         }
       }
-      if(c.release==='assist'){assist(c);continue}
-      if(c.energy<capacity)continue;
-      const fire=c.release==='full'?true:
-        c.release==='rise'?valid&&up&&!rise:c.release==='exit'?exit:
-        c.release==='land'?valid&&on&&!ground:hit&&!wasHit;
-      if(!fire)continue;
-      if(c.motors){
-        if(c.motors.some(m=>m.elapsed>=0&&m.elapsed<=dt)){boost(c);continue}
-        if(c.motors.some(m=>m.elapsed>=0||m.cooldown>0))continue;
-        for(const m of c.motors)pulse(m);
-        boost(c);
-      }else if(on){
+      if(c.release==='assist')assist(c);
+      if(!c.remaining){
+        if(c.energy<capacity||c.release==='assist')continue;
+        const fire=c.release==='full'||c.edge||
+          (c.release==='rise'&&valid&&up&&!rise)||(c.release==='exit'&&exit)||
+          (c.release==='land'&&valid&&on&&!ground)||(c.release==='shock'&&hit&&!wasHit);
+        if(!fire)continue;
+        if(c.motors){
+          if(!c.motors.some(m=>m.elapsed>=0&&m.elapsed<=dt)){
+            if(c.motors.some(m=>m.elapsed>=0||m.cooldown>0))continue;
+            for(const m of c.motors)pulse(m);
+          }
+          boost(c);
+        }else if(on)c.remaining=wheelTime;
+        else continue;
+      }
+      if(!c.motors&&!on)continue;
+      const duration=c.motors?panelTime:wheelTime;
+      const wait=Math.min(dt,c.delay||0);
+      if(wait){c.delay-=wait;if(wait===dt)continue}
+      const remaining=c.remaining<=dt-wait+1e-9?0:c.remaining-(dt-wait);
+      // Ease power in and out while conserving the discharge budget.
+      const f=remaining/duration,next=capacity*f*f*(3-2*f);
+      if(!c.motors){
         const u=along();
         const sign=Math.abs(u)>.1?Math.sign(u):frame?.T&&axis.dot(frame.T)<0?-1:1;
-        shift(sign*(Math.sqrt(u*u+2*c.energy*.85/mass)-Math.abs(u)));
-        c.energy=0;c.flash=.8;
+        shift(sign*(Math.sqrt(u*u+2*(c.energy-next)*.85/mass)-Math.abs(u)));
       }
+      c.remaining=remaining;c.energy=next;
     }
     if(changed)body.setLinvel(v,true);
     // Baseline includes our own wheel kick. Never recharge from that impulse.

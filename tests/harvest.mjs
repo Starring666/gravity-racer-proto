@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=239';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=239';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=240';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=240';
 import {newSheet} from '../src/sheetData.js?v=238';
 import {action} from '../src/actionData.js?v=238';
 
@@ -11,7 +11,7 @@ const tick=(bank,on=true,y=0,n=4)=>bank.step(1/120,on,body,mass,axis,n,{T:{x:1,y
 const spring=harvest([{type:'winder',release:'rise'}]);
 tick(spring,true,0,0);
 assert.equal(spring.cells[0].energy,0);
-for(let i=0;i<600;i++)tick(spring);
+for(let i=0;i<2000;i++)tick(spring);
 assert.equal(spring.cells[0].energy,capacity);
 const full=v.x;
 assert.ok(Math.abs((2500-full**2)*mass*.5*.72-capacity)<1e-6);
@@ -19,7 +19,10 @@ tick(spring);
 assert.equal(v.x,full);
 tick(spring,true,.2);
 assert.ok(v.x>full&&v.x<50);
+assert.ok(spring.cells[0].remaining>0);
+for(let i=1;i<48;i++)tick(spring);
 assert.equal(spring.cells[0].energy,0);
+assert.ok(Math.abs(.5*mass*(v.x*v.x-full*full)-.85*capacity)<1e-6);
 
 for(const key of ['x','y','z']){
   const rotor=harvest([{type:'rotor',release:'rise'}]);
@@ -34,7 +37,7 @@ for(const key of ['x','y','z']){
   assert.equal(saved,cell.energy);
   v[key]=-60;tick(rotor);assert.equal(cell.energy,capacity);
   v[key]=35;tick(rotor);assert.equal(v[key],35);
-  tick(rotor,true,.1);
+  for(let i=0;i<48;i++)tick(rotor,true,.1);
   assert.equal(cell.energy,0);
   tick(rotor);assert.equal(cell.energy,0);
 }
@@ -56,6 +59,8 @@ assert.equal(bank.cells[0].energy,capacity);
 motors[0].elapsed=-1;
 tick(bank);assert.equal(motors[0].elapsed,-1);
 motors[0].elapsed=0;bank.begin();
+assert.ok(bank.cells[0].remaining>0);
+for(let i=0;i<29;i++)tick(bank);
 assert.equal(bank.cells[0].energy,0);
 assert.ok(motors.every(m=>m.extra>0));
 assert.ok(assistedKick(motors[0],12,mass,0)>12);
@@ -76,8 +81,33 @@ for(const target of ['wheels',part.target]){
   for(let i=0;i<20;i++)tick(b,true,.1);
   assert.equal(b.cells[0].energy,capacity);
   tick(b);tick(b,true,.1);
+  assert.ok(b.cells[0].remaining>0);
+  for(let i=1;i<(target==='wheels'?48:29);i++)tick(b);
   assert.equal(b.cells[0].energy,0);
   if(target==='wheels')assert.ok(v.x>20);
   else assert.equal(motors[0].elapsed,0);
+}
+const source={id:'p_switch',j:{q:0}};
+for(const release of ['doors','spring','slope_brake','p_switch']){
+  const cfg={...part,release,target:'wheels'};
+  const bp=decodeBlueprint(encodeBlueprint(cloneWorkbenchBuild({parts:[cfg]})));
+  assert.equal(bp.parts[0].release,release);
+  source.j.q=0;
+  const b=harvest(bp.parts,{actuators:[source]}),c=b.cells[0];
+  function signal(high,enabled=true,n=4){
+    source.j.q=high ? .1 : 0;
+    b.step(1/120,enabled,body,mass,axis,n,null,{[release]:high});
+  }
+  signal(true);
+  c.energy=capacity;
+  signal(true);
+  assert.equal(c.remaining,0);
+  signal(false);signal(true);
+  assert.ok(c.remaining>0);
+  const left=c.energy;
+  signal(true,false);signal(true,true,0);
+  assert.equal(c.energy,left);
+  for(let i=1;i<48;i++)signal(true);
+  assert.equal(c.energy,0);
 }
 console.log('harvest passed');

@@ -1,10 +1,10 @@
 // Import in a running game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=239';
+import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=240';
 import {newSheet} from '../src/sheetData.js?v=232';
 import {action} from '../src/actionData.js?v=225';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=239';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=240';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={sample:s=>({s,pos:new V(s,0,0),T,U,R}),findNearestS:p=>p.x,finishS:10000};
@@ -154,7 +154,7 @@ results.side=['front','rear','right','hit'].map(sideContact);
 if(results.side.join()!=='false,false,true,true')throw Error('Side contact '+results.side);
 
 // Use the same chassis, payload, approach and contact for all storage levels.
-import {velocity,grams} from '../src/scale.js?v=237';
+
 function recover(delta,kmh,door){
   const world=new RAPIER.World({x:0,y:-42,z:0});
   const p=newSheet('p_gate','carbon','rect',{at:[0,.16,.74],n:[0,0,1]});
@@ -163,11 +163,11 @@ function recover(delta,kmh,door){
     {type:'rotor',ix:4,iy:0,iz:2,target:door?p.id:'wheels',release:door?'assist':'rise'},
     {type:'tungsten',ix:3,iy:0,iz:2}
   ];
-  const cfg={realPhysics:true,wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
+  const cfg={realPhysics:false,wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
     workbenchBuild:cloneWorkbenchBuild({parts,sheets:[p]})};
   const car=buildRapierCar(cfg,spline.sample(0),new THREE.Scene(),world,RAPIER,0,{carIdx:0});
   const motion={position:new V().copy(car.body.translation()),velocity:new V()};
-  const u=kmh/(velocity*3.6);
+  const u=kmh/3.6;
   function step(speed,release){
     motion.velocity.set(speed,0,0);car.body.setLinvel(motion.velocity,true);
     const frame=spline.sample(0);
@@ -178,10 +178,15 @@ function recover(delta,kmh,door){
   try{
     step(u-delta,false);
     const before=step(u,false),after=step(u,true);
-    const v=car.body.linvel();
-    if(delta===60?(door?after>=before:after!==0):after<before||!before)throw Error('Unexpected charge '+[before,after]);
-    return {grams:car.getMass()*grams,kmh:v.x*velocity*3.6,lateral:Math.abs(v.z)*velocity};
+    if(delta===80?after>=before||after<=0:after<before||!before)throw Error('Unexpected charge '+[before,after]);
+    if(door)return Math.abs(car.body.userForce().z);
+    const first=car.body.linvel().x;
+    let left=after;
+    for(let i=1;i<48;i++)left=step(car.body.linvel().x,true);
+    const final=car.body.linvel().x;
+    if(left!==0||!(final>first&&first>u))throw Error('Bad discharge '+[left,first,final]);
+    return {kmh,final:final*3.6};
   }finally{car.dispose();world.free()}
 }
-results.recovery={door:[15,60].map(d=>recover(d,12,true)),wheel:[5,10,16].map(k=>recover(60,k,false))};
-if(results.recovery.door[1].lateral<=results.recovery.door[0].lateral)throw Error('No assisted impulse');
+results.recovery={door:[15,80].map(d=>recover(d,120,true)),wheel:[100,160,220].map(k=>recover(80,k,false))};
+if(results.recovery.door[1]<=results.recovery.door[0])throw Error('No sustained door assist');
