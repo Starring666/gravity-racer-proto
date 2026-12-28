@@ -34,9 +34,18 @@ export function actuator(j){
     id:j.child.part.sheet.id,mirror:j.child.part.mirror,elapsed:-1,cooldown:0,level:0};
 }
 
+// Same open, hold and return curve as the paired stock overtake doors.
+export const doorDuration=.55;
+export function doorFraction(t){
+  if(t<=0||t>=doorDuration)return 0;
+  if(t<.16)return Math.sin(t/.16*Math.PI*.5);
+  if(t<.32)return 1;
+  return Math.cos((t-.32)/.23*Math.PI*.5);
+}
+
 export function pulse(m,level=1,preview=false){
   if(!preview&&(m.cooldown>0||m.elapsed>=0))return false;
-  m.level=level;m.elapsed=0;
+  m.bumperCycle=false;m.level=level;m.elapsed=0;
   m.cooldown=preview?0:Math.max(1.25,m.a.delay+m.a.reset+.65);
   return true;
 }
@@ -48,6 +57,12 @@ export function drive(m,dt,accel,wind,testing){
   if(m.elapsed>=0){
     m.elapsed+=dt;
     const t=m.elapsed-a.delay;
+    if(m.bumperCycle){
+      j.q=extent*doorFraction(t*doorDuration/a.reset);
+      j.speed=0;
+      if(t>=a.reset){m.bumperCycle=false;m.elapsed=-1}
+      return m.elapsed>=0;
+    }
     if(t>=0&&t<a.reset)level=m.level;
     if(t>=a.reset)m.elapsed=-1;
   }else if(!testing&&continuous(a.trigger)){

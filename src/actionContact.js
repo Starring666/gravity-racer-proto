@@ -1,5 +1,12 @@
 import {Vector3 as V, Quaternion as Q} from 'three';
-import {pulse} from './actionRig.js?v=232';
+import {pulse} from './actionRig.js?v=235';
+
+// Stock bumper window in vehicle axes, mirrored for a rear switch.
+export function bumperEnd(x,y,z){
+  const distance=Math.abs(x);
+  if(distance<=2.85||distance>=3.58||Math.abs(z)>=.82||Math.abs(y)>=.65)return null;
+  return x>0?'front':'rear';
+}
 
 // Use actual Rapier contact manifolds from the last physics step. A sustained
 // scrape is one event; do not keep firing as soon as the cooldown expires.
@@ -10,6 +17,8 @@ export function contactSensors(world,body,hull,rig){
   function signal(face,strength,peer){
     for(const m of sensors){
       const a=m.a;
+      // Bumper doors use the same pre-contact snapshot as the stock car.
+      if(m.bumper)continue;
       if(a.trigger!==face&&!(a.trigger==='hit'&&face!=='ground'&&face!=='wall'))continue;
       if(peer&&strength*3.6<a.impact)continue;
       if(a.motion==='gate'&&peer&&local.dot(m.j.child.n)*(a.reverse?-1:1)<0)continue;
@@ -43,7 +52,8 @@ export function contactSensors(world,body,hull,rig){
       next.add(peer.handle);
       if(!previous.has(peer.handle)){
         local.subVectors(peer.translation(),origin).applyQuaternion(inverse);
-        const face=Math.abs(local.x)>2*Math.abs(local.z)?(local.x>0?'front':'rear'):(local.z>0?'right':'left');
+        const face=bumperEnd(local.x,local.y,local.z)||
+          (Math.abs(local.x)>2*Math.abs(local.z)?'corner':(local.z>0?'right':'left'));
         // Estimate the relative impact speed from the solved normal impulse.
         signal(face,impulse?impulse*(1/body.mass()+1/peer.mass()):offset.subVectors(peer.linvel(),body.linvel()).length(),peer);
       }

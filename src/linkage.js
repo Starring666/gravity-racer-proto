@@ -1,4 +1,4 @@
-import {withActions,actuator,pulse,drive} from './actionRig.js?v=232';
+import {withActions,actuator,pulse,drive} from './actionRig.js?v=235';
 import {Vector3 as V,Quaternion as Q} from 'three';
 import {framesFor,location,primary} from './jointData.js?v=232';
 

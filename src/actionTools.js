@@ -27,6 +27,7 @@ export function actionPanel(ui,p,{button,range}){
   return header+'<div class="act-summary"><small>动作　＋'+actuatorMass(a).toFixed(2)+' g / 件</small><h2>'+sensors[a.trigger]+' → '+motions[a.motion]+'</h2>'+
     '<p>沿虚线拖橙点设定'+(slide?'行程':'角度')+'，松手回放。</p><div class="wb-row">'+button('actTry','▶ '+test,'hot')+button('actRest','复位')+'</div></div>'+
     '<div class="act-fields">'+select('trigger','什么时候',sensors,a.trigger)+select('motion','怎么动',motions,a.motion)+'</div>'+
+    (['front','rear'].includes(a.trigger)?'<p>只在正'+(a.trigger==='front'?'前':'后')+'方的窄区触发，斜侧擦碰不会触发。</p>':'')+
     (a.trigger==='follow'?select('source','跟随哪一块',others,a.source):'')+
     (['front','rear','left','right','hit'].includes(a.trigger)?range(['act_impact','最低碰撞速度差',0,30,1,' km/h'],a.impact):'')+
     (['air','speed'].includes(a.trigger)?range(['act_threshold',a.trigger==='air'?'正迎风全开速度':'展开速度',10,300,5,' km/h'],a.threshold):'')+
@@ -35,7 +36,7 @@ export function actionPanel(ui,p,{button,range}){
     (slide?range(['act_travel','行程',.03,1.2,.005,'mm'],a.travel):range(['act_angle','最大角度',5,150,1,'°'],a.angle))+
     range(['act_power','弹力',1,100,1,' / 100'],a.power)+
     range(['act_reset','保持与回弹',.15,3,.05,' s'],a.reset)+range(['act_delay','触发延迟',0,2,.05,' s'],a.delay)+
-    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板碰车或擦墙可借力。弹力 65 对应成品门推力，碰车弹射冷却 4 秒，圈赛最多耗胎 2%。空间不足时自动减力。':'')+'</p>';
+    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板碰车或擦墙可借力。车头或车尾触发时，弹力 65 对应成品门推力，变道冷却 4 秒。护栏会限制门板展开。':'')+'</p>';
 }
 export function presetFor(trigger){
   return presets.find(p=>p[0]===trigger)?.[1];

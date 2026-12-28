@@ -1,7 +1,7 @@
-import {effectivePower} from './deployment.js?v=233';
+import {effectivePower} from './deployment.js?v=235';
 import {Vector3} from 'three';
 import {probes} from './undertray.js?v=233';
-import {pulse} from './actionRig.js?v=232';
+import {pulse} from './actionRig.js?v=235';
 
 // Guardrails are analytical, not part of the road collision mesh. Follow
 // the cut outline and the joint transform rather than the original chassis.
@@ -62,7 +62,9 @@ export function panelRail(parts,rig,body,scratch){
         // The chassis solver already absorbs inward speed. Only an
         // actual spring strike may add a second, outward impulse.
         const strike=(opening>.03||m.rail&&m.elapsed>=m.a.delay)&&(!pad.was||opening>pad.was+.001);
-        if(strike&&!cooldown&&m.direction>0){
+        // During a bumper lane change the rail can shorten the stroke,
+        // but the same spring must not fire again against that rail.
+        if(strike&&!m.bumperCycle&&!cooldown&&m.direction>0){
           const outward=-fr.R.dot(velocity)*contact;
           const kick=Math.min(7,effectivePower(m)*5)-Math.max(0,outward);
           if(kick>best){best=kick;wall=contact}

@@ -134,6 +134,8 @@ export function deployment(body,rig){
     const ready=enabled&&fr&&!fr.isGap&&grounded>=2&&velocity.lengthSq()>16;
     let best=null,peer=null;
     for(const m of rig.actuators){
+      // Bumper-driven doors already receive the stock lane-change impulse.
+      if(m.bumper)continue;
       const p=m.pending;
       if(p&&(!ready||m.elapsed<0)){m.pending=null;continue}
       const release=p&&m.elapsed>=m.a.delay;

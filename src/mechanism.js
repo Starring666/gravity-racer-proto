@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=233';
+import {linkage} from './linkage.js?v=235';
 import {sheets} from './sheetData.js?v=232';
 import {sheetKey} from './jointData.js?v=232';
 

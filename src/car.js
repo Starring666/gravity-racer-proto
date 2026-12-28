@@ -1,13 +1,14 @@
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment} from './deployment.js?v=233';
-import {panelRail} from './panelRail.js?v=234';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=235';
+import {panelRail} from './panelRail.js?v=235';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
-import {contactSensors} from './actionContact.js?v=233';
+import {doorDuration,doorFraction,pulse} from './actionRig.js?v=235';
+import {bumperEnd,contactSensors} from './actionContact.js?v=235';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=233';
+import {mechanism} from './mechanism.js?v=235';
 import {sheetMesh} from './sheetMesh.js?v=232';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
@@ -1693,6 +1694,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action);
   const mechanismRig=hasRig?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
+  const bumperDoors=mechanismRig?.actuators.filter(m=>{
+    const {a}=m;
+    m.bumper=(a.trigger==='front'||a.trigger==='rear')&&a.motion==='swing'&&
+      !a.reverse&&Math.abs(m.j.child.part.sheet.n[2])>.55;
+    return m.bumper;
+  })||[];
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
   const stroke=mechanismRig?.joints.length&&strokeLimiter(world,body,mechanismRig,RAPIER,pads);
   const deploy=senseActions&&deployment(body,mechanismRig);
@@ -2112,6 +2119,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   let doorTimer = 0;       // 0..0.55s 弹射超车门展开/收回动画与变道计时器
   let doorCooldown = 0;    // 冷却计时器
+  let queuedDoor=null,doorPower=1;
   let doorOvertakeDir = 1; // +1 向右变道 / -1 向左变道
 
   function captureCurrPose() {
@@ -3203,15 +3211,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const fwdImp = Math.min(mass * 16, power * 1.15);
         body.applyImpulse({ x: fwdW.x * fwdImp, y: fwdW.y * fwdImp, z: fwdW.z * fwdImp }, true);
       } else if (trig !== 'timed' && pitState === 'none' && wbPaddleTimer <= 0 && wbPaddleCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
-        const maxDist = trig === 'draft' ? 5.2 : 3.45;
-        const maxLat = trig === 'contact' ? 1.55 : 0.95;
         for (let oi = 0; oi < otherList.length; oi++) {
           const otherPos = otherList[oi].position;
-          toLead.subVectors(otherPos, pThree);
+          toLead.subVectors(otherPos, motion.position);
           const distAhead = (trig === 'draft' ? travelEnd : 1) * toLead.dot(fwdW);
           const latDiff = Math.abs(toLead.dot(rightW));
           const vertDiff = Math.abs(toLead.dot(upW));
-          if (distAhead > (trig === 'contact' ? -0.4 : 2.2) && distAhead < maxDist && latDiff < maxLat && vertDiff < 0.65) {
+          if (trig==='contact' ? bumperEnd(distAhead,vertDiff,latDiff)==='front' :
+              distAhead>2.2&&distAhead<5.2&&latDiff<.95&&vertDiff<.65) {
             relCenter.subVectors(otherPos, trackFrame.pos);
             const leadLat = relCenter.dot(trackFrame.R);
             const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
@@ -3239,70 +3246,64 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 7. Pop-Out Overtake Doors (玩具保险杠弹簧机关：车头正前方顶到任意前车时触发！双侧车门弹开收回 + 1.00× 纯侧向变道，固定 4s CD)
+    // 7. Stock and fabricated bumper doors share one lane-change controller.
+    // Read the same pre-step motion snapshots for every car, before Rapier
+    // contact resolution can change the impact speed or the bumper position.
     let doorActive = false;
-    if (hasMod('doors')) {
-      const DOOR_DUR = 0.55;
-      if (doorCooldown > 0) doorCooldown = Math.max(0, doorCooldown - dt);
-
-      // 严格收紧触发区：仅当本车在主赛道上（非维修区）且最前方车头保险杠真正顶到任意前车车尾（沿车头前向 2.85~3.58m、正前方横向 <0.82m、高度差 <0.65m）才触发！
-      if (pitState === 'none' && doorTimer <= 0 && doorCooldown <= 0 && otherList.length > 0 && trackFrame && !trackFrame.isGap && groundedCount >= 2 && speed > 4.0) {
-        for (let oi = 0; oi < otherList.length; oi++) {
-          const otherPos = otherList[oi].position;
-          toLead.subVectors(otherPos, pThree);
-          const distAhead = toLead.dot(fwdW);
-          const latDiff = Math.abs(toLead.dot(rightW));
-          const vertDiff = Math.abs(toLead.dot(upW));
-          if (distAhead > 2.85 && distAhead < 3.58 && latDiff < 0.82 && vertDiff < 0.65) {
-            // 自动检测前车左右哪一侧通道更宽敞，优先向空旷车道变道超车！
-            relCenter.subVectors(otherPos, trackFrame.pos);
-            const leadLat = relCenter.dot(trackFrame.R);
-            const spaceLeft = (trackHalfWidth || 2.0) + leadLat;
-            const spaceRight = (trackHalfWidth || 2.0) - leadLat;
-            doorOvertakeDir = spaceRight >= spaceLeft ? 1 : -1;
-            doorTimer = DOOR_DUR;
-            doorCooldown = MODS.doors.doorCooldown || 4.0;
-
-            // 固定 1.00× 纯侧向弹簧冲量变道（仅沿 trackFrame.R，零前向加速！）
-            const latImp = doorOvertakeDir * mass * 12.5;
-            body.applyImpulse(
-              {
-                x: trackFrame.R.x * latImp,
-                y: trackFrame.R.y * latImp,
-                z: trackFrame.R.z * latImp,
-              },
-              true
-            );
-            // 弹射超车门强行横向变道会额外搓耗 2% 轮胎寿命（仅 F1 闭环赛制生效）
-            if (trackSpline && trackSpline.isLoop && !isFinished && pitState === 'none') {
-              tireWear = Math.max(0.0, tireWear - 0.02);
-            }
-            break;
-          }
+    const stockDoor=hasMod('doors');
+    if (stockDoor||bumperDoors.length) {
+      doorCooldown=Math.max(0,doorCooldown-dt);
+      const ready=pitState==='none'&&!isFinished&&trackFrame&&!trackFrame.isGap&&groundedCount>=2&&speed>4;
+      if(!ready&&queuedDoor){
+        queuedDoor=null;
+        for(const m of bumperDoors)if(m.bumperCycle&&m.elapsed<m.a.delay){
+          m.elapsed=-1;m.bumperCycle=false;
         }
       }
-
-      let doorOpenAngle = 0;
-      if (doorTimer > 0) {
-        doorActive = true;
-        const elapsed = DOOR_DUR - doorTimer;
-        doorTimer = Math.max(0, doorTimer - dt);
-
-        // 双侧车门动画：0~0.16s 极速弹开至 68° -> 0.16~0.32s 展开保持 -> 0.32~0.55s 平顺收回
-        if (elapsed < 0.16) {
-          const u = elapsed / 0.16;
-          doorOpenAngle = 1.18 * Math.sin(u * Math.PI * 0.5);
-        } else if (elapsed < 0.32) {
-          doorOpenAngle = 1.18;
-        } else {
-          const u = Math.min(1, (elapsed - 0.32) / 0.23);
-          doorOpenAngle = 1.18 * Math.cos(u * Math.PI * 0.5);
+      if(ready&&!queuedDoor&&doorTimer<=0&&doorCooldown<=0){
+        for(const other of otherList){
+          toLead.subVectors(other.position,motion.position);
+          const end=bumperEnd(toLead.dot(fwdW),toLead.dot(upW),toLead.dot(rightW));
+          if(!end)continue;
+          let driver=null;
+          if(stockDoor){
+            if(end!=='front')continue;
+          }else{
+            const impact=Math.abs(motion.velocity.dot(fwdW)-other.velocity.dot(fwdW))*3.6;
+            for(const m of bumperDoors){
+              if(m.a.trigger!==end||impact<m.a.impact||!pulse(m))continue;
+              m.bumperCycle=true;
+              // Mirrored actuators open together but only one spring drives the chassis.
+              if(!driver||m.a.delay<driver.a.delay||
+                 (m.a.delay===driver.a.delay&&m.a.power>driver.a.power))driver=m;
+            }
+            if(!driver)continue;
+          }
+          const leadLat=relCenter.subVectors(other.position,trackFrame.pos).dot(trackFrame.R);
+          doorOvertakeDir=leadLat<=0?1:-1;
+          doorPower=driver?powerScale(driver.a.power):1;
+          queuedDoor={driver};
+          break;
         }
+      }
+      if(queuedDoor&&(!queuedDoor.driver||queuedDoor.driver.elapsed>=queuedDoor.driver.a.delay)){
+        queuedDoor=null;
+        doorTimer=doorDuration;
+        doorCooldown=MODS.doors.doorCooldown;
+        body.applyImpulse(_tmpVecA.copy(trackFrame.R).multiplyScalar(doorOvertakeDir*mass*12.5*doorPower),true);
+        if(trackSpline?.isLoop)tireWear=Math.max(0,tireWear-.02*Math.min(1,doorPower*doorPower));
+      }
+      let doorOpenAngle=0;
+      if(doorTimer>0){
+        doorActive=true;
+        const elapsed=doorDuration-doorTimer;
+        doorTimer=Math.max(0,doorTimer-dt);
+        if(stockDoor)doorOpenAngle=1.18*doorFraction(elapsed);
 
         if (trackFrame && !trackFrame.isGap) {
           if (elapsed < 0.24) {
-            // 阶段 1：固定 1.00× 纯侧向弹簧推力（仅沿 trackFrame.R，绝不额外前向加速！）
-            const latF = doorOvertakeDir * mass * 68.0;
+            // The default spring (65) reproduces the stock lateral thrust.
+            const latF = doorOvertakeDir * mass * 68.0 * doorPower;
             body.addForce(
               {
                 x: trackFrame.R.x * latF,
