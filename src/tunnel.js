@@ -1,4 +1,5 @@
-import { createView } from './tunnelView.js?v=236';
+import * as units from './scale.js?v=237';
+import { createView } from './tunnelView.js?v=237';
 import { createFlow, drawShell } from './tunnelFlow.js?v=183';
 import { WHEELS } from './parts.js?v=232';
 import { compounds } from './compounds.js?v=182';
@@ -8,12 +9,16 @@ function fill(input) {
   input.style.setProperty('--p',100*(input.value-input.min)/(input.max-input.min)+'%');
 }
 
-export function createTunnel({renderer,cars,configs,model,finish}) {
+export function createTunnel({renderer,cars,configs,model,finish,realMode=()=>false}) {
   const dialog=document.getElementById('tunnel');
   const shell=new Image();
   let view, test, flow, slot, cfg, locked, live, baseline;
   let tab='base', inspecting=false, angle=0, pitch=0, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let speed=Number($('wind').value), time=0, last=0, raf=0, orbitFrame=0;
+  let real=false;
+  const speedScale=()=>real?units.velocity:1;
+  const millimetres=()=>real?units.metre*1000:100;
+  const massText=m=>real?(m*units.grams).toFixed(1)+' g':m.toFixed(2)+' kg';
   const changed=new Set();
   let poses=[],values=[],selected=0,poseFrame=0;
   function poseReadout(){
@@ -64,8 +69,8 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
 
   function paint(now) {
     if (now-last>=32) {
-      time+=Math.min(64,now-last)*speed/120000;
-      flow(time,speed);
+      time+=Math.min(64,now-last)*speed/speedScale()/120000;
+      flow(time,speed/speedScale());
       last=now;
     }
     raf=requestAnimationFrame(paint);
@@ -73,7 +78,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   function playback() {
     cancelAnimationFrame(raf);
     if (!dialog.open || !flow) return;
-    flow(time,speed);
+    flow(time,speed/speedScale());
     if (!paused && speed && !inspecting && !document.hidden) raf=requestAnimationFrame(paint);
     $('pause').setAttribute('aria-pressed',paused);
     $('pause').setAttribute('aria-label',paused?'播放气流':'暂停气流');
@@ -95,32 +100,37 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     $('loads').textContent=on?'看风阻':'看载荷';
   };
   function readings() {
-    $('speed').textContent=speed;
+    $('speed').textContent=real?speed.toFixed(1):speed;
     fill($('wind'));
-    const {drag:d,down,front,rear,pitch,yaw,y:cpHeight,z}=test.measureAero(speed/3.6);
+    const wind=speed/3.6/speedScale();
+    const load=real?units.newton*1000:1;
+    const unit=real?' mN':' N';
+    const {drag,down,front,rear,pitch,yaw,y:cpHeight,z}=test.measureAero(wind);
+    const d=drag*load;
+    $('unit').textContent=unit.trim();
     for(const [id,n] of Object.entries({front,rear,pitch,yaw})){
       const moment=id==='pitch'||id==='yaw';
-      $(id).textContent=(moment?n*.1:n).toFixed(2)+(moment?' N·m':' N');
+      $(id).textContent=(load*n*(moment?(real?units.metre*1000:.1):1)).toFixed(2)+unit+(moment?(real?'·mm':'·m'):'');
     }
-    $('center').textContent=Math.round(cpHeight*100)+' / '+Math.round(z*100)+' mm';
+    $('center').textContent=Math.round(cpHeight*millimetres())+' / '+Math.round(z*millimetres())+' mm';
     $('drag').textContent=d.toFixed(2);
-    $('down').textContent=down.toFixed(2)+' N';
-    $('area').textContent=test.area.toFixed(4)+' m²';
+    $('down').textContent=(down*load).toFixed(2)+unit;
+    $('area').textContent=real?(test.area*1e4).toFixed(2)+' cm²':test.area.toFixed(4)+' m²';
     $('cd').textContent=test.cd.toFixed(2);
     for (const [key,axis] of [['length','x'],['width','z'],['height','y']]) {
-      $(key).textContent=Math.round(test.size[axis]*100);
+      $(key).textContent=(test.size[axis]*millimetres()).toFixed(real?1:0);
     }
-    const f=speed/300;
+    const f=speed/Number($('wind').max);
     const factor=test.dragK/Math.max(.00001,baseline.dragK);
     const x=4+192*f, y=51-46*f*f*Math.min(1,factor);
     $('curve').previousElementSibling.setAttribute('d','M4 51 Q100 51 196 '+(51-46/Math.max(1,factor)));
     $('curve').setAttribute('d','M4 51 Q'+(4+96*f)+' 51 '+x+' '+y);
     $('point').setAttribute('cx',x);
     $('point').setAttribute('cy',y);
-    const diff=d-baseline.dragK*(speed/3.6)**2;
-    $('delta').textContent='阻力 '+(diff>0?'+':'')+diff.toFixed(2)+' N';
+    const diff=d-baseline.dragK*wind**2*load;
+    $('delta').textContent='阻力 '+(diff>0?'+':'')+diff.toFixed(2)+unit;
     $('compare').title='与进入风洞时的 '+baseline.name+' 在相同风速下对比';
-    if ($('power')) $('power').textContent=(d*speed/3.6).toFixed(1)+' W';
+    if ($('power')) $('power').textContent=(d*speed/3.6).toFixed(1)+(real?' mW':' W');
   }
   $('compare').onclick=()=>{
     $('delta').hidden=!$('delta').hidden;
@@ -129,13 +139,13 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
 
   function fit() {
     const sides=poses.map(c=>c.side);
-    poses=view.fit(cars[slot],model(slot),cfg);
+    poses=view.fit(cars[slot],model(slot),{...cfg,realPhysics:real});
     poses.forEach((c,i)=>c.side=sides[i]||0);
     if(selected>=poses.length)selected=0;
     measure();
   }
   function measure(){
-    test=view.measure(cfg,$('model'),values,speed);
+    test=view.measure(cfg,$('model'),values,speed/speedScale());
     poseReadout();
     if (locked && live[slot]) test.mass=live[slot].getMass();
     if (!baseline) baseline={dragK:test.dragK,name:$('car').textContent};
@@ -230,14 +240,14 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     settings.dataset.tab=tab;
     if(tab==='pose')return poseControls();
     if (tab==='base') {
-      slider('配重块','weightMass','weight',v=>v.toFixed(1)+' kg');
-      slider('前后偏移','comX','com-x',v=>v===0?'居中':(v>0?'前 ':'后 ')+Math.round(Math.abs(v)*100)+' mm');
-      slider('配重高度','comY','com-y',v=>Math.round(v*100)+' mm');
+      slider('配重块','weightMass','weight',massText);
+      slider('前后偏移','comX','com-x',v=>v===0?'居中':(v>0?'前 ':'后 ')+Math.round(Math.abs(v)*millimetres())+' mm');
+      slider('配重高度','comY','com-y',v=>Math.round(v*millimetres())+' mm');
       tyres();
     } else if (tab==='chassis') {
-      slider('左右偏移','comZ','com-z',v=>v===0?'居中':(v>0?'右 ':'左 ')+Math.round(Math.abs(v)*100)+' mm');
+      slider('左右偏移','comZ','com-z',v=>v===0?'居中':(v>0?'右 ':'左 ')+Math.round(Math.abs(v)*millimetres())+' mm');
       const spec=WHEELS[cfg.wheel];
-      settings.insertAdjacentHTML('beforeend','<div class="wt-row">整车质量<output>'+test.mass.toFixed(2)+' kg</output></div>'+
+      settings.insertAdjacentHTML('beforeend','<div class="wt-row">整车质量<output>'+massText(test.mass)+'</output></div>'+
         '<div class="wt-row">滚阻系数<output>'+spec.rollDrag.toFixed(4)+'</output></div>');
       tyres();
     } else {
@@ -246,7 +256,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       settings.innerHTML='<button class="wt-switch" role="switch" aria-checked="'+wing+'">GT 尾翼<i></i></button>'+
         '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'整车几何估算，正值为下压力，负值为升力。')+'</small>'+
         '<div class="wt-row">阻力功率<output id="wt-power"></output></div>'+
-        '<small>同风速下，阻力取决于 Cd 与迎风面积的乘积。尺寸为 1∶10 模型值。</small>';
+        '<small>同风速下，阻力取决于 Cd 与迎风面积的乘积。'+(real?'按工坊小车实尺计算。':'尺寸为 1∶10 模型值。')+'</small>';
       settings.firstChild.disabled=locked || limit;
       settings.firstChild.onclick=()=>{
         cfg.mods=wing?cfg.mods.filter(id=>id!=='spoiler'):[...cfg.mods,'spoiler'];
@@ -283,6 +293,12 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   };
   function open(focus,readOnly,entities,onlySlot = null) {
     if (!shell.src) shell.src='./assets/tunnel.webp';
+    if(real!==realMode()){
+      real=realMode();
+      const range=$('wind');
+      range.max=real?30:300;range.step=real ? .1 : 1;
+      speed=real?15:120;range.value=speed;
+    }
     changed.clear();
     locked=readOnly;
     live=entities;

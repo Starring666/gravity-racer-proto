@@ -166,6 +166,18 @@
     </div>
 
     <div class="panel-section" data-mtab="track">
+      <h2>物理模式</h2>
+      <div class="segmented" id="physics-mode" aria-label="物理模式">
+        <button type="button" data-physics="classic" class="active">经典</button>
+        <button type="button" data-physics="real">真实 1G</button>
+      </div>
+      <div id="real-settings" hidden>
+        <div class="segmented" aria-label="播放速度">
+          <button type="button" data-rate="1">实时 1×</button>
+          <button type="button" data-rate="0.3333333333333333">慢放 ⅓×</button>
+        </div>
+        <p class="hint" id="scale-note"></p>
+      </div>
       <h2>选择赛道</h2>
       <div id="mp-track-lock-note" class="mp-lock-note hidden">🔒 赛道与规则由房主统一设定（亮度与音效可自行调节）</div>
       <div class="segmented" id="track-selector">
@@ -466,7 +478,7 @@
           <div><dt>风压中心 高 / 右偏</dt><dd id="wt-center"></dd></div>
         </dl>
         <div id="wt-resistance">
-        <div class="wt-coeff"><div>空气阻力 <small>估算</small></div><div><strong id="wt-drag"></strong> N</div></div>
+        <div class="wt-coeff"><div>空气阻力 <small>估算</small></div><div><strong id="wt-drag"></strong> <span id="wt-unit">N</span></div></div>
         <svg class="wt-plot" viewBox="0 0 200 55" aria-label="风速与空气阻力关系"><path d="M4 51 Q100 51 196 5" stroke="#515157"/><path id="wt-curve"/><circle id="wt-point" r="4.5"/></svg>
         <dl>
           <div><dt>迎风面积</dt><dd id="wt-area"></dd></div>
@@ -640,7 +652,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.36</span>
+        <span class="notice-ver" id="notice-ver">v2.37</span>
         <span class="notice-time" id="notice-time">2026-12-28</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -649,6 +661,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=236"></script>
+  <script type="module" src="./src/main.js?v=237"></script>
 </body>
 </html>

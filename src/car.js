@@ -1,3 +1,4 @@
+import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=235';
 import {panelRail} from './panelRail.js?v=236';
@@ -1475,6 +1476,7 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
  * - 4-Wheel Smooth Analytical Suspension + Inelastic Split-Impulse Guardrail & Skid-Plate
  */
 export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackColliderHandle, options = {}) {
+  const real=!!config.realPhysics;
   let wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const initialWheel = wheelSpec.id;
   // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组；支持进站热切换！）
@@ -1581,7 +1583,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const linkedParts=[];
   const pads=[];
   const aeroMeshes=new Map();
-  const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
+  const wheelMassDelta=real ? (wbPhys?.baseGrams??38)/scale.grams-4.4 : (wbPhys ? wbPhys.baseGrams-38 : 0)*.14;
+  const inertia=real?wheelAnchors.map((_,i)=>scale.wheelInertia(wbPhys?.wheelCraft[i])):null;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
   const wbDryIceItems = [];  // { col, initMass, meltSec }
@@ -2070,9 +2073,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const aero={};
   function measureAero(v,groundFactor=1,pressureFactor=1,airspeed=Math.abs(v)) {
     const data=projection.read(),sign=v<0?-1:1,i=sign<0?1+STRIDE:1;
-    const k=.6125*data[i],q=.6125*v*v*pressureFactor;
+    const pressure=.6125*(real?scale.airRatio:1);
+    const k=pressure*data[i],q=pressure*v*v*pressureFactor;
     const com=body.localCom();
-    aero.area=data[0];aero.cd=data[i]/Math.max(.00001,data[0]);aero.dragK=k;
+    aero.area=data[0]*(real?scale.areaRatio:1);aero.cd=data[i]/Math.max(.00001,data[0]);aero.dragK=k;
     aero.x=data[i+1];aero.y=data[i+2]-belt;aero.z=data[i+3]-profile.centerZ;
     aero.drag=k*airspeed*airspeed*pressureFactor;
     const drag=sign*q*data[i];
@@ -2603,7 +2607,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     const wearLoss = tyreSeverity(tireWear);
-    let groundedCount = 0, groundProximity = 0;
+    let groundedCount = 0, groundProximity = 0, rotatingMass=0, rollingForce=0;
     const comW = body.worldCom();
     comVec.set(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
@@ -2713,6 +2717,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const effRollDrag = wheelSpec.rollDrag * craftRollMult * (1.0 + wearLoss * 4.5 + wearLoss * wearLoss * 4.0);
         const fRoll = Math.abs(vFwd) > 0.08 ? -Math.sign(vFwd) * effRollDrag * Fn : 0;
 
+        if(real){
+          rotatingMass+=inertia[i];
+          rollingForce+=fRoll;
+        }
         totalForce.set(0, 0, 0)
           .addScaledVector(rightProj, fLat)
           .addScaledVector(fwdProj, fRoll);
@@ -3039,6 +3047,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       undertray.resolve(body,comVec,vLin,vAng,mass,dt,isSoap);
     }
 
+    // Wheel spin consumes potential energy downhill and returns it uphill.
+    // Project on the road tangent so this correction cannot lift the car.
+    if(rotatingMass>0&&trackFrame&&!trackFrame.isGap){
+      fwdProj.copy(fwdW).addScaledVector(trackFrame.U,-fwdW.dot(trackFrame.U)).normalize();
+      const drive=-scale.gravity*mass*fwdProj.y+rollingForce;
+      body.addForce(fwdProj.multiplyScalar(-drive*rotatingMass/(mass+rotatingMass)),true);
+    }
+
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应! 支持多车任意前车尾流) & High-Speed Weathervane Stability
     let draftFactor = 0;
     let effDraftFactor = 0;
@@ -3089,7 +3105,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         body.addTorque(_tmpVecA,true);
       }
 
-      if (effDraftFactor > 0) {
+      if (!real && effDraftFactor > 0) {
         const draftBoostF = travelEnd * mass * towAcceleration(speed, mass, effDraftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
@@ -3348,7 +3364,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       for (const bz of trackSpline.boostZones) {
         if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
           const vAlongT = vLin.dot(trackFrame.T);
-          const effTargetSpd = bz.targetSpeed + effDraftFactor * padSpeedBonus;
+          const effTargetSpd = bz.targetSpeed + (real?0:effDraftFactor * padSpeedBonus);
           if (vAlongT < effTargetSpd) {
             boostActive = true;
             const deficit = Math.min(1.0, (effTargetSpd - vAlongT) / 14.0);

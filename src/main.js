@@ -1,23 +1,24 @@
+import * as scale from './scale.js?v=237';
 import {hasActionDoor} from './actionData.js?v=225';
 import { compounds } from './compounds.js?v=182';
 import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=236';
-import { createTunnel } from './tunnel.js?v=236';
+import { loadGarage } from './garage.js?v=237';
+import { createTunnel } from './tunnel.js?v=237';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=233';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=236';
-import { GhostSystem } from './ghost.js?v=236';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=237';
+import { GhostSystem } from './ghost.js?v=237';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=236';
+import { LATEST_BUILD } from './changelog.js?v=237';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=236';
+import { createWorkbench } from './workbench.js?v=237';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=232';
 import {
   attachSpatialInteractions,
@@ -66,6 +67,7 @@ const state = {
   paddockOpen: false, // 3D 空间联机展厅是否打开
   prevTrackWidthMult: 1.32,
   config: {
+    realPhysics:false,
     trackWidthMult: 1.32,
     railHeight: 0.58,
     f1Laps: 5,
@@ -244,7 +246,7 @@ function recreatePhysicsWorld() {
     try { world.free(); } catch {}
     world = null;
   }
-  world = new RAPIER.World({ x: 0, y: -42.0, z: 0 });
+  world = new RAPIER.World({ x: 0, y: -scale.gravity, z: 0 });
   worldPoisoned = false;
 }
 const CAR_META = [
@@ -387,6 +389,40 @@ const energyResults = document.getElementById('energy-results');
 const energyLanes = [];
 const energyRuns = [];
 const energyLast = {};
+let playback=1;
+const seconds=t=>state.config.realPhysics?t*scale.second:t;
+const speedText=k=>state.config.realPhysics?(k*scale.velocity).toFixed(1):String(Math.round(k));
+const weightText=w=>state.config.realPhysics?(w*scale.grams).toFixed(1)+' g':w.toFixed(1)+' kg';
+const railText=h=>state.config.realPhysics?(h*scale.metre*1000).toFixed(1)+' mm':h.toFixed(2)+' m';
+const distanceText=d=>state.config.realPhysics?(d*scale.metre).toFixed(2)+' m':Math.round(d)+'m';
+const bestKey=()=>state.config.realPhysics?state.trackId+'_1g_'+(currentTrack.spline.isLoop?state.config.f1Laps:1):state.trackId;
+function syncPhysics(){
+  const real=state.config.realPhysics;
+  document.getElementById('real-settings').hidden=!real;
+  for(const btn of document.querySelectorAll('[data-physics],[data-rate]')){
+    const on=btn.dataset.rate?Number(btn.dataset.rate)===playback:(btn.dataset.physics==='real')===real;
+    btn.classList.toggle('active',on);
+    btn.setAttribute('aria-pressed',String(on));
+  }
+  for(const btn of document.querySelectorAll('[data-track]')){
+    btn.dataset.original??=btn.textContent;
+    btn.textContent=real?TRACK_META[btn.dataset.track].name.replace(/\s*[（(].*$/,''):btn.dataset.original;
+  }
+  valRailH.textContent=railText(state.config.railHeight);
+  document.querySelector('[data-mod="spring"] .opt-sub').textContent=seconds(2).toFixed(2)+' s 自动弹射';
+  document.querySelector('[data-mod="doors"] .opt-sub').textContent='车头触发变道 · '+seconds(4).toFixed(2)+' s 冷却';
+  if(!currentTrack)return;
+  const path=currentTrack.spline;
+  const desc=TRACK_META[state.trackId].desc;
+  trackDesc.textContent=real?desc.replace(/(\d+)m/g,(_,d)=>distanceText(Number(d))):desc;
+  const length=path.isLoop?path.length:path.finishS-path.startS;
+  document.getElementById('scale-note').textContent='9.81 m/s² · '+(path.isLoop?'单圈约 ':'全程约 ')+distanceText(length)+' · '+(path.boostZones.length?'含加速带':'重力滑行')+'。慢放不改变计时。';
+}
+function refreshBest(){
+  const best=ghost.loadBest(bestKey());
+  hudBest.innerHTML=best?seconds(best.time).toFixed(2)+'<small>s</small>':'--.--<small>s</small>';
+}
+
 let startingLane = 'low';
 
 function carSpline(idx) {
@@ -466,8 +502,8 @@ function loadTrack(trackId) {
   dirLight.target.updateMatrixWorld();
   trackDesc.textContent = TRACK_META[trackId].desc;
 
-  const best = ghost.loadBest(trackId);
-  hudBest.innerHTML = best ? `${best.time.toFixed(2)}<small>s</small>` : `--.--<small>s</small>`;
+  syncPhysics();
+  refreshBest();
   resetToGarage();
 }
 
@@ -785,11 +821,11 @@ function updateF1Leaderboard() {
     } else if (e.status === 'finished') {
       gapEl.classList.add('finished');
       if (rank === 0) {
-        gapEl.textContent = `${e.finishTime.toFixed(2)}s`;
+        gapEl.textContent = `${seconds(e.finishTime).toFixed(2)}s`;
       } else {
         const refEntry = showLeaderGap ? leader : entries[rank - 1];
         const diff = Math.max(0, e.finishTime - refEntry.finishTime);
-        gapEl.textContent = `+${diff.toFixed(2)}s`;
+        gapEl.textContent = `+${seconds(diff).toFixed(2)}s`;
       }
     } else if (state.mode !== 'racing') {
       gapEl.textContent = `P${rank + 1}`;
@@ -803,7 +839,7 @@ function updateF1Leaderboard() {
       const estSec = refEntry.status === 'finished'
         ? Math.max(0.01, state.raceTime - refEntry.finishTime + distGap / avgSpdMs)
         : Math.max(0.01, distGap / avgSpdMs);
-      gapEl.textContent = `+${estSec.toFixed(2)}s`;
+      gapEl.textContent = `+${seconds(estSec).toFixed(2)}s`;
     }
   });
 }
@@ -852,6 +888,7 @@ function resetToGarage(fromNetwork = false) {
     rs.lap = 1;
     rs.prevS = startS0;
     rs.finishTime = null;
+    rs.crossing=null;
     rs.stallTimer = 0;
     rs.maxDist = startS0;
     rs.noProgressTimer = 0;
@@ -864,6 +901,7 @@ function resetToGarage(fromNetwork = false) {
   if (raceBanner) raceBanner.classList.add('hidden');
   hudTime.innerHTML = `0.00<small>s</small>`;
   hudSpeed.innerHTML = `0<small>km/h</small>`;
+  hudSpeed.previousElementSibling.textContent=state.config.realPhysics?'1G · '+(playback===1?'实时':'⅓×'):'时速 SPEED';
   progressFill.style.width = '0%';
   progressGhost.style.opacity = '0';
   if (hudProgressCar) {
@@ -872,7 +910,7 @@ function resetToGarage(fromNetwork = false) {
   }
   if (hudProgressPct) hudProgressPct.textContent = '0%';
   const goalDist = currentTrack.spline.isLoop ? currentTrack.spline.totalLaps * currentTrack.spline.length : currentTrack.spline.finishS;
-  hudDist.textContent = `0m / ${goalDist}m`;
+  hudDist.textContent = distanceText(0)+" / "+distanceText(goalDist-(state.config.realPhysics&&!currentTrack.spline.isLoop?startS0:0));
   btnLaunch.textContent = (mp && mp.isClient) ? '等待房主发车' : '释放赛车 (Space)';
 
   ghost.hide();
@@ -962,14 +1000,14 @@ function onCarFinished(idx) {
   const rs = carRaceStates[idx];
   if (rs.status !== 'racing') return;
   rs.status = 'finished';
-  rs.finishTime = state.raceTime;
+  rs.finishTime = rs.crossing??state.raceTime;
   if (!currentTrack?.spline?.isLoop) {
-    recordFastestLap(idx, state.raceTime);
+    recordFastestLap(idx, rs.finishTime);
   }
 
-  const { isNewBest } = currentTrack.lanes ? { isNewBest: false } : ghost.saveIfBest(state.trackId, state.raceTime);
+  const { isNewBest } = currentTrack.lanes ? { isNewBest: false } : ghost.saveIfBest(bestKey(), rs.finishTime);
   if (isNewBest) {
-    hudBest.innerHTML = `${state.raceTime.toFixed(2)}<small>s</small>`;
+    hudBest.innerHTML = `${seconds(rs.finishTime).toFixed(2)}<small>s</small>`;
   }
   checkAllCarsResolved();
 }
@@ -1007,6 +1045,9 @@ function checkAllCarsResolved() {
   if (!allDone || raceComplete) return;
 
   raceComplete = true;
+  if(state.config.realPhysics&&active.every(i=>carRaceStates[i].status==='finished')){
+    state.raceTime=Math.max(...active.map(i=>carRaceStates[i].finishTime));
+  }
   updateF1Leaderboard();
   syncMpPermissions();
 }
@@ -1253,6 +1294,11 @@ function animate(now) {
   if (tunnel.open || document.hidden || !currentTrack) return;
   const elapsed = Math.max(0, (now - lastTime) / 1000);
   const dt = Math.min(0.05, elapsed);
+  // Playback changes the number of identical fixed steps per rendered
+  // frame. Never vary the contact solver's timestep or multiply forces.
+  const rate=state.config.realPhysics?playback/scale.second:1;
+  const simDt=dt*rate;
+  const budget=Math.ceil(MAX_PHYS_STEPS*rate);
   lastTime = now;
 
   if (workbench && workbench.isOpen()) {
@@ -1280,10 +1326,10 @@ function animate(now) {
         if (tel) carRaceStates[idx].telemetry = tel;
       }
     } else {
-    accumulator += dt;
+    accumulator += simDt;
     let steps = 0;
     try {
-      while (accumulator >= FIXED_DT && steps < MAX_PHYS_STEPS) {
+      while (accumulator >= FIXED_DT && steps < budget) {
         for (let i = 0; i < activeIndicesNow.length; i++) {
           const idx = activeIndicesNow[i];
           if (carEntities[idx] && carRaceStates[idx].status !== 'dnf') carEntities[idx].capturePrevPose();
@@ -1312,7 +1358,17 @@ function animate(now) {
             if (!separateLanes) carOthersScratch.push(carMotion[oIdx]);
           }
           const spline = carSpline(idx);
-          carS[idx] = spline.findNearestS(carMotion[idx].position, carS[idx]);
+          const prev=carS[idx];
+          carS[idx] = spline.findNearestS(carMotion[idx].position, prev);
+          if(state.config.realPhysics&&carRaceStates[idx].status==='racing'){
+            // Interpolate the finish line inside the same physics tick at
+            // every playback rate instead of timing the next rendered frame.
+            const line=isLoop?lapLen:finS;
+            const after=isLoop&&prev>lapLen*.72&&carS[idx]<lapLen*.28?carS[idx]+lapLen:carS[idx];
+            if(prev<line&&after>=line){
+              carRaceStates[idx].crossing=state.raceTime-FIXED_DT*(after-line)/(after-prev);
+            }
+          }
           const fr = spline.sampleInto ? spline.sampleInto(carS[idx], _stepFrame) : spline.sample(carS[idx]);
           const tel = ent.applyForces(
             FIXED_DT,
@@ -1357,7 +1413,7 @@ function animate(now) {
         accumulator -= FIXED_DT;
         steps++;
       }
-      if (steps >= MAX_PHYS_STEPS) accumulator = 0; // 防止移动端热降频偶发掉帧导致累加器雪崩卡死！
+      if (steps >= budget) accumulator %= FIXED_DT; // 防止移动端热降频偶发掉帧导致累加器雪崩卡死！
     } catch (err) {
       console.error('Rapier WASM physics error:', err);
       worldPoisoned = true;
@@ -1373,7 +1429,7 @@ function animate(now) {
     for (const idx of activeIndicesNow) {
       const ent = carEntities[idx];
       if (!ent) continue;
-      ent.syncPose(interpAlpha, dt);
+      ent.syncPose(interpAlpha, simDt);
       const tel = carRaceStates[idx].telemetry;
       if (tel && tel.rubbingWall !== 0 && tel.speedKmh > 22 && carRaceStates[idx].status === 'racing') {
         crystalFX.emitWallBurst(
@@ -1398,7 +1454,7 @@ function animate(now) {
           const mNow = ent.getActiveMods ? ent.getActiveMods() : [];
           const mMap = { spoiler: '尾翼', spring: '推进器', doors: '超车门', soap: '洗洁精', magnet: '磁吸', ice: '冰晶' };
           const mStr = mNow.length > 0 ? mNow.map((id) => mMap[id] || id).join('+') : '无改装';
-          showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+1.0s) · ${wName} / ${mStr}`, true);
+          showPitBanner(`🔧 ${CAR_META[idx].code} 进站改装完成 (+${seconds(1).toFixed(2)}s) · ${wName} / ${mStr}`, true);
         } else if(swapKind==='tire'){
           showPitBanner(`🛞 ${CAR_META[idx].code} 进站换胎完成 · 切换${wName}`, true);
         }
@@ -1448,7 +1504,7 @@ function animate(now) {
         const run = energyRuns[idx];
         if (run.startedAt === undefined && carS >= ENERGY_SPLIT) run.startedAt = state.raceTime;
         if (!run.result && run.startedAt !== undefined && carS >= ENERGY_MERGE) {
-          run.result = `${(state.raceTime - run.startedAt).toFixed(2)} s · 合流 ${Math.round(tel.speedKmh)} km/h`;
+          run.result = `${seconds((state.raceTime - run.startedAt)).toFixed(2)} s · 合流 ${speedText(tel.speedKmh)} km/h`;
           if (activeIndices.length === 1) energyLast[energyLanes[idx]] = run.result;
           updateEnergyResults();
         }
@@ -1462,8 +1518,9 @@ function animate(now) {
         if (isLoop) {
           // 检测正向跨越 s = 600m -> 0m 终点线（防止起步倒退误计圈）
           if (rs.prevS > lapLen * 0.72 && carS < lapLen * 0.28) {
-            const lapTime = state.raceTime - rs.lapStartTime;
-            rs.lapStartTime = state.raceTime;
+            const lineTime=rs.crossing??state.raceTime;
+            const lapTime = lineTime - rs.lapStartTime;
+            rs.lapStartTime = lineTime;
             const isPurple = recordFastestLap(idx, lapTime);
             const curWearNow = carEntities[idx] && carEntities[idx].getTireWear ? carEntities[idx].getTireWear() : 1.0;
             f1Strategist.onLapCompleted(idx, lapTime, Math.min(1.0, curWearNow + 0.06));
@@ -1472,6 +1529,7 @@ function animate(now) {
               onCarFinished(idx);
               justFinished = true;
             }
+            rs.crossing=null;
           }
         } else if (carS >= finS) {
           onCarFinished(idx);
@@ -1491,11 +1549,11 @@ function animate(now) {
             rs.maxDist = curDist;
             rs.noProgressTimer = 0;
           } else {
-            rs.noProgressTimer += dt;
+            rs.noProgressTimer += simDt;
           }
 
           if (tel.speedKmh < 1.8) {
-            rs.stallTimer += dt;
+            rs.stallTimer += simDt;
           } else {
             rs.stallTimer = 0;
           }
@@ -1528,8 +1586,8 @@ function animate(now) {
       const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
       const viewSpeed = getCarSpeedByIdx(viewIdx);
 
-      if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
-      if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = String(Math.round(viewSpeed));
+      if (hudTime.firstChild) hudTime.firstChild.nodeValue = seconds(state.raceTime).toFixed(2);
+      if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = speedText(viewSpeed);
 
       const goalTotal = isLoop ? totalLaps * lapLen : finS;
       const startOffset = isLoop ? 0 : currentTrack.spline.startS;
@@ -1545,7 +1603,8 @@ function animate(now) {
       }
       const percent = `${Math.round(pct)}%`;
       if (hudProgressPct && hudProgressPct.textContent !== percent) hudProgressPct.textContent = percent;
-      const distance = `${Math.min(goalTotal, Math.max(0, Math.round(viewDist)))}m / ${goalTotal}m`;
+      const offset=state.config.realPhysics?startOffset:0;
+      const distance=distanceText(Math.max(0,Math.min(goalTotal,viewDist)-offset))+' / '+distanceText(goalTotal-offset);
       if (hudDist.textContent !== distance) hudDist.textContent = distance;
 
       if (ghostS !== null) {
@@ -1556,7 +1615,7 @@ function animate(now) {
         progressGhost.style.opacity = '0';
       }
 
-      updateCamera(dt, viewPos, viewSpeed, viewS, carSpline(viewIdx));
+      updateCamera(state.camMode===4?dt:simDt, viewPos, viewSpeed, viewS, carSpline(viewIdx));
       if (!worldPoisoned) {
         const attenuation = state.camMode === 4 ? distanceGain(camera.position, viewPos) : 1;
         rolling.update(carRaceStates[viewIdx].telemetry, attenuation);
@@ -1564,7 +1623,7 @@ function animate(now) {
       updateAttitude(viewQuat);
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
-      if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
+      if (hudTime.firstChild) hudTime.firstChild.nodeValue = seconds(state.raceTime).toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = '0';
       if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
     }
@@ -1638,6 +1697,30 @@ function animate(now) {
 }
 
 // --- UI Bindings ---
+for(const button of document.querySelectorAll('[data-physics],[data-rate]')){
+  button.onclick=()=>{
+    if(isMpTrackLocked()||!currentTrack)return;
+    if(button.dataset.rate){
+      playback=Number(button.dataset.rate);
+      const url=new URL(location.href);
+      if(playback===1)url.searchParams.delete('slow');else url.searchParams.set('slow','1');
+      history.replaceState(history.state,'',url);
+      hudSpeed.previousElementSibling.textContent=playback===1?'1G · 实时':'1G · ⅓×';
+      syncPhysics();
+    }else{
+      const real=button.dataset.physics==='real';
+      if(real===state.config.realPhysics)return;
+      state.config.realPhysics=real;
+      delete energyLast.low;delete energyLast.high;
+      syncPhysics();refreshBest();resetToGarage();syncTuningUIFromCar();
+      const url=new URL(location.href);
+      url.searchParams.set('physics',real?'real':'classic');
+      history.replaceState(history.state,'',url);
+    }
+    if(mp?.isHost)mp.broadcastLobby();
+  };
+}
+
 document.querySelectorAll('#track-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (isMpTrackLocked()) return;
@@ -1671,6 +1754,7 @@ if (slF1Laps && valF1Laps) {
     valF1Laps.textContent = `${laps} 圈`;
     if (currentTrack && currentTrack.spline.isLoop) {
       currentTrack.spline.totalLaps = laps;
+      if(state.config.realPhysics)refreshBest();
       resetToGarage();
       if (mp && mp.isHost) mp.broadcastLobby();
     }
@@ -1684,7 +1768,7 @@ if (slRailH && valRailH) {
     if (isMpTrackLocked()) return;
     const v = parseFloat(slRailH.value);
     state.config.railHeight = v;
-    valRailH.textContent = `${v.toFixed(2)} m`;
+    valRailH.textContent = railText(v);
     loadTrack(state.trackId);
     if (mp && mp.isHost) mp.broadcastLobby();
   });
@@ -1765,7 +1849,7 @@ function updatePitSetupUI() {
       const plan=car?.getPitPlan(ps);
       const extra=plan?.extra||0;
       const duration=(currentTrack?.spline?.pitZone?.stopDur??2)+extra;
-      document.getElementById('pit-cost').textContent=duration.toFixed(1)+' s';
+      document.getElementById('pit-cost').textContent=seconds(duration).toFixed(1)+' s';
       document.getElementById('pit-tyres-only').hidden=!extra;
       document.getElementById('pit-reason').textContent=extra
         ? plan.changes.join('、')+' +1.0 s' : '仅换胎 · 不加时';
@@ -1941,7 +2025,7 @@ function syncTuningUIFromCar() {
   const ownDoor=hasActionDoor(getTuneCfg().workbenchBuild);
   const mods = (cfg.mods || []).filter(id=>!ownDoor||id!=='doors');
   slWeight.value = String(cfg.weightMass);
-  valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
+  valWeight.textContent = weightText(cfg.weightMass);
   const isPitTab = state.tuneMode === 'pit' && currentTrack?.spline?.isLoop;
   const locked = ballastLocked();
   for (const pad of [comPad, comYPad]) pad.inert = locked;
@@ -1999,7 +2083,7 @@ slWeight.addEventListener('input', () => {
   if (ballastLocked()) return;
   const cfg = getActiveTuneTarget();
   cfg.weightMass = parseFloat(slWeight.value);
-  valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
+  valWeight.textContent = weightText(cfg.weightMass);
   applyTuneChange('weightMass');
 });
 
@@ -2797,6 +2881,7 @@ modelButton.onclick=async()=>{
 };
 const tunnel = document.getElementById('tunnel');
 const lab = createTunnel({
+  realMode:()=>state.config.realPhysics,
   renderer, cars: CAR_META, configs: state.carConfigs,
   model: i => garage.get(i),
   finish(i, changed) {
@@ -2861,7 +2946,8 @@ function saveWorkbenchBuilds() {
 loadSavedWorkbenchBuilds();
 
 workbench = createWorkbench({
-  requestFrame, getTrack:idx=>({...currentTrack,spline:carSpline(idx)}), getTrackName:()=>TRACK_META[state.trackId].name, getScene:()=>scene,
+  realMode:()=>state.config.realPhysics,
+  requestFrame, getTrack:idx=>({...currentTrack,realPhysics:state.config.realPhysics,spline:carSpline(idx)}), getTrackName:()=>TRACK_META[state.trackId].name, getScene:()=>scene,
   renderer,
   cars: CAR_META,
   configs: state.carConfigs,
@@ -3000,6 +3086,7 @@ function syncMpPermissions() {
   document.body.classList.toggle('mp-track-locked', trackLocked);
   document.body.classList.toggle('mp-setup-locked', setupLocked);
 
+  for(const b of document.querySelectorAll('[data-physics],[data-rate]'))b.disabled=trackLocked||(racing&&b.hasAttribute('data-physics'));
   if (slF1Laps) slF1Laps.disabled = trackLocked;
   if (slWidth) slWidth.disabled = trackLocked;
   if (slRailH) slRailH.disabled = trackLocked;
@@ -3107,7 +3194,7 @@ function updatePaddockHeroPlaque(animateText = false) {
   }
   if (pdkHeroSpecs && cfg) {
     const tCode = cfg.wheel === 'ceramic' ? 'S' : cfg.wheel === 'monster' ? 'H' : 'M';
-    pdkHeroSpecs.textContent = `${cfg.weightMass.toFixed(1)} KG · ${tCode}`;
+    pdkHeroSpecs.textContent = `${weightText(cfg.weightMass)} · ${tCode}`;
   }
 }
 
@@ -3490,6 +3577,7 @@ const mp = createMultiplayerManager({
   },
   getHostLobbyPayload: () => ({
     trackId: state.trackId,
+    realPhysics:state.config.realPhysics,playback,
     f1Laps: state.config.f1Laps,
     trackWidthMult: state.config.trackWidthMult,
     railHeight: state.config.railHeight,
@@ -3574,6 +3662,12 @@ const mp = createMultiplayerManager({
   onClientLobbySync: (msg) => {
     const gridChanged = ensureFullFiveCarGridForMp();
     let needReloadTrack = gridChanged;
+    if(state.config.realPhysics!==!!msg.realPhysics){
+      state.config.realPhysics=!!msg.realPhysics;
+      needReloadTrack=true;
+    }
+    playback=msg.playback===1/3?1/3:1;
+    syncPhysics();
     if (typeof msg.trackWidthMult === 'number' && Math.abs(msg.trackWidthMult - state.config.trackWidthMult) > 1e-3) {
       state.config.trackWidthMult = msg.trackWidthMult;
       if (slWidth) slWidth.value = String(msg.trackWidthMult);
@@ -3583,7 +3677,7 @@ const mp = createMultiplayerManager({
     if (typeof msg.railHeight === 'number' && Math.abs(msg.railHeight - state.config.railHeight) > 1e-3) {
       state.config.railHeight = msg.railHeight;
       if (slRailH) slRailH.value = String(msg.railHeight);
-      if (valRailH) valRailH.textContent = `${msg.railHeight.toFixed(2)} m`;
+      if (valRailH) valRailH.textContent = railText(msg.railHeight);
       needReloadTrack = true;
     }
     if (typeof msg.f1Laps === 'number' && msg.f1Laps !== state.config.f1Laps) {
@@ -3795,7 +3889,7 @@ if (mpGridSlotsEl) {
 // --- Boot Rapier3D WASM ---
 async function boot() {
   await RAPIER.init();
-  world = new RAPIER.World({ x: 0, y: -42.0, z: 0 }); // 匹配风火轮微缩比例的高重力加速度，放手即弹射起飞！
+  world = new RAPIER.World({ x: 0, y: -scale.gravity, z: 0 });
   // 提高 Rapier 约束求解器迭代次数（默认仅 4 次），让双车贴身挤兑与弯道约束平滑收敛、彻底消除多体抽搐！
   if (world.integrationParameters) {
     world.integrationParameters.numSolverIterations = 12;
@@ -3804,11 +3898,14 @@ async function boot() {
   garage = await loadGarage(CAR_META, carLabels);
   loadingOverlay.classList.add('hidden');
   const params = new URLSearchParams(location.search);
+  state.config.realPhysics=params.get('physics')==='real';
+  playback=params.get('slow')==='1'?1/3:1;
   const requestedTrack = params.get('track');
-  if (['energy', 'tokyo', 'vegas'].includes(requestedTrack)) {
+  if (Object.hasOwn(TRACK_META,requestedTrack)) {
     document.querySelector(`[data-track="${requestedTrack}"]`).click();
   } else loadTrack('hotwheels');
 
+  syncTuningUIFromCar();
   const inviteCode = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   if (inviteCode.length === 4 && mpModal && mpCodeInput) {
     mpCodeInput.value = inviteCode;

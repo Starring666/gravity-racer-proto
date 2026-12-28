@@ -1,12 +1,13 @@
+import * as units from './scale.js?v=237';
 import {roadGroups} from './undertray.js?v=233';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=236';
+import {buildRapierCar} from './car.js?v=237';
 
 // Two fresh, isolated releases. No races, replays, leaderboard or AI state
 // are mutated. Copy only the collision mesh, never the city or its materials.
 export async function trial(track,meta,model,cfg,build,live,full,report) {
-  const world=new RAPIER.World({x:0,y:-42,z:0});
+  const world=new RAPIER.World({x:0,y:-units.gravity,z:0});
   const dt=1/120;
   let car;
   try {
@@ -20,7 +21,7 @@ export async function trial(track,meta,model,cfg,build,live,full,report) {
     const road=world.createCollider(desc.setCollisionGroups(roadGroups).setFriction(.05).setRestitution(0),world.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
     const spline=track.spline;
     let s=spline.startS;
-    car=buildRapierCar({...cfg,workbenchBuild:build},spline.sample(s),new THREE.Scene(),world,RAPIER,road.handle,
+    car=buildRapierCar({...cfg,realPhysics:track.realPhysics,workbenchBuild:build},spline.sample(s),new THREE.Scene(),world,RAPIER,road.handle,
       {...meta,carIdx:meta.idx,facetCar:model});
     const motion={position:new THREE.Vector3(),velocity:new THREE.Vector3()},spring={fired:false};
     const goal=full?spline.finishS:spline.startS+150;
@@ -36,7 +37,7 @@ export async function trial(track,meta,model,cfg,build,live,full,report) {
       s=spline.findNearestS(motion.position,s);
       if(spline.isLoop && previous>spline.length-20 && s<20)s+=spline.length;
       if(Math.abs(s-previous)>40)return null;
-      if(s>=goal)return (i-(s-goal)/(s-previous))*dt;
+      if(s>=goal)return (i-(s-goal)/(s-previous))*dt*(track.realPhysics?units.second:1);
       const fr=spline.sample(s);
       if(motion.position.distanceTo(fr.pos)>15)return null;
       car.applyForces(dt,i*dt,spring,fr,track.hw,track.railH,spline,motion,[],false);

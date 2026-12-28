@@ -16,7 +16,7 @@ export function starter(button){
   return button('actDoor','<svg viewBox="0 0 70 44"><path d="M22 12h25l10 5v10l-10 5H22l-9-4V16zM24 13v18m19-18v18"/><path stroke="var(--orange)" d="M43 12 25 2m18 30L25 42"/></svg><span>试做超车门<em>自动贴合两侧 · 可拆开编辑</em></span>＋','act-start');
 }
 const select=(kind,label,items,value)=>'<label>'+label+'<select data-act="'+kind+'" aria-label="'+label+'">'+Object.entries(items).map(([k,v])=>'<option value="'+k+'" '+(k===value?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
-export function actionPanel(ui,p,{button,range}){
+export function actionPanel(ui,p,{button,range,resetTime='4 s'}){
   const a=p.action;
   const others=Object.fromEntries(ui.build.sheets.flatMap((t,i)=>canFollow(ui.build.sheets,p.id,t.id)?[[t.id,'板件 '+(i+1)+' · '+sensors[t.action.trigger]+' → '+motions[t.action.motion]]]:[]));
   const header='<div class="wb-line">'+button('actBack','‹ 板件造型')+'<small>板件 '+(ui.build.sheets.indexOf(p)+1)+(p.mirror?'　× 2':'')+'</small></div>';
@@ -36,7 +36,7 @@ export function actionPanel(ui,p,{button,range}){
     (slide?range(['act_travel','行程',.03,1.2,.005,'mm'],a.travel):range(['act_angle','最大角度',5,150,1,'°'],a.angle))+
     range(['act_power','弹力',1,100,1,' / 100'],a.power)+
     range(['act_reset','保持与回弹',.15,3,.05,' s'],a.reset)+range(['act_delay','触发延迟',0,2,.05,' s'],a.delay)+
-    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板碰车或擦墙可借力。车头或车尾触发时，弹力 65 对应成品门推力，变道冷却 4 秒。护栏会限制门板展开。':'')+'</p>';
+    '<p>弹力越大，机构越重。展开后会影响风阻，也会和对手碰撞。'+(a.motion==='swing'?'侧板碰车或擦墙可借力。车头或车尾触发时，弹力 65 对应成品门推力，变道冷却 '+resetTime+'。护栏会限制门板展开。':'')+'</p>';
 }
 export function presetFor(trigger){
   return presets.find(p=>p[0]===trigger)?.[1];

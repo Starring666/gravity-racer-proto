@@ -1,11 +1,12 @@
+import * as units from './scale.js?v=237';
 import {action,canFollow,cleanFollowers} from './actionData.js?v=225';
-import {actionPanel,presetFor,starter} from './actionTools.js?v=235';
+import {actionPanel,presetFor,starter} from './actionTools.js?v=237';
 import {assembly,reflectedAssembly} from './alignment.js?v=232';
 import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=232';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=232';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=232';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=232';
-import {benchView} from './benchView.js?v=236';
+import {benchView} from './benchView.js?v=237';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
@@ -33,11 +34,11 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const blank=()=>clone({parts:[]});
 const button=(action,label,cls='')=>'<button data-do="'+action+'" class="'+cls+'">'+label+'</button>';
 const row=(a,b)=>'<div class="wb-line"><span>'+a+'</span><b>'+b+'</b></div>';
-const fmt=(v,unit)=>unit==='%'?Math.round(v*100)+'%':unit==='mm'?(v*22.1).toFixed(1)+' mm':Number(v.toFixed(2))+unit;
-const range=([key,label,min,max,step,unit],value)=>'<label><div>'+label+'<b>'+fmt(value,unit)+'</b></div><input aria-label="'+label+'" type="range" data-key="'+key+'" data-unit="'+unit+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"></label>';
 const toggles=(group,items,value)=>'<div class="wb-row">'+Object.entries(items).map(([k,v])=>button(group+':'+k,v,String(value)===k?'active':'')).join('')+'</div>';
 
 export function createWorkbench(options) {
+  const fmt=(v,unit)=>options.realMode?.()&&unit===' km/h'?(v*units.velocity).toFixed(2)+unit:options.realMode?.()&&unit===' s'?(v*units.second).toFixed(2)+unit:unit==='%'?Math.round(v*100)+'%':unit==='mm'?(v*22.1).toFixed(1)+' mm':Number(v.toFixed(2))+unit;
+  const range=([key,label,min,max,step,unit],value)=>'<label><div>'+label+'<b>'+fmt(value,unit)+'</b></div><input aria-label="'+label+'" type="range" data-key="'+key+'" data-unit="'+unit+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"></label>';
   const {cars,configs,getModel,onApplyAndClose,requestFrame,getTrack}=options;
   const root=document.querySelector('#wb-overlay'), $=s=>root.querySelector(s);
   const panel=$('.wb-inspect'),stage=$('#wb-stage'),slots=$('select');
@@ -167,7 +168,7 @@ export function createWorkbench(options) {
   function testPanel() {
     return '<small>04　/　TEST RUN</small><h2>赛道对照</h2><b>'+options.getTrackName()+'</b>'+
       '<p>用进车间时的方案和当前草稿，分别单车试跑同一段。使用比赛的物理引擎，关闭对手与进站。</p>'+
-      '<div class="wb-row">'+button('run','前 150 米')+button('full',getTrack(ui.slot).spline.isLoop?'对比一圈':'对比全程','hot')+'</div>'+'<div id="wb-result" aria-live="polite"></div><hr>'+
+      '<div class="wb-row">'+button('run',options.realMode?.()?'前 3.32 米':'前 150 米')+button('full',getTrack(ui.slot).spline.isLoop?'对比一圈':'对比全程','hot')+'</div>'+'<div id="wb-result" aria-live="polite"></div><hr>'+
       row('模型总重',phys.totalGrams.toFixed(2)+' g')+row('前 / 后',phys.frontPct.toFixed(1)+' / '+phys.rearPct.toFixed(1)+' %')+
       row('左 / 右',phys.leftPct.toFixed(1)+' / '+phys.rightPct.toFixed(1)+' %')+
       row('占用空间',phys.occupiedCells+' / '+phys.totalValidCells)+
@@ -225,7 +226,7 @@ export function createWorkbench(options) {
     const scroll=$('aside').scrollTop;
     const detailsOpen=$('details')?.open;
     const sheet=current(ui);
-    const make=()=>ui.actionEdit&&sheet&&!ui.placing?actionPanel(ui,sheet,{button,range}):
+    const make=()=>ui.actionEdit&&sheet&&!ui.placing?actionPanel(ui,sheet,{button,range,resetTime:fmt(4,' s')}):
       ((!sheet||ui.placing)?starter(button):'')+makePanel(ui,{button,toggles,range})+
       (sheet&&!ui.placing?button('actDoor','试做超车门'):'');
     panel.innerHTML=toolBar()+({joint:()=>((!ui.kind&&!ui.removing)?starter(button):'')+jointPanel(ui,{button,toggles,range}),make,wheel:wheelPanel,mass:massPanel,ext:extPanel,test:testPanel})[ui.tab]()+details();
@@ -894,7 +895,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=236');
+      const {trial}=await import('./benchTrial.js?v=237');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
