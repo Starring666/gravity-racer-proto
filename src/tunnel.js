@@ -1,4 +1,4 @@
-import { createView } from './tunnelView.js?v=230';
+import { createView } from './tunnelView.js?v=231';
 import { createFlow, drawShell } from './tunnelFlow.js?v=183';
 import { WHEELS } from './parts.js?v=223';
 import { compounds } from './compounds.js?v=182';
@@ -105,7 +105,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       $(id).textContent=(moment?n*.1:n).toFixed(2)+(moment?' N·m':' N');
     }
     $('center').textContent=Math.round(cpHeight*100)+' / '+Math.round(z*100)+' mm';
-    $('drag').textContent=d.toFixed(2)+' N';
+    $('drag').textContent=d.toFixed(2);
     $('down').textContent=down.toFixed(2)+' N';
     $('area').textContent=test.area.toFixed(4)+' m²';
     $('cd').textContent=test.cd.toFixed(2);
@@ -248,7 +248,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       settings.innerHTML='<button class="wt-switch" role="switch" aria-checked="'+wing+'">GT 尾翼<i></i></button>'+
         '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'下压力包含工坊翼面与 GT 尾翼。')+'</small>'+
         '<div class="wt-row">阻力功率<output id="wt-power"></output></div>'+
-        '<small>根据车身投影、轮胎和改装件估算风阻。尺寸为 1∶10 模型值。</small>';
+        '<small>同风速下，阻力取决于 Cd 与迎风面积的乘积。尺寸为 1∶10 模型值。</small>';
       settings.firstChild.disabled=locked || limit;
       settings.firstChild.onclick=()=>{
         cfg.mods=wing?cfg.mods.filter(id=>id!=='spoiler'):[...cfg.mods,'spoiler'];

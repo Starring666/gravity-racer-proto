@@ -93,7 +93,7 @@ function integrate(g,ground,panels){
 
 // Cache joint-space samples. Interpolate over a simplex so n independent
 // controls need at most n+1 samples, including synchronized mirrored pairs.
-export function makeAero(base,root,parts,rig,extras,doors,angles){
+export function makeAero(base,root,parts,rig,extras,doors,angles,importedGrid=null){
   const g=grid(),cache=new Map(),inv=new Matrix4();
   const draws=parts.map(p=>p.sheet?plate(p,rig):(g,id)=>{
     const obj=extras.get(p);
@@ -115,29 +115,39 @@ export function makeAero(base,root,parts,rig,extras,doors,angles){
     if(extras.size||show){
       root.updateWorldMatrix(true,false);
       inv.copy(root.matrixWorld).invert();
-      if(show)mesh(g,doors,inv,0);
+      // The retracted assembly is inside the shell. Base this decision on
+      // the sampled angle, independent of the current rendered frame.
+      if(show&&doors.children.some(p=>p.rotation.y!==0))mesh(g,doors,inv,0);
     }
     const data=integrate(g,ground,draws.map((draw,i)=>draw(g,i+1)));
     if(cache.size>=64)cache.delete(cache.keys().next().value);
     cache.set(key,data);
     return data;
   }
-  const shell=grid();
-  for(const k in base)shell[k].set(base[k]);
+  const shell=base;
+  if(!importedGrid)base=grid();
   return function read(sizes,anchors,craft,spec,open){
-    if(setup!==sizes||show!==open){
-      setup=sizes;show=open;cache.clear();last=null;
-      for(const k in base)base[k].set(shell[k]);
-      ground=Infinity;
-      anchors.forEach((v,i)=>{
-        const {radius,half}=sizes[i],r=radius*(craft?.[i].diameterScale??1),w=half*(craft?.[i].treadWidth??1);
-        const y=v.y-spec.restLen*.65+radius-spec.radius;
-        ground=Math.min(ground,y-r);
-        for(const x of [v.x+r,v.x-r]){
-          const a=new V(x,y-r,v.z-w),b=new V(x,y+r,v.z-w),c=new V(x,y+r,v.z+w),d=new V(x,y-r,v.z+w);
-          triangle(base,a,b,c,0);triangle(base,a,c,d,0);
-        }
-      });
+    if(show!==open){show=open;cache.clear();last=null}
+    if(setup!==sizes){
+      setup=sizes;cache.clear();last=null;
+      if(importedGrid){
+        // The source mesh already contains tyres. Do not add a second,
+        // rectangular set of wheels on top of the measured geometry.
+        ground=-(spec.radius+spec.restLen*.65);
+        base=importedGrid(ground);
+      }else{
+        for(const k in base)base[k].set(shell[k]);
+        ground=Infinity;
+        anchors.forEach((v,i)=>{
+          const {radius,half}=sizes[i],r=radius*(craft?.[i].diameterScale??1),w=half*(craft?.[i].treadWidth??1);
+          const y=v.y-spec.restLen*.65+radius-spec.radius;
+          ground=Math.min(ground,y-r);
+          for(const x of [v.x+r,v.x-r]){
+            const a=new V(x,y-r,v.z-w),b=new V(x,y+r,v.z-w),c=new V(x,y+r,v.z+w),d=new V(x,y-r,v.z+w);
+            triangle(base,a,b,c,0);triangle(base,a,c,d,0);
+          }
+        });
+      }
     }
     if(!last&&warm){
       const saved=axes.map(([o,k])=>o[k]),coords=axes.map(()=>0);

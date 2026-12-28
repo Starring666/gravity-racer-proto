@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
   <link rel="stylesheet" href="./style.css?v=230" />
-  <link rel="stylesheet" href="./tunnel.css?v=228" />
+  <link rel="stylesheet" href="./tunnel.css?v=231" />
   <script type="importmap">
     {
       "imports": {
@@ -466,11 +466,11 @@
           <div><dt>风压中心 高 / 右偏</dt><dd id="wt-center"></dd></div>
         </dl>
         <div id="wt-resistance">
-        <div class="wt-coeff"><div>风阻系数 <small>估算</small></div><div><strong id="wt-cd"></strong> Cd</div></div>
+        <div class="wt-coeff"><div>空气阻力 <small>估算</small></div><div><strong id="wt-drag"></strong> N</div></div>
         <svg class="wt-plot" viewBox="0 0 200 55" aria-label="风速与空气阻力关系"><path d="M4 51 Q100 51 196 5" stroke="#515157"/><path id="wt-curve"/><circle id="wt-point" r="4.5"/></svg>
         <dl>
           <div><dt>迎风面积</dt><dd id="wt-area"></dd></div>
-          <div><dt>空气阻力</dt><dd id="wt-drag"></dd></div>
+          <div><dt>风阻系数 Cd</dt><dd id="wt-cd"></dd></div>
           <div><dt>下压力</dt><dd id="wt-down"></dd></div>
         </dl>
         </div>
@@ -640,7 +640,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.30</span>
+        <span class="notice-ver" id="notice-ver">v2.31</span>
         <span class="notice-time" id="notice-time">2026-12-28</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -649,6 +649,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=230"></script>
+  <script type="module" src="./src/main.js?v=231"></script>
 </body>
 </html>

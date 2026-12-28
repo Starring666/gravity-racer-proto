@@ -1,4 +1,4 @@
-import {bodyGrid,makeAero} from './aero.js?v=228';
+import {bodyGrid,makeAero} from './aero.js?v=231';
 import {strokeLimiter,deployment} from './deployment.js?v=228';
 import {panelRail} from './panelRail.js?v=228';
 import {makeUndertray} from './undertray.js?v=227';
@@ -1530,7 +1530,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
   if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
-  const shellGrid=bodyGrid(profileRoot);
+  const shellGrid=facet ? null : bodyGrid(profileRoot);
   let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
@@ -1835,7 +1835,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
     if (modVisuals.soapPlate) modVisuals.soapPlate.visible = hasMod('soap');
     if (modVisuals.magnetBar) modVisuals.magnetBar.visible = hasMod('magnet');
-    if (modVisuals.doorsGroup) modVisuals.doorsGroup.visible = hasMod('doors');
+    if (modVisuals.doorsGroup) modVisuals.doorsGroup.visible = false;
   }
   syncModVisualsVisibility();
   // Measure the closed body. The movable ballast and pop-out door props
@@ -2025,9 +2025,27 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let wheelSpin = 0;
   const baseSizes = wheelMeshes.map((_, i) => wheelSize(i, initialWheel));
   let mountedSizes = baseSizes;
+  // Imports are authored on the floor. The chassis origin is above it.
+  // Use the same settled pose in the display and in the pressure grid.
+  function settleImport(model, wheels, floor) {
+    model.position.y=floor;
+    for(let i=0;i<wheels.length;i++){
+      if(!facet.radii[i])continue;
+      const craft=wbPhys?.wheelCraft[i];
+      const wheel=wheels[i];
+      wheel.position.copy(wheelAnchors[i]);
+      wheel.position.y+=floor+facet.radii[i]*(craft?.diameterScale??1);
+      fitWheel(i,craft,new THREE.Quaternion(),0,wheel);
+    }
+  }
+  function importedGrid(floor){
+    const model=options.facetCar.instantiate();
+    settleImport(model.body,model.wheels,floor);
+    return bodyGrid(new THREE.Group().add(model.body,...model.wheels));
+  }
   const panels=wbPhys?.resolvedExternals||[];
   const projection=makeAero(shellGrid,rootGroup,panels,mechanismRig,aeroMeshes,doorsGroup,
-    [...doorPivots,...wbPaddleVisuals].map(d=>d.pivot));
+    [...doorPivots,...wbPaddleVisuals].map(d=>d.pivot),facet ? importedGrid : null);
   projection(mountedSizes,wheelAnchors,wbPhys?.wheelCraft,wheelSpec,hasMod('doors'));
   const aero={loads:new Float64Array(panels.length)};
   function measureAero(v) {
@@ -2059,8 +2077,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _aeroCenter=new THREE.Vector3();
   // Local X is forward. Positive toe points inward and positive camber
   // tilts the top outward. Roll is last so neither setting spins with the rim.
-  function fitWheel(i, craft, rotation, spin=0) {
-    const wheel=wheelMeshes[i], side=i%2 ? 1 : -1;
+  function fitWheel(i, craft, rotation, spin=0, wheel=wheelMeshes[i]) {
+    const side=i%2 ? 1 : -1;
     const base=baseSizes[i], size=mountedSizes[i];
     const diameter=craft?.diameterScale ?? 1;
     const radial=size.radius/base.radius*diameter;
@@ -3363,6 +3381,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         }
       }
 
+      doorsGroup.visible=doorOpenAngle>0;
       if (modVisuals.doorPivots) {
         for (const dp of modVisuals.doorPivots) {
           dp.pivot.rotation.y = dp.side * doorOpenAngle;
@@ -3783,6 +3802,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   syncPose(1.0);
+  if(options.windTunnel&&facet){
+    settleImport(facet.body,wheelMeshes,-rideH);
+    for(const wheel of wheelMeshes)wheel.position.y+=rideH;
+  }
 
   return {
     body,

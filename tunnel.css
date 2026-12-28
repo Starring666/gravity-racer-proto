@@ -72,7 +72,7 @@
 .wt-coeff { margin-top:1dvh; }
 .wt-coeff small { margin-left:.4em; }
 .wt-coeff div+div { color:var(--gray); margin-top:.45em; font:300 1.32em/1 Arial,sans-serif; white-space:nowrap; }
-#wt-cd { font-size:3em; font-weight:300; color:white; letter-spacing:-.045em; vertical-align:baseline; }
+#wt-drag { font-size:2.45em; font-weight:300; color:white; letter-spacing:-.045em; vertical-align:baseline; }
 #tunnel .wt-plot { width:100%; height:6.7dvh; stroke-width:2; overflow:visible; }
 #wt-point { fill:var(--red); stroke:none; }
 #tunnel dl { display:grid; gap:1.45dvh; }
@@ -104,7 +104,7 @@
 @media (max-width: 1050px) {
   #tunnel { --pad:1.8vw; }
   .wt-main { grid-template-columns:20% 1fr 20%; }
-  #wt-cd { font-size:2.45em; }
+  #wt-drag { font-size:2em; }
 }
 @media (max-width: 760px) and (orientation:landscape), (max-height: 440px) and (orientation:landscape) {
   #tunnel { font-size:clamp(10px,1.42vw,12px); --pad:1.4vw; }

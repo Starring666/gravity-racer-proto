@@ -1,7 +1,7 @@
 import {tunnelPose} from './tunnelPose.js?v=228';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=230';
+import { buildRapierCar } from './car.js?v=231';
 import { WHEELS } from './parts.js?v=223';
 
 const V = THREE.Vector3;
@@ -79,15 +79,17 @@ export function createView(renderer) {
     vehicle?.dispose();
     vehicle = buildRapierCar(cfg,frame,scene,world,RAPIER,null,{...meta,facetCar,carIdx:meta.idx,windTunnel:true});
     vehicle.contactShadowMesh.visible = false;
-    // Rest on the belt with all four wheels tangent to it.
-    const wheels = vehicle.wheelMeshes;
-    const root = vehicle.rootGroup;
-    const spec = WHEELS[cfg.wheel];
-    root.position.y = facetCar ? 0 : spec.radius + spec.restLen*.65 - vehicle.wheelAnchors[0].y;
-    wheels.forEach((wheel,i) => {
-      wheel.position.copy(vehicle.wheelAnchors[i]);
-      wheel.position.y = vehicle.wheelSize(i,cfg.wheel).radius;
-    });
+    // Imports already share the race chassis datum and a settled suspension.
+    if(!facetCar){
+      const wheels = vehicle.wheelMeshes;
+      const root = vehicle.rootGroup;
+      const spec = WHEELS[cfg.wheel];
+      root.position.y = spec.radius + spec.restLen*.65 - vehicle.wheelAnchors[0].y;
+      wheels.forEach((wheel,i) => {
+        wheel.position.copy(vehicle.wheelAnchors[i]);
+        wheel.position.y = vehicle.wheelSize(i,cfg.wheel).radius;
+      });
+    }
     pose=tunnelPose(vehicle,cfg);
     return pose.controls;
   }
