@@ -3597,3 +3597,18 @@ body.night-mode #side-panel #wheel-selector button.active{border-color:var(--rub
 #compound-stats div{flex-direction:column;font-size:11px;gap:4px;padding:0;border:0}
 #compound-stats div+div{border-left:1px solid var(--lg-hairline)}
 body.night-mode #side-panel{background:rgba(18,20,26,.93);--lg-muted:#bdc5d5}
+
+/* Workshop · programmable panels */
+#wb-overlay .act-start,.act-summary,.act-grid button{background:linear-gradient(115deg,#292e36,#1c2026);border:1px solid #ffffff15;border-radius:14px}
+#wb-overlay .act-start{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:13px}
+.act-start svg,.act-grid svg{stroke:currentColor;stroke-width:1.6;fill:none;stroke-linejoin:round;stroke-linecap:round;width:60px;flex-shrink:0}
+.act-start span{flex:1}
+.act-grid,.act-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.act-grid svg{display:block;width:23px;color:var(--orange);margin-bottom:9px}
+#wb-overlay .act-grid button{text-align:left;padding:13px;line-height:1.5}
+.act-grid em,.act-start em{display:block;color:var(--dim);line-height:1.5;font-style:normal;font-weight:400;font-size:11px;margin-top:4px}
+.act-summary{padding:15px;display:grid;gap:10px}
+.wb-inspect .act-summary h2{font-size:19px}
+.act-fields select,.act-fields label{min-width:0;width:100%}
+.act-fields label{font-size:12px;color:var(--dim)}
+#wb-overlay .act-grid button:hover,#wb-overlay .act-start:hover{border-color:var(--orange)}

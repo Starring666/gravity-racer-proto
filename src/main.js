@@ -1,24 +1,25 @@
+import {hasActionDoor} from './actionData.js?v=225';
 import { compounds } from './compounds.js?v=182';
 import { WHEELS } from './parts.js?v=223';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=224';
+import { createTunnel } from './tunnel.js?v=225';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=211';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=224';
-import { GhostSystem } from './ghost.js?v=224';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=225';
+import { GhostSystem } from './ghost.js?v=225';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=224';
+import { LATEST_BUILD } from './changelog.js?v=225';
 import { createF1Strategist } from './ai_strategist.js?v=224';
 import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=198';
-import { createWorkbench } from './workbench.js?v=224';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=217';
+import { createWorkbench } from './workbench.js?v=225';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=225';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -2069,7 +2070,8 @@ function syncTuningUIFromCar() {
   updatePitSetupUI();
   const cfg = getActiveTuneTarget();
   renderSetupSummary(cfg);
-  const mods = cfg.mods || [];
+  const ownDoor=hasActionDoor(getTuneCfg().workbenchBuild);
+  const mods = (cfg.mods || []).filter(id=>!ownDoor||id!=='doors');
   slWeight.value = String(cfg.weightMass);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
   const isPitTab = state.tuneMode === 'pit' && currentTrack?.spline?.isLoop;
@@ -2086,6 +2088,10 @@ function syncTuningUIFromCar() {
     b.setAttribute('aria-pressed',String(b.dataset.wheel===cfg.wheel));
   });
   document.querySelectorAll('#mod-selector button').forEach((b) => {
+    if(b.dataset.mod==='doors'){
+      b.disabled=ownDoor;
+      b.querySelector('.opt-sub').textContent=ownDoor?'已由工坊动作接管，移除动作后恢复':'车头顶到前车触发纯侧向变道 (4s 冷却)';
+    }
     const isAct = b.dataset.mod === 'none' ? mods.length === 0 : mods.includes(b.dataset.mod);
     b.classList.toggle('active', isAct);
     b.setAttribute('aria-pressed',String(isAct));
@@ -2273,6 +2279,7 @@ document.querySelectorAll('#mod-selector button').forEach((btn) => {
     if (isMpSetupLocked()) return;
     const cfg = getActiveTuneTarget();
     const id = btn.dataset.mod;
+    if(hasActionDoor(getTuneCfg().workbenchBuild))cfg.mods=cfg.mods.filter(m=>m!=='doors');
     if (id === 'none') {
       cfg.mods = [];
     } else {

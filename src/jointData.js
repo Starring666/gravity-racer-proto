@@ -1,4 +1,4 @@
-import {resolveSheet} from './sheetData.js?v=217';
+import {resolveSheet} from './sheetData.js?v=225';
 
 export const MAX_LINKS=24;
 export const jointNames={hinge:'转轴',slide:'滑轨',spring:'弹簧',rod:'连杆',bearing:'轴承',fixed:'固接'};
@@ -50,6 +50,7 @@ export function copyLinks(links,sheets){
     if(!l||typeof l.id!=='string'||!/^p_[a-z0-9_]{1,48}$/.test(l.id)||ids.has(l.id)||
        typeof l.kind!=='string'||!Object.hasOwn(jointNames,l.kind)||!valid(l.a)||!valid(l.b)||
        !['x','y','z','line','normal'].includes(l.axis)||connectionError(out,l))return null;
+    if(primary(l.kind)&&sheets.some(p=>p.action&&l.a.key.startsWith(p.id+':')))return null;
     const row=newLink(l.id,l.kind,copy(l.a),copy(l.b));
     row.axis=l.axis;
     if(l.twin&&l.twin!==l.id&&links.some(t=>t?.id===l.twin&&t.twin===l.id&&t.kind===l.kind))row.twin=l.twin;

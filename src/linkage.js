@@ -1,5 +1,6 @@
+import {withActions,actuator,pulse,drive} from './actionRig.js?v=225';
 import {Vector3 as V,Quaternion as Q} from 'three';
-import {framesFor,location,primary} from './jointData.js?v=217';
+import {framesFor,location,primary} from './jointData.js?v=225';
 
 const clamp=(x,m)=>Math.max(-m,Math.min(m,x));
 const identity={rot:new Q(),pos:new V()};
@@ -9,6 +10,7 @@ const axes={x:[1,0,0],y:[0,1,0],z:[0,0,1]};
 // One scalar degree of freedom per joint. A tree carries rigid attachments;
 // springs and distance constraints can cross between any two branches.
 export function linkage(build,bindings){
+  build=withActions(build);
   const frames=framesFor(build.sheets),nodes=new Map(),ordered=[],joints=[],links=[];
   const delta=new V(),arm=new V(),tmp=new V(),normal=new V(),spin=new Q();
   for(const [key] of frames){
@@ -18,7 +20,7 @@ export function linkage(build,bindings){
     const center=new V(part.x,part.y,part.z);
     const axis=a=>new V(a[0],a[1],part.mirror?-a[2]:a[2]);
     const n=axis(part.n);
-    const area=part.grams/(part.sheet.thick*2.21**3*binding.density);
+    const area=part.area??part.grams/(part.sheet.thick*2.21**3*binding.density);
     nodes.set(key,{...binding,key,center,area,n,restDrag:part.dragDelta,mesh,
       pos:new V(),rot:new Q(),world:new V(),path:[]});
   }
@@ -47,7 +49,7 @@ export function linkage(build,bindings){
       if(kind!=='fixed'){
         l.slide=kind==='slide'||l.auto;
         l.max=l.slide?travel:kind==='bearing'?Infinity:limit*Math.PI/180;
-        l.base=new V(...(axes[axis]||[0,0,0]));
+        l.base=new V(...(l.conf.axisVector||axes[axis]||[0,0,0]));
         if(axis==='line'||l.auto)l.base.subVectors(l.a,l.b);
         if(axis==='normal'||l.base.lengthSq()<1e-8)l.base.copy(node.n);
         l.base.normalize();l.axis=new V();l.pivot=new V();l.q=l.speed=0;
@@ -57,6 +59,11 @@ export function linkage(build,bindings){
     node.ready=true;ordered.push(node);
   }
   nodes.forEach(visit);
+  const actuators=joints.filter(j=>j.conf.action).map(actuator);
+  for(const m of actuators){
+    m.j.motor=m;
+    if(m.a.trigger==='follow')m.source=actuators.find(t=>t.id===m.a.source&&t.mirror===m.mirror)||actuators.find(t=>t.id===m.a.source);
+  }
   const gradients=new Float64Array(joints.length);
   const ties=links.filter(l=>!primary(l.conf.kind));
   const rods=ties.filter(l=>l.conf.kind==='rod');
@@ -115,7 +122,7 @@ export function linkage(build,bindings){
     }
   }
   let hold=null;
-  function step(dt,accel,wind=0){
+  function step(dt,accel,wind=0,inertia=accel){
     for(const j of joints){j.before=j.q;j.force=0}
     if(accel)for(const node of ordered){
       if(!node.path.length)continue;
@@ -138,17 +145,23 @@ export function linkage(build,bindings){
       const force=-(extension*(8+l.conf.stiffness*3.8)+rate*l.conf.damping*.24)/sum;
       for(const j of joints)j.force+=force*gradients[j.index];
     }
+    let active=false;
     for(const j of joints){
       if(j===hold)continue;
+      if(j.motor){
+        if(hold?.motor&&hold.motor.id===j.motor.id){j.q=hold.q;j.speed=0}
+        else active=drive(j.motor,dt,inertia,wind,!accel&&!j.motor.source)||active;
+        continue;
+      }
       const friction=j.conf.kind==='bearing'?.3:.95;
       const damping=friction+(j.auto?0:j.conf.damping*.095);
       j.speed=clamp((j.speed+j.force*dt)*Math.exp(-damping*dt),j.slide?4:12);
       j.q=clamp(j.q+j.speed*dt,j.max);
     }
     pose();constrain(hold);
-    let moving=false;
+    let moving=active;
     for(const j of joints){
-      if(j!==hold)j.speed=clamp((j.q-j.before)/dt,j.slide?4:12);
+      if(j!==hold&&!j.motor)j.speed=clamp((j.q-j.before)/dt,j.slide?4:12);
       if(Math.abs(j.speed)>.0015)moving=true;
     }
     return moving;
@@ -160,18 +173,21 @@ export function linkage(build,bindings){
     }
   }
   function reset(){
+    for(const m of actuators){m.elapsed=-1;m.cooldown=0;m.wait=0}
     hold=null;
     for(const j of joints)j.speed=j.q=0;
     pose();draw();
   }
-  const last=new V(),acceleration=new V(),inverse=new Q();
+  const last=new V(),acceleration=new V(),inertia=new V(),inverse=new Q();
   let started=false;
   function race(dt,velocity,orientation){
     if(!started){last.copy(velocity);started=true}
     acceleration.subVectors(last,velocity).multiplyScalar(1/Math.max(dt,.001));
-    acceleration.y-=42;acceleration.clampLength(0,135).applyQuaternion(inverse.copy(orientation).invert());
+    inverse.copy(orientation).invert();
+    if(actuators.length)inertia.copy(acceleration).applyQuaternion(inverse);
+    acceleration.y-=42;acceleration.clampLength(0,135).applyQuaternion(inverse);
     last.copy(velocity);
-    step(dt,acceleration,velocity.length());
+    step(dt,acceleration,velocity.length(),inertia);
     let drag=0;
     for(const node of ordered){
       if(!node.path.length)continue;
@@ -179,6 +195,10 @@ export function linkage(build,bindings){
       transform(node.center,node,node.world);
       p.x=node.world.x;p.y=node.world.y;p.z=node.world.z;
       if(node.col){
+        if(node.joint?.motor&&node.angle!==node.joint.q){
+          node.col.setRotationWrtParent(node.rot);
+          node.angle=node.joint.q;
+        }
         if(!node.prev||node.prev.distanceToSquared(node.world)>1e-7){
           node.col.setTranslationWrtParent(node.world);
           (node.prev??=new V()).copy(node.world);
@@ -191,7 +211,16 @@ export function linkage(build,bindings){
     return drag;
   }
   pose();
-  return {nodes,joints,links,step,draw,reset,race,
+  return {nodes,joints,links,step,draw,reset,race,actuators,
+    demo(id){
+      const selected=actuators.find(m=>m.id===id);
+      if(!selected)return false;
+      reset();
+      let start=selected;
+      for(let i=0;start.source&&i<actuators.length;i++)start=start.source;
+      for(const m of actuators)if(m.id===start.id||(!m.source&&m.a.trigger===start.a.trigger))pulse(m,1,true);
+      return true;
+    },
     snapshot:()=>joints.map(j=>+j.q.toFixed(4)),
     receive(values){
       if(!Array.isArray(values)||values.length!==joints.length||!values.every(Number.isFinite))return;

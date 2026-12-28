@@ -1,14 +1,16 @@
+import {hasActionDoor} from './actionData.js?v=225';
+import {plateCollider,contactSensors} from './actionContact.js?v=225';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=217';
-import {sheetMesh} from './sheetMesh.js?v=217';
+import {mechanism} from './mechanism.js?v=225';
+import {sheetMesh} from './sheetMesh.js?v=225';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=223';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=217';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=217';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=225';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=225';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1478,7 +1480,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let wheelSpec = WHEELS[config.wheel] || WHEELS.standard;
   const initialWheel = wheelSpec.id;
   // 支持同时安装最多 3 个改装配件（兼容旧单选 config.mod 与新多选 config.mods 数组；支持进站热切换！）
-  const customDoor=config.workbenchBuild?.externals?.some(p=>p.type==='spring_paddle');
+  const actionDoor=hasActionDoor(config.workbenchBuild);
+  const customDoor=actionDoor||config.workbenchBuild?.externals?.some(p=>p.type==='spring_paddle');
   const compatibleMods = mods => mods.filter(id =>
     id && id !== 'none' && MODS[id] && !(id === 'doors' && customDoor)).slice(0, 3);
   let activeMods = compatibleMods(Array.isArray(config.mods) ? config.mods : [config.mod]);
@@ -1667,12 +1670,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const p=re.sheet;
         const visual=sheetMesh(re,paintMat);
         rootGroup.add(visual);
-        // A mass-only proxy fixed to the chassis. Flip two axes for a proper rotation.
+        // Action plates collide with the track and other cars. Static sheets remain mass proxies.
         const basis=a=>new THREE.Vector3(a[0],a[1],re.mirror?-a[2]:a[2]);
         const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
           basis(re.u).multiplyScalar(re.mirror?-1:1),basis(re.v),basis(re.n)));
-        const col=world.createCollider(RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
-          .setTranslation(re.x,re.y,re.z).setRotation(rotation).setMass(re.rapierMass).setCollisionGroups(0),body);
+        const desc=p.action?plateCollider(RAPIER,re):RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
+          .setRotation(rotation).setCollisionGroups(0);
+        const col=world.createCollider(desc.setTranslation(re.x,re.y,re.z).setMass(re.rapierMass),body);
         linkedParts.push({part:re,mesh:visual,col});
         wbStaticMassSum+=re.rapierMass;
         continue;
@@ -1698,7 +1702,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
-  const mechanismRig=config.workbenchBuild?.links?.length?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
+  const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action);
+  const mechanismRig=hasRig?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
+  const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
   const hasAeroSurfaces=mechanismRig||wbPhys?.resolvedExternals.some(r=>r.downforceCoef);
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
@@ -2431,6 +2437,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(qThree);
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
+    if(senseActions&&dt>0)senseActions(dt,trackFrame,effTrackHW,_telOut,pitState==='none'&&!isFinished&&raceTime>0);
     if(mechanismRig&&dt>0)movingDrag=mechanismRig.race(dt,vLin,qThree);
     // 1. Melting Ice Mass Update (both legacy mod & individual Workbench Dry Ice blocks!)
     let iceRemain = 1;
@@ -3159,7 +3166,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 6c. Phase 3 Custom Fabricated Spring-Loaded Overtake Paddles (sculpted length/preload/trigger!)
-    if (wbPaddleVisuals.length > 0) {
+    if (!actionDoor && wbPaddleVisuals.length > 0) {
       if (wbPaddleCooldown > 0) wbPaddleCooldown = Math.max(0, wbPaddleCooldown - dt);
       const primaryPaddle = wbPaddleVisuals[0].ext;
       const power=wbPaddleVisuals.length===2

@@ -1,0 +1,76 @@
+import {actionId,sliding,continuous} from './actionData.js?v=225';
+import {framesFor,location,sheetKey} from './jointData.js?v=225';
+
+// Derive a mount from the actual cut outline, including on a reflected blank.
+export function withActions(build){
+  const links=[...(build.links||[])],frames=framesFor(build.sheets);
+  for(const p of build.sheets||[]){
+    const a=p.action;
+    if(!a)continue;
+    for(const mirror of p.mirror?[false,true]:[false]){
+      const key=sheetKey(p.id,mirror),f=frames.get(key);
+      const slide=sliding(a),side=['front','rear'].includes(a.edge),i=side?0:1;
+      const sign=['front','top'].includes(a.edge)?1:-1;
+      const point=[0,0,0];
+      if(!slide){
+        const edge=Math.max(...p.points.map(v=>sign*v[i]));
+        const ends=p.points.filter(v=>sign*v[i]===edge);
+        point[i]=sign*edge;
+        point[1-i]=ends.reduce((s,v)=>s+v[1-i],0)/ends.length;
+      }
+      const from={key,point},at=location(from,frames);
+      const axis=slide?f.axes[2]:f.axes[1-i].map(x=>x*sign*(side?1:-1)*(mirror?-1:1));
+      links.push({id:actionId(p.id,mirror),kind:slide?'slide':'hinge',a:from,b:{key:'body',point:at},
+        action:a,axisVector:axis,limit:150,travel:1.2,damping:30});
+    }
+  }
+  return {...build,links};
+}
+
+export function actuator(j){
+  const a=j.conf.action;
+  const direction=(a.reverse?-1:1)*(['retract','buffer'].includes(a.motion)?-1:1);
+  return {j,a,direction,extent:direction*(j.slide?a.travel:a.angle*Math.PI/180),
+    id:j.child.part.sheet.id,mirror:j.child.part.mirror,elapsed:-1,cooldown:0,level:0};
+}
+
+export function pulse(m,level=1,preview=false){
+  if(!preview&&(m.cooldown>0||m.elapsed>=0))return false;
+  m.level=level;m.elapsed=0;
+  m.cooldown=preview?0:Math.max(1.25,m.a.delay+m.a.reset+.65);
+  return true;
+}
+
+export function drive(m,dt,accel,wind,testing){
+  const {j,a,extent}=m;
+  m.cooldown=Math.max(0,m.cooldown-dt);
+  let level=0;
+  if(m.elapsed>=0){
+    m.elapsed+=dt;
+    const t=m.elapsed-a.delay;
+    if(t>=0&&t<a.reset)level=m.level;
+    if(t>=a.reset)m.elapsed=-1;
+  }else if(!testing&&continuous(a.trigger)){
+    const v=wind*3.6/a.threshold;
+    if(a.trigger==='speed')level=v>=1?1:0;
+    if(a.trigger==='air')level=Math.min(1,v*v*(.15+.85*Math.abs(j.child.n.x)));
+    if(a.trigger==='inertia'&&accel){
+      const force=accel.dot(j.child.n);
+      level=Math.min(1,Math.max(0,force*m.direction)/25);
+    }
+    if(a.trigger==='follow'&&m.source)level=Math.min(1,Math.abs(m.source.j.q/m.source.extent));
+    if(a.delay){
+      m.wait=level>0?(m.wait||0)+dt:0;
+      if(m.wait<a.delay)level=0;
+    }
+  }
+  const target=extent*level;
+  const rate=level>0?14+a.power*.44:5+6/a.reset;
+  // Critically damped motion; stable even at different preview frame rates.
+  const error=j.q-target,exp=Math.exp(-rate*dt),b=j.speed+rate*error;
+  j.q=target+(error+b*dt)*exp;
+  j.speed=(j.speed-rate*b*dt)*exp;
+  if(Math.abs(target-j.q)<1e-5&&Math.abs(j.speed)<.001){j.q=target;j.speed=0}
+  j.q=Math.sign(extent)*Math.max(0,Math.min(Math.abs(extent),Math.sign(extent)*j.q));
+  return m.elapsed>=0||(m.wait>0&&m.wait<a.delay)||Math.abs(target-j.q)>.0001;
+}

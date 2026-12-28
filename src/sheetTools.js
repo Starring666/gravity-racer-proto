@@ -1,4 +1,4 @@
-import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=217';
+import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=225';
 export const current=ui=>ui.build.sheets?.find(p=>p.id===ui.sheetId);
 const forms={rect:'方板',taper:'梯形',tri:'三角',oval:'圆片'};
 const hex=mat=>'#'+sheets[mat][2].toString(16).padStart(6,'0');

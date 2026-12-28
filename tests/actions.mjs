@@ -1,0 +1,58 @@
+// node tests/actions.mjs /path/to/three.module.js
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {action,canFollow,cleanFollowers,hasActionDoor} from '../src/actionData.js';
+import {newSheet,copySheets} from '../src/sheetData.js';
+import {computeBuildPhysics,cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js';
+if(process.argv[2])registerHooks({resolve(id,ctx,next){
+  if(id==='three')return {url:pathToFileURL(process.argv[2]).href,shortCircuit:true};
+  return next(id,ctx);
+}});
+const {Group,Vector3,Quaternion}=await import('three');
+const {mechanism}=await import('../src/mechanism.js');
+const plate=id=>newSheet(id,'carbon','rect',{at:[0,.18,.75],n:[0,0,1]});
+const door=plate('p_left'),flap=plate('p_flap');
+const make=sheets=>cloneWorkbenchBuild({parts:[],sheets});
+const before=computeBuildPhysics(make([door])).totalGrams;
+door.action=action();
+assert.ok(computeBuildPhysics(make([door])).totalGrams>before);
+door.mirror=true;
+flap.action={...action('follow','extend'),source:door.id};
+const build=make([door,flap]);
+assert.ok(hasActionDoor(build));
+assert.deepEqual(decodeBlueprint(encodeBlueprint(build)).sheets,build.sheets);
+assert.ok(!canFollow(build.sheets,door.id,flap.id));
+assert.equal(copySheets([{...door,action:{...door.action,power:200}}]),null);
+assert.equal(copySheets([flap]),null);
+function rigFor(build){
+  const parts=computeBuildPhysics(build).resolvedExternals.map(part=>({part,mesh:new Group()}));
+  return mechanism(build,parts,new Group());
+}
+const rig=rigFor(build);
+rig.demo(door.id);
+const tick=(n,r=rig)=>{for(let i=0;i<n;i++)r.step(1/120)};
+tick(45);
+const [a,b,c]=rig.snapshot();
+assert.ok(a>1.1&&a===b&&c>.3);
+const positions=rig.actuators.slice(0,2).map(({j})=>j.child.center.clone().applyQuaternion(j.child.rot).add(j.child.pos));
+assert.ok(positions[0].z>1&&Math.abs(positions[0].z+positions[1].z)<1e-6);
+tick(240);
+assert.deepEqual(rig.snapshot(),[0,0,0]);
+rig.dispose();
+delete door.action;
+cleanFollowers([door,flap]);
+assert.equal(flap.action,undefined);
+const speed=plate('p_speed');
+speed.action={...action('speed','extend'),delay:.2};
+const live=rigFor(make([speed])),q=new Quaternion();
+function drive(v,n){
+  for(let i=0;i<n;i++)live.race(1/120,new Vector3(v,0,0),q);
+  return live.snapshot()[0];
+}
+assert.equal(drive(20,60),0);
+assert.equal(drive(40,15),0);
+assert.ok(drive(40,60)>.3);
+assert.equal(drive(15,180),0);
+live.dispose();
+console.log('Action triggers, deployment, return, mirroring, linkage, mass and persistence passed');

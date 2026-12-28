@@ -1,16 +1,16 @@
-import {footprint,snapFeatures} from './alignment.js?v=217';
-import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=217';
-import {onSheet,drawing} from './sheetTools.js?v=217';
-import {mechanism} from './mechanism.js?v=217';
-import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=217';
-import {sheetMesh} from './sheetMesh.js?v=217';
+import {footprint,snapFeatures} from './alignment.js?v=225';
+import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=225';
+import {onSheet,drawing} from './sheetTools.js?v=225';
+import {mechanism} from './mechanism.js?v=225';
+import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=225';
+import {sheetMesh} from './sheetMesh.js?v=225';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=224';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=217';
+import {buildRapierCar} from './car.js?v=225';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=225';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=217';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=225';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -93,6 +93,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const l=rig.links.find(l=>l.conf.id===id);
     const j=l?.child.path.at(-1)||l?.parent.path?.at(-1)||rig.joints[0];
     if(!j)return false;
+    if(j.motor){demo(j.motor.id);return true}
     const twin=rig.joints.find(t=>t.conf.id===j.conf.twin);
     const sign=(j.conf.axis==='z')===j.slide?-1:1;
     if(reduce.matches){
@@ -274,7 +275,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
           const end=mesh.position.clone().sub(pivot.clone().applyQuaternion(mesh.quaternion));
           node.userData.fold={from:oldMesh.quaternion.clone(),to:mesh.quaternion.clone(),pivot,start,end};
           node.userData.arrival=performance.now();arrival=true;
-        }else if(installed&&!installed.has(key)&&!reduce.matches){
+        }else if(installed&&!installed.has(key)&&!reduce.matches&&!part.sheet.action){
           node.userData.arrival=performance.now();
           node.userData.normal=new V(...part.sheet.n);
           if(part.mirror)node.userData.normal.z*=-1;
@@ -289,7 +290,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       panels.remove(old);discard(old,car.paintMat);
     }
     ui.fold=null;installed=next;
-    if(ui.build.links?.length){
+    if(ui.build.links?.length||ui.build.sheets?.some(p=>p.action)){
       rig=mechanism(ui.build,bindings,car.rootGroup,ui.tab==='joint'&&!ui.kind?ui.linkId:null);
     }
     redraw();
@@ -330,7 +331,8 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     function line(a,b,color='#ff932e') {
       lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+color+'" stroke-width="2"/>';
     }
-    if(ui.tab==='joint'){
+    const tuning=ui.tab==='make'&&ui.actionEdit==='edit'&&!ui.placing;
+    if(ui.tab==='joint'||tuning){
       const screen=v=>project(v.clone().add(car.rootGroup.position));
       if(ui.start){
         const p=screen(new V(...ui.start.at));
@@ -340,7 +342,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         // Keep pointer targets stable through the whole gesture.
         if(handleRig!==rig){
           pins.replaceChildren();handleRig=rig;
+          if(tuning)pins.innerHTML='<svg aria-hidden="true"></svg>';
           for(const node of rig.nodes.values()){
+            if(tuning&&node.part.sheet.id!==ui.sheetId)continue;
             if(!node.path.length||node.joint?.conf.kind==='fixed')continue;
             const button=document.createElement('button');
             button.className='wb-pin active joint-handle';
@@ -354,6 +358,18 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
           const btn=node.button;
           if(!btn)continue;
           const j=node.joint;
+          if(tuning&&j.motor){
+            const path=[],extent=held?j.q:j.motor.extent;
+            for(let k=0;k<=16;k++){
+              const q=extent*k/16,at=node.center.clone();
+              if(j.slide)at.addScaledVector(j.axis,q);
+              else at.sub(j.pivot).applyAxisAngle(j.axis,q).add(j.pivot);
+              path.push(screen(at));
+            }
+            const [x,y]=path.at(-1);
+            lines+='<polyline points="'+path.join(' ')+'" fill="none" stroke="#9affed" stroke-width="2" stroke-dasharray="4 4"/>'+
+              '<circle cx="'+x+'" cy="'+y+'" r="4" fill="#132120" stroke="#9affed" stroke-width="2"/>';
+          }
           const point=node.center.clone().applyQuaternion(node.rot).add(node.pos);
           const [x,y]=screen(point);
           btn.hidden=x<10||x>safeW-10||y<34||y>safeH-60;
@@ -367,6 +383,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
           label.hidden=!held;
           if(held)label.textContent=j.slide?(j.q*22.1).toFixed(1)+' mm':Math.round(j.q*180/Math.PI)+'°';
         }
+        if(tuning)pins.firstChild.innerHTML=lines;
         return;
       }
     }
@@ -779,6 +796,22 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       ix:point?Math.round((point.x/fit.x-G.originX)/G.cellX):-1,
       iz:point?Math.round((point.z/fit.z-G.originZ)/G.cellZ):-1};
   }
+  function doorSite(){
+    car.rootGroup.updateMatrixWorld(true);
+    for(const height of [.42,.33,.52,.25]){
+      const y=bounds.min.y+(bounds.max.y-bounds.min.y)*height-shellY;
+      const site=probeShell([0,y,car.halfW],2,[0,0,1],car.halfW);
+      if(site?.at[2]>car.halfW*.58)return {at:site.at,n:[0,0,1]};
+    }
+    return null;
+  }
+  function demo(id){
+    if(!rig?.demo(id))return;
+    if(reduce.matches){
+      for(const m of rig.actuators)if(m.elapsed>=0)m.j.q=m.extent;
+      rig.receive(rig.snapshot());rig.draw();redraw();
+    }else wake();
+  }
   function roof(){
     const probe=new THREE.Raycaster(new V(0,6,0),new V(0,-1,0));
     const h=probe.intersectObject(car.rootGroup,true).find(h=>{
@@ -800,11 +833,12 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const point=pin?node.center.clone().applyQuaternion(node.rot).add(node.pos):new V(...hit.at);
     const g=rig.grab(key,point);
     if(!g)return;
+    point.add(car.rootGroup.position);
     const a=project(point),b=project(point.clone().add(g.axis));
     const x=b[0]-a[0],y=b[1]-a[1],length=Math.hypot(x,y);
     held=true;
     const factor=1/Math.max(length,g.slide?75:45);
-    return {...g,x:length<12?0:x/length*factor,y:length<12?-factor:y/length*factor};
+    return {...g,motor:node.joint?.motor,x:length<12?0:x/length*factor,y:length<12?-factor:y/length*factor};
   }
   function pull(value){
     if(!held)return;
@@ -822,7 +856,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,doorSite,demo,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

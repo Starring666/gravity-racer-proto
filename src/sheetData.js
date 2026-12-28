@@ -1,3 +1,4 @@
+import {copyAction,canFollow,actuatorMass} from './actionData.js?v=225';
 // Lengths are in car-local units. Sheet coordinates are fractions of the blank.
 export const MM=22.1, MAX_SHEETS=24, MAX_POINTS=20;
 export const sheets={
@@ -69,9 +70,14 @@ export function copySheets(list){
     ids.add(p.id);
     const item={id:p.id,mat:p.mat,pivot:p.pivot.slice(),at:p.at.slice(),n:p.n.slice(),points:p.points.map(v=>v.slice()),mirror:p.mirror,finish:p.finish,color:p.color};
     for(const [key] of dimensions)item[key]=p[key];
+    if(p.action!=null){
+      item.action=copyAction(p.action);
+      if(!item.action)return null;
+    }
     if(p.locked)item.locked=true;
     out.push(item);
   }
+  if(out.some(p=>p.action?.trigger==="follow"&&!canFollow(out,p.id,p.action.source)))return null;
   return out;
 }
 export function resolveSheet(p,mirror=false){
@@ -89,13 +95,13 @@ export function resolveSheet(p,mirror=false){
   const postRadius=Math.min(.024,p.width*.22,p.length*.22);
   const r=1.35,height=Math.hypot(p.dx,p.dy,p.dz);
   const volume=Math.PI*postRadius**2*height*(1+r+r*r)/3;
-  const grams=plateGrams+volume*(MM/10)**3*sheets.alu[1];
+  const grams=plateGrams+actuatorMass(p.action)+volume*(MM/10)**3*sheets.alu[1];
   if(height){
     const postCenter=add(p.at,[p.dx,p.dy,p.dz],(r*r+2*r+3)/(4*(r*r+r+1)));
     for(let i=0;i<3;i++)center[i]+=(postCenter[i]-center[i])*(1-plateGrams/grams);
   }
   // Estimate drag from the face and leading edges. Fixed to the car, no per-frame mesh sampling.
   const edge=p.thick*(p.width*Math.abs(u[0])+p.length*Math.abs(v[0]));
-  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1),
+  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,area,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1),
     dragDelta:area*(.013+.46*n[0]**2)+edge*.28,downforceCoef:.24*area*n[0]*n[1]};
 }

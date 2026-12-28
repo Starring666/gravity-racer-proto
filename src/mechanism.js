@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=217';
-import {sheets} from './sheetData.js?v=217';
-import {sheetKey} from './jointData.js?v=217';
+import {linkage} from './linkage.js?v=225';
+import {sheets} from './sheetData.js?v=225';
+import {sheetKey} from './jointData.js?v=225';
 
 const V=THREE.Vector3,up=new V(0,1,0);
 
@@ -59,7 +59,10 @@ export function mechanism(build,parts,root,activeId){
         along(bridge,base,line.normalize(),spring?1:.017,length);
       }
       if(spindle){
-        along(spindle,l.pivot,l.axis,.018,rail?2*l.max+.09:.185);
+        if(rail&&l.conf.action){
+          base.lerpVectors(l.A,l.pivot,.5);
+          along(spindle,base,l.axis,.018,Math.abs(l.q)+.09);
+        }else along(spindle,l.pivot,l.axis,.018,rail?2*l.max+.09:.185);
         along(sleeve,l.A,l.axis,kind==='bearing'?.066:.043,rail?.092:.104);
       }
     };
