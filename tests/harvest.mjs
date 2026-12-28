@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=240';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=240';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=242';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=242';
 import {newSheet} from '../src/sheetData.js?v=238';
 import {action} from '../src/actionData.js?v=238';
 
@@ -109,5 +109,18 @@ for(const release of ['doors','spring','slope_brake','p_switch']){
   assert.equal(c.energy,left);
   for(let i=1;i<48;i++)signal(true);
   assert.equal(c.energy,0);
+}
+function gain(type,kmh,classic,hz){
+  const b=harvest([{type,release:'full'}],null,classic);
+  b.cells[0].energy=capacity;
+  v={x:kmh/3.6,y:0,z:0};
+  for(let i=0;i<hz*.4;i++)b.step(1/hz,true,body,mass,axis,4,null);
+  assert.equal(b.cells[0].energy,0);
+  return Math.abs(v.x*3.6-kmh);
+}
+for(const type of ['rotor','winder'])for(const speed of [80,100,130,160,220,-180]){
+  const ratio=Math.abs(speed)<=100?1:speed===130?1.5:2;
+  const base=gain(type,speed,false,120);
+  for(const hz of [60,120,240])assert.ok(Math.abs(gain(type,speed,true,hz)/base-ratio)<1e-8);
 }
 console.log('harvest passed');

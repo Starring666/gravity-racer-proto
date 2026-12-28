@@ -1,4 +1,4 @@
-import {settings,releases,isStore,signals} from './harvest.js?v=240';
+import {settings,releases,isStore,signals} from './harvest.js?v=242';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
 import {action,canFollow,cleanFollowers,hasActionDoor} from './actionData.js?v=225';
@@ -8,11 +8,11 @@ import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=232';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=232';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=232';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=232';
-import {benchView} from './benchView.js?v=241';
+import {benchView} from './benchView.js?v=242';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=240';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=242';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -918,7 +918,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=241');
+      const {trial}=await import('./benchTrial.js?v=242');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

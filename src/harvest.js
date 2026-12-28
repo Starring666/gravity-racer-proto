@@ -30,7 +30,17 @@ export function assistedKick(m,kick,mass,speed){
   const work=.85*320*m.extra/.45;
   return kick+Math.min(kick*m.extra,Math.sqrt(v*v+2*work/mass)-v);
 }
-export function harvest(parts,rig){
+// Classic balance: interpolate the speed gain, not the energy. Lock the
+// work multiplier at release so accelerating through a threshold is smooth.
+function classicWheelScale(speed,mass){
+  const t=Math.min(1,Math.max(0,(speed*3.6-100)/60));
+  if(!t)return 1;
+  const ratio=1+t*t*(3-2*t);
+  const delta=Math.sqrt(speed*speed+2*.85*capacity/mass)-speed;
+  return ratio*(2*speed+ratio*delta)/(2*speed+delta);
+}
+
+export function harvest(parts,rig,classic=false){
   const cells=[];
   for(const p of parts||[]){
     if(!isStore(p.type))continue;
@@ -123,8 +133,11 @@ export function harvest(parts,rig){
             for(const m of c.motors)pulse(m);
           }
           boost(c);
-        }else if(on)c.remaining=wheelTime;
-        else continue;
+        }else{
+          if(!on)continue;
+          c.remaining=wheelTime;
+          c.output=classic?classicWheelScale(Math.abs(along()),mass):1;
+        }
       }
       if(!c.motors&&!on)continue;
       const duration=c.motors?panelTime:wheelTime;
@@ -136,7 +149,7 @@ export function harvest(parts,rig){
       if(!c.motors){
         const u=along();
         const sign=Math.abs(u)>.1?Math.sign(u):frame?.T&&axis.dot(frame.T)<0?-1:1;
-        shift(sign*(Math.sqrt(u*u+2*(c.energy-next)*.85/mass)-Math.abs(u)));
+        shift(sign*(Math.sqrt(u*u+2*(c.energy-next)*.85*c.output/mass)-Math.abs(u)));
       }
       c.remaining=remaining;c.energy=next;
     }

@@ -1,4 +1,4 @@
-import {assistedKick,panelTime} from './harvest.js?v=240';
+import {assistedKick,panelTime} from './harvest.js?v=242';
 import {Vector3,Quaternion} from 'three';
 import {plateGroups} from './undertray.js?v=233';
 

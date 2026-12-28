@@ -1,11 +1,11 @@
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment,powerScale} from './deployment.js?v=240';
-import {panelRail} from './panelRail.js?v=240';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=242';
+import {panelRail} from './panelRail.js?v=242';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
-import {harvest,assistedKick,panelTime} from './harvest.js?v=240';
+import {harvest,assistedKick,panelTime} from './harvest.js?v=242';
 import {doorDuration,doorFraction,pulse} from './actionRig.js?v=238';
 import {bumper,signalBumper,contactSensors} from './actionContact.js?v=241';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
@@ -17,8 +17,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=240';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=240';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=242';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=242';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1706,7 +1706,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   })||[];
   const bumperActions=mechanismRig?.actuators.filter(m=>!m.bumper&&
     (m.a.trigger==='front'||m.a.trigger==='rear'))||[];
-  const bank=harvest(config.workbenchBuild?.parts,mechanismRig);
+  const bank=harvest(config.workbenchBuild?.parts,mechanismRig,!real);
   const events=bank?{}:null;
   let braking=false;
   const bankReadout=bank?.cells.map(({type})=>({type,energy:0,active:false}));
