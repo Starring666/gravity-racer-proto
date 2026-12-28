@@ -189,7 +189,7 @@ export function linkage(build,bindings){
     last.copy(velocity);
     step(dt,acceleration,velocity.length(),inertia);
     if(limit){
-      for(const m of actuators)limit(m);
+      for(const j of joints)limit(j);
       pose();
     }
     for(const node of ordered){
@@ -198,12 +198,13 @@ export function linkage(build,bindings){
       transform(node.center,node,node.world);
       p.x=node.world.x;p.y=node.world.y;p.z=node.world.z;
       if(node.col){
-        if(node.joint?.motor&&node.angle!==node.joint.q){
-          node.col.setRotationWrtParent(node.rot);
-          node.angle=node.joint.q;
+        const cols=node.cols||[node.col];
+        if(!node.lastRot||1-Math.abs(node.lastRot.dot(node.rot))>1e-9){
+          for(const col of cols)col.setRotationWrtParent(node.rot);
+          (node.lastRot??=new Q()).copy(node.rot);
         }
         if(!node.prev||node.prev.distanceToSquared(node.world)>1e-7){
-          node.col.setTranslationWrtParent(node.world);
+          for(const col of cols)col.setTranslationWrtParent(node.world);
           (node.prev??=new V()).copy(node.world);
         }
       }

@@ -1,13 +1,13 @@
 import {footprint,snapFeatures} from './alignment.js?v=232';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=232';
 import {onSheet,drawing} from './sheetTools.js?v=232';
-import {mechanism} from './mechanism.js?v=232';
+import {mechanism} from './mechanism.js?v=233';
 import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=232';
 import {sheetMesh} from './sheetMesh.js?v=232';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=232';
+import {buildRapierCar} from './car.js?v=233';
 import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=232';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
   cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=232';

@@ -1,5 +1,5 @@
 import {Vector3,Quaternion} from 'three';
-import {probes,plateGroups} from './undertray.js?v=227';
+import {plateGroups} from './undertray.js?v=233';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const curve=[[0,0],[20,.30],[40,.60],[65,1],[80,1.2],[100,1.5]];
@@ -17,62 +17,86 @@ export function effectivePower(m){
   return powerScale(a.power)*Math.min(1,j.child.area/.22)*Math.min(1,reach);
 }
 
-// A motor has one degree of freedom. Test its actual convex shape without
-// moving the world, then trim the stroke to the last unobstructed pose.
-export function strokeLimiter(world,body,rig,RAPIER){
-  const pos=new Vector3(),point=new Vector3(),rot=new Quaternion(),worldRot=new Quaternion();
+// Query the same pieces as the contact solver. Limiting a joint must also
+// check its followers, including a fixed blank attached to a moving arm.
+export function strokeLimiter(world,body,rig,RAPIER,pads){
+  const pos=new Vector3(),point=new Vector3(),worldRot=new Quaternion();
   const origin=new Vector3(),orientation=new Quaternion();
-  let frame,width,height,others,peer,rail;
-  for(const m of rig.actuators)m.outline=probes(m.j.child.part);
-  function collide(c){peer=c.parent();return false}
-  function blocked(m,q){
-    const j=m.j,n=j.child;
-    rot.identity();
-    if(j.slide)pos.copy(n.center).addScaledVector(j.base,q);
-    else {
-      rot.setFromAxisAngle(j.base,q);
-      pos.subVectors(n.center,j.a).applyQuaternion(rot).add(j.a);
+  let frame,width,height,others,peer,rail,spline;
+  const scratch={pos:new Vector3(),T:new Vector3(),U:new Vector3(),R:new Vector3()};
+  const branches=new Map();
+  for(const j of rig.joints){
+    const parts=[];
+    for(const pad of pads){
+      if(!pad.part.sheet)continue;
+      const node=rig.nodes.get(pad.part.sheet.id+':'+pad.part.mirror);
+      if(node?.path.includes(j))parts.push({pad,node});
     }
-    pos.applyQuaternion(orientation).add(origin);
-    worldRot.multiplyQuaternions(orientation,rot);
+    branches.set(j,parts);
+  }
+  function collide(c){peer=c.parent();return false}
+  function blocked(j,q){
+    if(j.q!==q){j.q=q;rig.samplePose()}
     peer=null;rail=0;
-    if(others)world.intersectionsWithShape(pos,worldRot,n.col.shape,collide,
-      RAPIER.QueryFilterFlags.ONLY_DYNAMIC,plateGroups,undefined,body);
-    if(frame&&width&&!frame.isGap){
-      for(const v of m.outline){
+    for(const {node:n,pad} of branches.get(j)){
+      pos.copy(n.center).applyQuaternion(n.rot).add(n.pos).applyQuaternion(orientation).add(origin);
+      worldRot.multiplyQuaternions(orientation,n.rot);
+      if(others)world.intersectionsWithShape(pos,worldRot,pad.col.shape,collide,
+        RAPIER.QueryFilterFlags.ONLY_DYNAMIC,plateGroups,undefined,body);
+      if(peer)return true;
+      if(!frame||frame.isGap)continue;
+      let low=Infinity,high=-Infinity,left=Infinity,right=-Infinity;
+      for(const v of pad.points){
         point.subVectors(v,n.center).applyQuaternion(worldRot).add(pos).sub(frame.pos);
-        const h=point.dot(frame.U);
-        if(h<-.04||h>height+.025)continue;
-        const lat=point.dot(frame.R);
-        if(Math.abs(lat)>width+.008){rail=Math.sign(lat);break}
+        const h=point.dot(frame.U),lat=point.dot(frame.R);
+        low=Math.min(low,h);high=Math.max(high,h);
+        left=Math.min(left,lat);right=Math.max(right,lat);
+      }
+      if(width&&high>=0&&low<=height+.005&&(left< -width-.004||right>width+.004)){
+        rail=right>width?1:-1;return true;
+      }
+      if(low< -pad.material.flex&&(!width||left<width&&right> -width)){
+        if(!spline)return true;
+        // Confirm the local deck at the tip, not the tangent across a gap.
+        for(const v of pad.points){
+          point.subVectors(v,n.center).applyQuaternion(worldRot).add(pos);
+          if(point.dot(frame.U)-frame.pos.dot(frame.U)>=-pad.material.flex)continue;
+          const s=spline.findNearestS(point,frame.s);
+          const road=spline.sampleInto?spline.sampleInto(s,scratch):spline.sample(s);
+          if(!road.isGap&&point.sub(road.pos).dot(road.U)< -pad.material.flex)return true;
+        }
       }
     }
-    return !!(peer||rail);
+    return false;
   }
-  function limit(m){
-    const j=m.j;
-    m.previousBlock=m.blockedBy?.handle;
-    m.blockedBy=null;m.rail=0;
-    if(m.direction<0||!['swing','extend'].includes(m.a.motion)||Math.abs(j.q)<.0001)return;
-    // Sample intermediate poses on fast strokes to catch thin obstacles.
-    m.opening=Math.abs(j.q)>=Math.abs(j.before);
-    const goal=j.q,steps=Math.max(1,Math.ceil(Math.abs(goal-j.before)/(j.slide ? .05 : .10)));
-    let hi=0;
+  function limit(j){
+    const m=j.motor,goal=j.q;
+    if(m){
+      m.previousBlock=m.blockedBy?.handle;m.blockedBy=null;m.rail=0;
+      m.opening=Math.abs(goal)>=Math.abs(j.before);
+    }
+    if(Math.abs(goal)<.0001||!branches.get(j).length)return;
+    const steps=Math.max(1,Math.ceil(Math.abs(goal-j.before)/(j.slide ? .05 : .10)));
+    let lo=j.before;
     for(let i=1;i<=steps;i++){
       const q=j.before+(goal-j.before)*i/steps;
-      if(blocked(m,q)){hi=q;break}
+      if(!blocked(j,q)){lo=q;continue}
+      if(m){m.blockedBy=peer;m.rail=rail}
+      // A moving neighbour can compress a previously extended mechanism.
+      // Always allow it to escape back towards its mount.
+      if(i===1&&blocked(j,lo))lo=0;
+      let hi=q;
+      for(let k=0;k<6;k++){
+        const mid=(lo+hi)*.5;
+        if(blocked(j,mid))hi=mid;else lo=mid;
+      }
+      j.q=lo;j.speed=0;rig.samplePose();
+      return;
     }
-    if(!hi)return;
-    m.blockedBy=peer;m.rail=rail;
-    let lo=0;
-    for(let i=0;i<6;i++){
-      const q=(lo+hi)*.5;
-      if(blocked(m,q))hi=q;else lo=q;
-    }
-    j.q=Math.abs(goal)<Math.abs(lo)?goal:lo;j.speed=0;
+    j.q=goal;
   }
-  return (p,r,fr,hw,h,near)=>{
-    origin.copy(p);orientation.copy(r);frame=fr;width=hw;height=h;others=near;
+  return (p,r,fr,hw,h,near,track)=>{
+    origin.copy(p);orientation.copy(r);frame=fr;width=hw;height=h;others=near;spline=track;
     return limit;
   };
 }

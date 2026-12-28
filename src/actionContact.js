@@ -1,28 +1,10 @@
-import {plateGroups} from './undertray.js?v=227';
 import {Vector3 as V, Quaternion as Q} from 'three';
 import {pulse} from './actionRig.js?v=232';
-
-// Bake the cut outline in chassis coordinates once. The rigid transform is
-// updated with the visible plate. Convex hulls bridge concave cutouts.
-export function plateCollider(RAPIER,part){
-  const p=part.sheet,vertices=[];
-  for(const [x,y] of p.points)for(const h of [-.02,.98]){
-    for(let i=0;i<3;i++){
-      const v=part.anchor[i]+part.u[i]*p.length*x+part.v[i]*p.width*y+part.n[i]*h*p.thick;
-      vertices.push((i===2&&part.mirror?-1:1)*v-[part.x,part.y,part.z][i]);
-    }
-  }
-  const shape=RAPIER.ColliderDesc.convexHull(new Float32Array(vertices))
-    .setCollisionGroups(plateGroups).setFriction(.18).setRestitution(.03);
-  // Passive gates and buffers still need their normal contact response.
-  if(['swing','extend'].includes(p.action.motion)&&!p.action.reverse)shape.setSolverGroups(0);
-  return shape;
-}
 
 // Use actual Rapier contact manifolds from the last physics step. A sustained
 // scrape is one event; do not keep firing as soon as the cooldown expires.
 export function contactSensors(world,body,hull,rig){
-  const sensors=rig.actuators,cols=[...hull,...sensors.map(m=>m.j.child.col)];
+  const sensors=rig.actuators,cols=[...hull,...Array.from(rig.nodes.values()).flatMap(n=>n.cols||[n.col])];
   const local=new V(),inverse=new Q(),offset=new V();
   let previous=new Set(),next=new Set(),ground=false,armed=false;
   function signal(face,strength,peer){

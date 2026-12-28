@@ -1,12 +1,13 @@
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment} from './deployment.js?v=228';
-import {panelRail} from './panelRail.js?v=232';
-import {makeUndertray} from './undertray.js?v=227';
+import {strokeLimiter,deployment} from './deployment.js?v=233';
+import {panelRail} from './panelRail.js?v=233';
+import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
-import {plateCollider,contactSensors} from './actionContact.js?v=232';
+import {mountContacts,updatePads,railTips} from './partContact.js?v=233';
+import {contactSensors} from './actionContact.js?v=233';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=232';
+import {mechanism} from './mechanism.js?v=233';
 import {sheetMesh} from './sheetMesh.js?v=232';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
@@ -1577,6 +1578,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const bayFit={x:profile.length/3.32,z:profile.width/1.56};
   const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
   const linkedParts=[];
+  const pads=[];
   const aeroMeshes=new Map();
   const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
@@ -1660,17 +1662,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // Phase 3 Custom Fabricated External Parts: real mass colliders + live 3D meshes mounted on the race car!
     for (const re of wbPhys.resolvedExternals || []) {
       if(re.type==='sheet'){
-        const p=re.sheet;
         const visual=sheetMesh(re,paintMat);
+        const cols=mountContacts(world,body,RAPIER,re,visual,pads);
         rootGroup.add(visual);
-        // Action plates collide with cars and skim the deck analytically. Static sheets remain mass proxies.
-        const basis=a=>new THREE.Vector3(a[0],a[1],re.mirror?-a[2]:a[2]);
-        const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-          basis(re.u).multiplyScalar(re.mirror?-1:1),basis(re.v),basis(re.n)));
-        const desc=p.action?plateCollider(RAPIER,re):RAPIER.ColliderDesc.cuboid(p.length/2,p.width/2,p.thick/2)
-          .setRotation(rotation).setCollisionGroups(0);
-        const col=world.createCollider(desc.setTranslation(re.x,re.y,re.z).setMass(re.rapierMass),body);
-        linkedParts.push({part:re,mesh:visual,col});
+        linkedParts.push({part:re,mesh:visual,col:cols[0],cols});
         wbStaticMassSum+=re.rapierMass;
         continue;
       }
@@ -1686,6 +1681,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
       const extMesh = buildExternalPartMesh(re, { showSpringHousing: false, previewOpen: false });
       if (extMesh) {
+        mountContacts(world,body,RAPIER,re,extMesh,pads);
         rootGroup.add(extMesh);
         aeroMeshes.set(re,extMesh);
         if (re.type === 'spring_paddle' && extMesh.userData.paddlePivot) {
@@ -1698,7 +1694,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action);
   const mechanismRig=hasRig?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
-  const stroke=senseActions&&strokeLimiter(world,body,mechanismRig,RAPIER);
+  const stroke=mechanismRig?.joints.length&&strokeLimiter(world,body,mechanismRig,RAPIER,pads);
   const deploy=senseActions&&deployment(body,mechanismRig);
 
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
@@ -2166,8 +2162,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _cornerFr = makeScratchFrame();
   const _skidFr = makeScratchFrame();
   const railResponse = panelRail(linkedParts,mechanismRig,body,_cornerFr);
-  const undertray = makeUndertray(wbPhys?.resolvedExternals,mechanismRig,_skidFr);
-  const contactPool = Array.from({ length: Math.max(16, cornerOffsets.length) }, () => ({
+  const undertray = makeUndertray(null,mechanismRig,_skidFr,pads);
+  const collectTips=pads.length?railTips(pads):null;
+  const contactPool = Array.from({ length: Math.max(16, cornerOffsets.length+4*pads.length) }, () => ({
     rHoriz: new THREE.Vector3(),
     normal: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
@@ -2486,9 +2483,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     if(senseActions&&dt>0)senseActions(trackFrame,_telOut,pitState==='none'&&!isFinished&&raceTime>0);
     if(mechanismRig&&dt>0){
-      const limit=stroke&&stroke(pThree,qThree,trackFrame,pitState==='none'?effTrackHW:0,trackRailH,otherList.length);
+      const limit=stroke&&stroke(pThree,qThree,trackFrame,pitState==='none'?effTrackHW:0,trackRailH,otherList.length,trackSpline);
       mechanismRig.race(dt,vLin,qThree,limit);
     }
+    if(pads.length)updatePads(pads,mechanismRig);
     // 1. Melting Ice Mass Update (both legacy mod & individual Workbench Dry Ice blocks!)
     let iceRemain = 1;
     let dynIceTotal = 0;
@@ -2769,9 +2767,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         let maxPen = 0;
         let hasMaxPenNormal = false;
 
-        for (let ci = 0; ci < cornerOffsets.length; ci++) {
-          const c = cornerOffsets[ci];
-          cWorld.set(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
+        const extra=collectTips?.(qThree,trackFrame,latCenter,heightAboveDeck,effTrackHW,trackRailH,carExtraPitW,pitState!=='none');
+        for (let ci = 0; ci < cornerOffsets.length+(extra?.count||0); ci++) {
+          const c=cornerOffsets[ci],tip=c?null:extra.tips[ci-cornerOffsets.length];
+          if(tip)cWorld.copy(tip.point).add(pThree);
+          else cWorld.set(c.x, 0.0, c.z).applyQuaternion(qThree).add(pThree);
           // 对每个角点单独采样其真实所在的弯道护栏截面与动态局部宽度 cHW！（零分配 sampleInto！）
           const cFr = trackSpline
             ? (trackSpline.sampleInto ? trackSpline.sampleInto(trackSpline.findNearestS(cWorld, trackFrame.s), _cornerFr) : trackSpline.sample(trackSpline.findNearestS(cWorld, trackFrame.s)))
@@ -2784,6 +2784,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const rightBound = cHW + cPitExtra;
 
           cRel.subVectors(cWorld, cFr.pos);
+          if(tip&&(cRel.dot(cFr.U)<-.04||cRel.dot(cFr.U)>trackRailH+.025))continue;
           const latC = cRel.dot(cFr.R);
           let wallSign = 0;
           let pen = 0;
@@ -2797,6 +2798,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           if (wallSign !== 0 && contactCount < contactPool.length) {
             rubbingWall = wallSign;
             const ct = contactPool[contactCount++];
+            ct.pad=tip?.pad;
             ct.normal.copy(cFr.R).multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
             ct.tangent.copy(cFr.T);
             ct.up.copy(cFr.U);
@@ -2805,6 +2807,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             cRel.subVectors(cWorld, comVec);
             cForcePt.copy(cWorld).addScaledVector(upW, -cRel.dot(upW));
             ct.rHoriz.subVectors(cForcePt, comVec);
+            if(ct.pad?.driven)ct.rHoriz.set(0,0,0);
             ct.rCrossN = tmpCross.crossVectors(ct.rHoriz, ct.normal).dot(cFr.U);
             // 0.72 欠松弛系数确保单轮冲量严格耗散动能（ΔE ≤ 0），数学上绝不可能过冲反弹或把车炸飞！
             ct.mEff = 0.72 / (invMass + ct.rCrossN * ct.rCrossN * invInertiaY);
@@ -2845,7 +2848,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const jn = Math.min(mass * 32, ct.mEff * vInto);
                 wallImpulseSum += jn;
                 const vTan = ptVel.dot(ct.tangent);
-                const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * muWall * jn : 0;
+                const mu=ct.pad&&!isSoap?ct.pad.material.wall:muWall;
+                const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * Math.min(mu*jn,mass*Math.abs(vTan)) : 0;
 
                 // Phase 3: Genuine Guide Roller Downthrust! Tilted front roller converts wall impact into downward nose press!
                 const jDown = (wbWallRoller && wbWallRoller.downthrustTan > 0)
@@ -3020,13 +3024,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // Flexible splitters cannot lever the chassis up at a mesh seam.
-    const skim = undertray && trackSpline && trackFrame && !trackFrame.isGap && groundedCount && upW.dot(trackFrame.U)>.35
-      ? undertray(trackSpline,trackFrame,pThree,qThree,trackHalfWidth,carExtraPitW) : 0;
-    if (skim && dt>0) {
-      const tangent = vLin.dot(trackFrame.T);
-      const drag = Math.min(Math.abs(tangent)/dt,42 * (isSoap ? .002 : .015) * skim);
-      body.addForce(_tmpVecA.copy(trackFrame.T).multiplyScalar(-Math.sign(tangent)*mass*drag),true);
+    // Compliant trim can support the chassis even after all wheels unload.
+    if(undertray&&dt>0&&trackSpline&&trackFrame&&!trackFrame.isGap&&upW.dot(trackFrame.U)>.35){
+      undertray(trackSpline,trackFrame,pThree,qThree,trackHalfWidth,carExtraPitW);
+      undertray.resolve(body,comVec,vLin,vAng,mass,dt,isSoap);
     }
 
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应! 支持多车任意前车尾流) & High-Speed Weathervane Stability
