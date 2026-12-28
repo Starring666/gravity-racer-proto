@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=229" />
+  <link rel="stylesheet" href="./style.css?v=230" />
   <link rel="stylesheet" href="./tunnel.css?v=228" />
   <script type="importmap">
     {
@@ -137,6 +137,7 @@
         <span class="panel-header-sub" id="setup-car">F40</span>
       </div>
       <div class="panel-header-btns">
+        <button id="btn-model" type="button" class="chip-btn">车型</button>
         <button id="btn-mobile-stage-ratio" type="button" class="chip-btn mobile-only-btn" title="切换上方 3D 横屏视窗高度">16:9</button>
         <button id="btn-close-panel" class="chip-btn">收起</button>
       </div>
@@ -610,10 +611,36 @@
   </section>
 
   <!-- Update Announcement Modal (pops up on every refresh to confirm live GitHub Pages version) -->
+  <dialog id="model-picker" aria-labelledby="model-title">
+    <header><span id="model-slot"></span><button id="model-close" aria-label="取消换车">×</button></header>
+    <h2 id="model-title">选择车型</h2>
+    <nav>
+      <button data-kind="stock">F40</button>
+      <button data-kind="w11">奔驰 W11</button>
+      <button data-kind="legacy" hidden>原存车</button>
+      <button data-kind="custom" hidden>我的模型</button>
+    </nav>
+    <div class="model-stage">
+      <canvas id="model-canvas" aria-label="拖动旋转预览"></canvas>
+      <small>初始视角车头朝左　·　拖动旋转</small>
+    </div>
+    <div id="model-align" hidden>
+      <button id="model-flip">调转车头</button>
+      <select id="model-up" aria-label="模型竖直轴"><option value="auto">自动朝向</option><option value="y">Y 轴向上</option><option value="z">Z 轴向上</option></select>
+    </div>
+    <div id="model-status" role="status"></div>
+    <p>GLB、内嵌 glTF 或 OBJ（仅几何） · ≤ 32 MB<br>每个车位保留一份自导入模型，仅存本机。更换车型会保留当前调校。</p>
+    <footer>
+      <button id="model-upload">＋ 导入 3D 模型</button>
+      <input type="file" accept=".glb,.gltf,.obj" id="model-file" hidden>
+      <button id="model-apply" disabled>装到赛车</button>
+    </footer>
+  </dialog>
+
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.29</span>
+        <span class="notice-ver" id="notice-ver">v2.30</span>
         <span class="notice-time" id="notice-time">2026-12-28</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -622,6 +649,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=229"></script>
+  <script type="module" src="./src/main.js?v=230"></script>
 </body>
 </html>

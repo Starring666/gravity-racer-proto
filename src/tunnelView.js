@@ -1,7 +1,7 @@
 import {tunnelPose} from './tunnelPose.js?v=228';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=229';
+import { buildRapierCar } from './car.js?v=230';
 import { WHEELS } from './parts.js?v=223';
 
 const V = THREE.Vector3;
@@ -91,9 +91,7 @@ export function createView(renderer) {
     pose=tunnelPose(vehicle,cfg);
     return pose.controls;
   }
-  function measure(cfg,canvas,values,speed) {
-    pose.apply(values,speed);
-    const {cd,area}=vehicle.measureAero(speed/3.6);
+  function bounds() {
     scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const meshBox = new THREE.Box3();
@@ -104,6 +102,11 @@ export function createView(renderer) {
     });
     box.getSize(size);
     box.getCenter(center);
+  }
+  function measure(cfg,canvas,values,speed) {
+    pose.apply(values,speed);
+    const {cd,area}=vehicle.measureAero(speed/3.6);
+    bounds();
     const w = 896, h = Math.max(1,Math.round(w*size.y/size.x));
     const side = display(canvas,w,h,size.x,size.y,0,0);
     const roof = new Float32Array(w);
@@ -132,5 +135,5 @@ export function createView(renderer) {
     scene.environment.dispose();
     world.free();
   }
-  return {fit,measure,inspect,dispose};
+  return {fit,measure,inspect,bounds,dispose};
 }

@@ -2006,6 +2006,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     band.scale.setScalar(radius);
     band.position.z = side * ((facet ? facet.bandOffsets[i] : half)+0.003);
     if (baked) {
+      // There is no measured sidewall on a merged import. A generic ring
+      // would float beside the body or cross its wheel arches.
+      band.visible = false;
       band.position.add(wheelAnchors[i]);
       band.position.y = radius;
       facet.body.add(band);

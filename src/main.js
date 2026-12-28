@@ -4,20 +4,20 @@ import { WHEELS } from './parts.js?v=223';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=229';
+import { loadGarage } from './garage.js?v=230';
+import { createTunnel } from './tunnel.js?v=230';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=227';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=229';
-import { GhostSystem } from './ghost.js?v=229';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=230';
+import { GhostSystem } from './ghost.js?v=230';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=229';
+import { LATEST_BUILD } from './changelog.js?v=230';
 import { createF1Strategist } from './ai_strategist.js?v=224';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=229';
+import { createWorkbench } from './workbench.js?v=230';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=225';
 import {
   attachSpatialInteractions,
@@ -2395,7 +2395,9 @@ function bindExtraCarToggle(btn, stateKey, onLabel, offLabel) {
     }
     const wasMulti = getActiveCarIndices().length > 1;
     state[stateKey] = !state[stateKey];
+    const idx=Number(btn.id.slice(-1))-1;
     btn.textContent = state[stateKey] ? onLabel : offLabel;
+    if (garage?.get(idx)) btn.textContent = (state[stateKey]?'':'+')+(idx+1)+CAR_META[idx].code;
     btn.classList.toggle('active', state[stateKey]);
     syncMultiCarTrackWidth(wasMulti);
     updateFocusCarBtn();
@@ -2455,7 +2457,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
-  if (workbench?.isOpen() || tunnel.open) return;
+  if (workbench?.isOpen() || tunnel.open || document.getElementById('model-picker').open) return;
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
     if (e.code === 'Escape' && state.paddockOpen) {
@@ -2778,6 +2780,21 @@ new ResizeObserver(() => {
 }).observe(toolbar);
 
 let garage;
+const modelButton=document.getElementById('btn-model');
+modelButton.onclick=async()=>{
+  const allowed=()=>state.mode==='garage'&&!mp?.isOnline;
+  if(!garage||!allowed())return showPitBanner('请先回到单机车库更换车型');
+  const slot=state.carConfigs.indexOf(getTuneCfg());
+  try{
+    await garage.open(slot,renderer,()=>{
+      state.focusCar=state.tuneCar=slot;
+      if(slot>0)document.getElementById('btn-car'+(slot+1)).textContent=(slot+1)+CAR_META[slot].code;
+      loadTrack(state.trackId);
+      updateFocusCarBtn();
+      showPitBanner('已装车 · '+CAR_META[slot].name);
+    },allowed);
+  }catch(error){showPitBanner('车库加载失败，请刷新后重试');console.warn(error)}
+};
 const tunnel = document.getElementById('tunnel');
 const lab = createTunnel({
   renderer, cars: CAR_META, configs: state.carConfigs,

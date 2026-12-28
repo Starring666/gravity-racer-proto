@@ -64,13 +64,59 @@ function splitAtlas(geometry) {
 
 // Turn the studio export into a reusable, metre-scale template. Bake the
 // authoring transform below the rigid body, whose pose changes every frame.
-export async function prepareFacetCar(buffer) {
+async function readVehicle(buffer,format) {
+  if(format==='obj'){
+    const {OBJLoader}=await import('../studio/vendor/obj.js');
+    return new OBJLoader().parse(new TextDecoder().decode(buffer));
+  }
+  const view=new DataView(buffer);
+  const binary=buffer.byteLength>=20&&view.getUint32(0,true)===0x46546c67;
+  const json=JSON.parse(new TextDecoder().decode(binary?new Uint8Array(buffer,20,view.getUint32(12,true)):buffer));
+  for(const entry of [...json.buffers||[],...json.images||[]]){
+    if(entry.uri&&!entry.uri.startsWith('data:'))throw Error('请把贴图和网格打包为单个 GLB');
+  }
+  if(json.accessors?.some(a=>a.count>1500000))throw Error('网格过大，请先减面');
   const manager = new THREE.LoadingManager();
+  const loader=new GLTFLoader(manager);
+  let decoder;
+  if(json.extensionsUsed?.includes('EXT_meshopt_compression')){
+    const {MeshoptDecoder}=await import('../studio/vendor/meshdec.js');
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+  if(json.extensionsUsed?.includes('KHR_draco_mesh_compression')){
+    const {DRACOLoader}=await import('../studio/vendor/draco.js');
+    decoder=new DRACOLoader(manager).setDecoderConfig({type:'js'});
+    decoder._loadLibrary=async()=> {
+      const response=await fetch(new URL('../studio/vendor/decoder.js',import.meta.url));
+      if(!response.ok)throw Error('Draco 解码器加载失败');
+      return response.text();
+    };
+    loader.setDRACOLoader(decoder);
+  }
   manager.setURLModifier(url => {
     if (!/^(blob:|data:)/.test(url)) throw new Error('只支持内嵌资源');
     return url;
   });
-  const { scene } = await new GLTFLoader(manager).parseAsync(buffer, '');
+  try{return (await loader.parseAsync(buffer,'')).scene}
+  finally{decoder?.dispose()}
+}
+
+export async function prepareFacetCar(buffer,{format='glb',flip=false,up='auto',legacy=false}={}) {
+  const scene=await readVehicle(buffer,format);
+  let triangles=0,meshes=0;
+  scene.traverseVisible(o=>{
+    if(!o.isMesh)return;
+    if(o.isSkinnedMesh||o.isInstancedMesh)throw Error('请先将骨骼或实例转为静态网格');
+    triangles+=(o.geometry.index||o.geometry.attributes.position).count/3;
+    meshes++;
+  });
+  if(!triangles)throw Error('没有找到车辆网格');
+  if(!legacy&&(triangles>300000||meshes>1200))throw Error('请精简到 30 万三角面、1200 个网格以内');
+  const initial=new THREE.Box3().setFromObject(scene,true).getSize(new THREE.Vector3());
+  if(up==='z'||(up==='auto'&&initial.y>Math.max(initial.z,initial.x)))scene.rotateOnWorldAxis(new THREE.Vector3(1,0,0),-Math.PI/2);
+  const upright=new THREE.Box3().setFromObject(scene,true).getSize(new THREE.Vector3());
+  if(upright.z>upright.x)scene.rotateOnWorldAxis(new THREE.Vector3(0,1,0),Math.PI/2);
+  if(flip)scene.rotateOnWorldAxis(new THREE.Vector3(0,1,0),Math.PI);
   const box = new THREE.Box3().setFromObject(scene, true);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -97,8 +143,9 @@ export async function prepareFacetCar(buffer) {
     const mid = bounds.getCenter(new THREE.Vector3());
     const dim = bounds.getSize(new THREE.Vector3());
     const key = slot(mid.x, mid.z);
+    if (part==='body'&&Math.abs(dim.x/dim.y-1)<.08&&dim.z>.065&&dim.z<.46&&dim.y>.29&&bounds.min.y<.025)mesh.userData.part='tire';
     if (mesh.userData.part === 'tire' && Math.abs(mid.x) > 0.45 && Math.abs(mid.z) > 0.25 &&
-        bounds.min.y < 0.06 && dim.y > 0.24 && dim.y < 1 && dim.x < 1 &&
+        bounds.min.y < 0.06 && dim.y > 0.24 && dim.y < 1 && dim.x < 1 && dim.z<.6 && Math.abs(dim.x/dim.y-1)<.24 &&
         (!axles[key] || axles[key].radius < dim.y / 2)) {
       axles[key] = { mid, radius: dim.y / 2, width: dim.z };
     }
@@ -111,13 +158,15 @@ export async function prepareFacetCar(buffer) {
     }
   }
   scene.updateMatrixWorld(true);
-  scene.traverse(node => {
+  scene.traverseVisible(node => {
     if (!node.isMesh) return;
     const geometry = node.geometry.clone().applyMatrix4(
       new THREE.Matrix4().multiplyMatrices(fit, node.matrixWorld));
-    const parts = node.userData.part === 'atlas' && splitAtlas(geometry);
+    const name=node.name+' '+(node.material.name||'')+' '+(node.parent?.name||'');
+    const type=node.userData.part||(/wheel|tyre|tire|轮胎/i.test(name)?'tire':/rim|hubcap|轮毂/i.test(name)?'rim':'body');
+    const parts=(type==='atlas'||meshes===1)&&triangles<100000&&splitAtlas(geometry.index?geometry.toNonIndexed():geometry);
     if (parts) parts.forEach(p => addPart(node, p.geometry, p.part));
-    else addPart(node, geometry, node.userData.part);
+    else addPart(node, geometry, type);
   });
 
   // Keep connected bodywork intact. Only detach a complete
@@ -134,6 +183,7 @@ export async function prepareFacetCar(buffer) {
       wheels[key].add(mesh);
     }
   }
+  if (!body.children.length) throw Error("缺少车身网格");
   const mounts = contact.map((points, i) => {
     if (rolling) return axles[i].mid.clone().setY(0);
     const median = k => points.sort((a,b) => a[k]-b[k])[points.length >> 1][k];
@@ -168,7 +218,7 @@ export async function prepareFacetCar(buffer) {
   });
   hull.position.y = -0.16;
   return {
-    hull, mounts,
+    hull, mounts, rolling, triangles,
     instantiate() {
       return { body: body.clone(), bandOffsets, wheels: wheels.map(w => w.clone()),
         widths: axles.map(a => rolling ? a.width : 0.24),
@@ -179,8 +229,10 @@ export async function prepareFacetCar(buffer) {
       hull.traverse(node => {
         if (!node.isMesh) return;
         node.geometry.dispose();
-        for (const value of Object.values(node.material)) if (value?.isTexture) textures.add(value);
-        node.material.dispose();
+        for(const material of [node.material].flat()){
+          for(const value of Object.values(material)) if(value?.isTexture)textures.add(value);
+          material.dispose();
+        }
       });
       for (const tex of textures) { tex.dispose(); tex.image?.close?.(); }
     },

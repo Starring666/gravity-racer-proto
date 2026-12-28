@@ -2,7 +2,7 @@
 // Advance only the pit state machine. The test owns its world and car.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=229';
+import {buildRapierCar} from '../src/car.js?v=230';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={
