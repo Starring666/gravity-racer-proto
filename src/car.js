@@ -1,23 +1,24 @@
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment,powerScale} from './deployment.js?v=235';
-import {panelRail} from './panelRail.js?v=236';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=238';
+import {panelRail} from './panelRail.js?v=238';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
-import {doorDuration,doorFraction,pulse} from './actionRig.js?v=235';
-import {bumperSwitch,contactSensors} from './actionContact.js?v=236';
+import {harvest,assistedKick} from './harvest.js?v=238';
+import {doorDuration,doorFraction,pulse} from './actionRig.js?v=238';
+import {bumperSwitch,contactSensors} from './actionContact.js?v=238';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=235';
+import {mechanism} from './mechanism.js?v=238';
 import {sheetMesh} from './sheetMesh.js?v=232';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=232';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=232';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=238';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=238';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1703,6 +1704,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       !a.reverse&&Math.abs(m.j.child.part.sheet.n[2])>.55;
     return m.bumper;
   })||[];
+  const bank=harvest(config.workbenchBuild?.parts,mechanismRig);
+  const bankReadout=bank?.cells.map(({type})=>({type,energy:0,flash:0}));
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
   const stroke=mechanismRig?.joints.length&&strokeLimiter(world,body,mechanismRig,RAPIER,pads);
   const deploy=senseActions&&deployment(body,mechanismRig);
@@ -2472,6 +2475,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
    * 4-Wheel Independent Raycast Suspension + Aerodynamics + AAA Smooth Analytical Wall-Slide
    */
   function applyForces(dt, raceTime, springFiredRef, trackFrame, trackHalfWidth, trackRailH, trackSpline, motion, otherList, isFinished) {
+    const pitBeforeStep=pitState;
     const effTrackHW = trackHalfWidth ? trackHalfWidth * (trackFrame?.widthMult || 1.0) : 0;
     // CRITICAL in Rapier3D: addForce / addForceAtPoint persist across steps unless reset each tick!
     body.resetForces(true);
@@ -2495,6 +2499,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
     if(senseActions&&dt>0)senseActions(trackFrame,_telOut,pitState==='none'&&!isFinished&&raceTime>0);
+    if(bank&&dt>0&&raceTime>0&&pitState==='none'&&!isFinished)bank.begin();
     if(mechanismRig&&dt>0){
       const limit=stroke&&stroke(pThree,qThree,trackFrame,pitState==='none'?effTrackHW:0,trackRailH,otherList.length,trackSpline);
       mechanismRig.race(dt,vLin,qThree,limit);
@@ -3299,15 +3304,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           }
           const leadLat=relCenter.subVectors(other.position,trackFrame.pos).dot(trackFrame.R);
           doorOvertakeDir=leadLat<=0?1:-1;
+          if(driver)bank?.bumper(driver);
           doorPower=driver?powerScale(driver.a.power):1;
           queuedDoor={driver};
         }
       }
       if(queuedDoor&&(!queuedDoor.driver||queuedDoor.driver.elapsed>=queuedDoor.driver.a.delay)){
+        const kick=assistedKick(queuedDoor.driver,12.5*doorPower,mass,doorOvertakeDir*vLin.dot(trackFrame.R));
         queuedDoor=null;
         doorTimer=doorDuration;
         doorCooldown=MODS.doors.doorCooldown;
-        body.applyImpulse(_tmpVecA.copy(trackFrame.R).multiplyScalar(doorOvertakeDir*mass*12.5*doorPower),true);
+        body.applyImpulse(_tmpVecA.copy(trackFrame.R).multiplyScalar(doorOvertakeDir*mass*kick),true);
         if(trackSpline?.isLoop)tireWear=Math.max(0,tireWear-.02*Math.min(1,doorPower*doorPower));
       }
       let doorOpenAngle=0;
@@ -3691,6 +3698,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    if(bank){
+      bank.step(dt,pitState==='none'&&pitBeforeStep==='none'&&!isFinished&&raceTime>0,
+        body,mass,fwdW,groundedCount,trackFrame);
+      for(let i=0;i<bank.cells.length;i++){
+        bankReadout[i].energy=bank.cells[i].energy;
+        bankReadout[i].flash=bank.cells[i].flash;
+      }
+      _telOut.stores=bankReadout;
+    }
     // 9. Finish Braking (单程赛道冲线进停车区 OR F1 环道跑满圈数完赛后，平滑强力减速直至完全停稳)
     const shouldBrake = isFinished || (trackFrame && trackSpline && !trackSpline.isLoop && trackFrame.s > trackSpline.finishS);
     if (shouldBrake && speed > 0.05) {

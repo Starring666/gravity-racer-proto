@@ -1,3 +1,4 @@
+import {stores,isStore,settings} from './harvest.js?v=238';
 import {copyLinks} from './jointData.js?v=232';
 import {copySheets,resolveSheet} from './sheetData.js?v=232';
 /**
@@ -53,6 +54,7 @@ export const TOTAL_VALID_BAY_CELLS = (() => {
 
 // --- PHASE 1: Internal Chassis Bay Materials ---
 export const WORKBENCH_PARTS = {
+  ...Object.fromEntries(Object.entries(stores).map(([id,s])=>[id,{id,...s,device:true,size:[1,1,1],rotatable:false,metalness:.85,roughness:.24}])),
   tungsten: {
     id: 'tungsten',
     name: '钨合金块',
@@ -351,7 +353,7 @@ export function cellToLocalCenter(ix, iy, iz) {
 
 // Trim stock on three axes within its reserved mounting footprint.
 export function cutDimensions(part) {
-  return ['cutX','cutY','cutZ'].map(key=>part.type==='damper' ? 1 :
+  return ['cutX','cutY','cutZ'].map(key=>part.type==='damper'||isStore(part.type) ? 1 :
     Math.max(.15,Math.min(1,Number(part[key])||1)));
 }
 
@@ -403,6 +405,8 @@ export function canPlacePart(parts, candidate, ignoreId = null, externals = []) 
   if (!candidate || !WORKBENCH_PARTS[candidate.type]) {
     return { ok: false, reason: '未知零件' };
   }
+  if(isStore(candidate.type)&&parts.some(p=>p.id!==ignoreId&&p.type===candidate.type))
+    return {ok:false,reason:'同类储能器已安装，点它即可更改释放设置'};
   const occ = buildOccupancyMap(parts, ignoreId);
   const reserved = getReservedBayCellsFromExternals(externals);
   const cells = getOccupiedCellsForPart(candidate);
@@ -725,7 +729,7 @@ export function cloneWorkbenchBuild(build) {
     parts: Array.isArray(build.parts)
       ? build.parts.map((p) => ({
           id: p.id || nextPartId(),
-          type: p.type,
+          type: p.type,...settings(p),
           ix: p.ix | 0,
           iy: p.iy | 0,
           iz: p.iz | 0,
@@ -888,7 +892,7 @@ export function encodeBlueprint(build) {
   const compact = {
     v: 2,
     r: build.rulesMode === 'sandbox' ? 1 : 0,
-    p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0]),
+    p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0,...(isStore(x.type)?[settings(x).release,settings(x).target]:[])]),
     u: [u.polish, u.lube, u.wheels.map((w) => [w.toeDeg, w.camberDeg, w.liftMm, w.treadWidth, w.diameterScale])],
     f: build.sheets || [],j:build.links||[],
     e: (build.externals || []).map((x) => ({ ...x })),
@@ -922,7 +926,7 @@ export function decodeBlueprint(code) {
       if (!Array.isArray(item) || item.length < 4) continue;
       const cand = {
         id: nextPartId(),
-        type: String(item[0]),
+        type: String(item[0]),...settings({type:item[0],release:item[10],target:item[11]}),
         ix: Number(item[1]) | 0,
         iy: Number(item[2]) | 0,
         iz: Number(item[3]) | 0,

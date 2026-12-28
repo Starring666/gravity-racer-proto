@@ -5,21 +5,21 @@ import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=237';
-import { createTunnel } from './tunnel.js?v=237';
+import { loadGarage } from './garage.js?v=238';
+import { createTunnel } from './tunnel.js?v=238';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=233';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=237';
-import { GhostSystem } from './ghost.js?v=237';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=238';
+import { GhostSystem } from './ghost.js?v=238';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=237';
+import { LATEST_BUILD } from './changelog.js?v=238';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=237';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=232';
+import { createWorkbench } from './workbench.js?v=238';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=238';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -280,6 +280,15 @@ const ghost = new GhostSystem(scene);
 // --- DOM Elements ---
 const loadingOverlay = document.getElementById('loading-overlay');
 const hudTime = document.getElementById('hud-time');
+import {capacity} from './harvest.js?v=238';
+const hudSpeedLabel=document.getElementById('hud-speed-label');
+const hudBank=document.getElementById('hud-bank');
+function showStores(cells){
+  hudBank.hidden=!cells?.length;
+  if(hudBank.hidden)return;
+  const text=cells.map(c=>(c.type==='winder'?'发条 ':'转子 ')+(c.flash>0?'释放':Math.floor(100*c.energy/capacity)+'%')).join(' · ');
+  if(hudBank.textContent!==text)hudBank.textContent=text;
+}
 const hudSpeed = document.getElementById('hud-speed');
 const hudBest = document.getElementById('hud-best');
 const hudDist = document.getElementById('hud-dist');
@@ -900,8 +909,9 @@ function resetToGarage(fromNetwork = false) {
 
   if (raceBanner) raceBanner.classList.add('hidden');
   hudTime.innerHTML = `0.00<small>s</small>`;
+  showStores(null);
   hudSpeed.innerHTML = `0<small>km/h</small>`;
-  hudSpeed.previousElementSibling.textContent=state.config.realPhysics?'1G · '+(playback===1?'实时':'⅓×'):'时速 SPEED';
+  hudSpeedLabel.textContent=state.config.realPhysics?'1G · '+(playback===1?'实时':'⅓×'):'时速 SPEED';
   progressFill.style.width = '0%';
   progressGhost.style.opacity = '0';
   if (hudProgressCar) {
@@ -1585,6 +1595,7 @@ function animate(now) {
       const viewHintS = getCarSByIdx(viewIdx);
       const viewS = currentTrack.spline.findNearestS(viewPos, viewHintS);
       const viewSpeed = getCarSpeedByIdx(viewIdx);
+      showStores(carRaceStates[viewIdx].telemetry?.stores);
 
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = seconds(state.raceTime).toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = speedText(viewSpeed);
@@ -1624,6 +1635,7 @@ function animate(now) {
     } else {
       // 全员 DNF 移除后仍保持自由视角可移动 & HUD 清零不报错
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = seconds(state.raceTime).toFixed(2);
+      showStores(null);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = '0';
       if (state.camMode === 4) updateCamera(dt, _zeroVec, 0, 0);
     }
@@ -1705,7 +1717,7 @@ for(const button of document.querySelectorAll('[data-physics],[data-rate]')){
       const url=new URL(location.href);
       if(playback===1)url.searchParams.delete('slow');else url.searchParams.set('slow','1');
       history.replaceState(history.state,'',url);
-      hudSpeed.previousElementSibling.textContent=playback===1?'1G · 实时':'1G · ⅓×';
+      hudSpeedLabel.textContent=playback===1?'1G · 实时':'1G · ⅓×';
       syncPhysics();
     }else{
       const real=button.dataset.physics==='real';

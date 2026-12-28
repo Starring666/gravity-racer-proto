@@ -1,3 +1,4 @@
+import {assistedKick} from './harvest.js?v=238';
 import {Vector3,Quaternion} from 'three';
 import {plateGroups} from './undertray.js?v=233';
 
@@ -123,7 +124,7 @@ export function deployment(body,rig){
     active=.55;brake=false;lock=4*Math.max(.65,powerScale(m.a.power));
     spent=.02*strength*strength;
     const mass=body.mass();
-    const kick=Math.min(12.5*strength,Math.sqrt(96*room));
+    const kick=Math.min(assistedKick(m,12.5*strength,mass,dir*delta.copy(body.linvel()).dot(fr.R)),Math.sqrt(96*room));
     body.applyImpulse(force.copy(fr.R).multiplyScalar(dir*mass*kick),true);
     const peerRoom=hw+dir*there-halfW;
     if(peerRoom>.1)peer.applyImpulse(force.copy(fr.R).multiplyScalar(-dir*peer.mass()*

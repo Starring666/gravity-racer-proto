@@ -2,7 +2,7 @@
 // Advance only the pit state machine. The test owns its world and car.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=237';
+import {buildRapierCar} from '../src/car.js?v=238';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={
@@ -47,3 +47,28 @@ try{
   if(installed.comY!==.2 || installed.weightMass!==4 || installed.mods.join()!=='ice')
     throw Error('Tyre change overwrote installed setup');
 }finally{car.dispose();world.free()}
+
+// A precharged rotor must ignore the scripted braking, box and launch impulses.
+{
+  const w=new RAPIER.World({x:0,y:-42,z:0});
+  const parts=[{id:'p_rotor',type:'rotor',release:'rise',ix:4,iy:0,iz:2}];
+  const entry=buildRapierCar({...cfg,mods:[],workbenchBuild:{parts,sheets:[],links:[],externals:[]}},
+    spline.sample(0),new THREE.Scene(),w,RAPIER,0);
+  function advance(s,v){
+    motion.position.set(s,.22,s===100?8:0);
+    motion.velocity.set(v,0,0);
+    entry.body.setLinvel(motion.velocity,true);
+    return entry.applyForces(1/120,++tick/120,{},spline.sample(s),3,.6,spline,motion,[],false).stores[0].energy;
+  }
+  try{
+    advance(41,18);
+    const initial=advance(48,26);
+    if(!(initial>0&&initial<320))throw Error('Expected partial charge');
+    entry.requestPit(true);
+    for(const s of [55,76,96,100])if(advance(s,0)!==initial)throw Error('Pit entry charged rotor');
+    for(let i=0;i<400&&entry.getPitState()==='stopping';i++)
+      if(advance(100,i%2?16:0)!==initial)throw Error('Box charged rotor');
+    for(const s of [131,152,155])if(advance(s,s-100)!==initial)throw Error('Pit exit charged rotor');
+    if(entry.getPitState()!=='none'||advance(160,30)<=initial)throw Error('Rotor failed to resume');
+  }finally{entry.dispose();w.free()}
+}

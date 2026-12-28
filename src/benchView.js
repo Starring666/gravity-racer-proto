@@ -1,16 +1,16 @@
 import {footprint,snapFeatures} from './alignment.js?v=232';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=232';
 import {onSheet,drawing} from './sheetTools.js?v=232';
-import {mechanism} from './mechanism.js?v=235';
+import {mechanism} from './mechanism.js?v=238';
 import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=232';
 import {sheetMesh} from './sheetMesh.js?v=232';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=237';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=232';
+import {buildRapierCar} from './car.js?v=238';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=238';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=232';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=238';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -222,6 +222,27 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       const top=pos.y+p.wy/2;
       box(new V(pos.x,top+.002,pos.z),p.wx*.85,.006,p.wz*.85,ui.selected===p.id?0xee5536:0xa7afb9).userData.part=p.id;
       box(new V(pos.x,top+.006,pos.z),p.wx*.71,.005,p.wz*.71,stock[p.type].colorHex).userData.part=p.id;
+      if(stock[p.type].device){
+        const r=Math.min(p.wx,p.wz)*.42;
+        const disc=(radius,h,col)=>{
+          const d=box(new V(pos.x,top+h,pos.z),radius,.006,radius,col);
+          d.geometry=axleGeo;d.userData.part=p.id;
+        };
+        disc(r,.012,0x19222a);
+        if(p.type==='winder'){
+          for(let i=0;i<3;i++){
+            disc(r*(.88-i*.22),.017+i*.006,0xe6b475);
+            disc(r*(.77-i*.22),.020+i*.006,0x28201a);
+          }
+        }else{
+          for(let i=0;i<3;i++){
+            const a=i*Math.PI*2/3;
+            const spoke=box(new V(pos.x+r*.45*Math.cos(a),top+.018,pos.z+r*.45*Math.sin(a)),r*.85,.01,r*.36,0x88c5e0);
+            spoke.rotation.y=-a;spoke.userData.part=p.id;
+          }
+        }
+        disc(r*.2,.032,0xe3e9ed);
+      }
       if(p.type==='damper')box(pos.clone().add(new V(0,p.wy/2,0)),.08,.048,.08,0xdde2ec).userData.part=p.id;
       if(ui.selected===p.id) {
         const edges=new THREE.LineSegments(new THREE.EdgesGeometry(cube),new THREE.LineBasicMaterial({color:0xff583f}));
@@ -466,7 +487,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(ui.tab==='mass' && ui.shell!=='on') {
       if(view==='top') {
         const selected=phys.resolvedParts.find(p=>p.id===ui.selected);
-        if(selected&&selected.type!=='damper'&&!ui.readOnly){
+        if(selected&&selected.type!=='damper'&&!stock[selected.type].device&&!ui.readOnly){
           const edge=project(new V(selected.x+selected.wx/2,shellY+selected.y,selected.z+selected.wz/2));
           const grip=[edge[0]+13,edge[1]+13];
           line(edge,grip,'#ffae58');

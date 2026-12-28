@@ -1,5 +1,5 @@
 import {Vector3 as V, Quaternion as Q} from 'three';
-import {pulse} from './actionRig.js?v=235';
+import {pulse} from './actionRig.js?v=238';
 
 // Stock bumper window in vehicle axes, mirrored for a rear switch.
 const outer=3.58,halfWidth=.82;

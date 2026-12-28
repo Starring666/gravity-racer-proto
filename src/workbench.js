@@ -1,3 +1,5 @@
+import {settings,releases,isStore} from './harvest.js?v=238';
+import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
 import {action,canFollow,cleanFollowers} from './actionData.js?v=225';
 import {actionPanel,presetFor,starter} from './actionTools.js?v=237';
@@ -6,18 +8,18 @@ import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=232';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=232';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=232';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=232';
-import {benchView} from './benchView.js?v=237';
+import {benchView} from './benchView.js?v=238';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=232';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=238';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
   ['make','制造','M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5'],
   ['joint','机构','M5 16 16 5m-8 14L19 8M8 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M22 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0'],
   ['wheel','轮轴','M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v6m0 8v6M2 12h6m8 0h6'],
-  ['mass','配重','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'],
+  ['mass','内装','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'],
   ['ext','外装','M3 18l6-6C6 5 13 2 17 3l-4 5 3 3 5-5c2 6-3 11-9 9l-6 6z'],
   ['test','试跑','M5 22V3m0 1c6-5 9 4 16-1v11c-7 5-10-4-16 1']
 ];
@@ -131,15 +133,25 @@ export function createWorkbench(options) {
   }
   function massPanel() {
     const p=activePart();
-    let html='<small>02　/　BALLAST</small><h2>裁切与配重</h2>'+
-      '<p>选材料，再点底盘上的空格。拖动已装零件可移位，橙点表示估算重心。</p>'+
+    let html='<small>02　/　INTERNALS</small><h2>储能与配重</h2>'+
+      '<p>选零件，点底盘空格安装。发条靠滚动上弦，转子靠冲击储能，各限一件。</p>'+
       toggles('level',{0:'下层',1:'上层'},ui.level)+'<div class="wb-grid">'+Object.values(stock).map(m=>button('stock:'+m.id,'<i style="--metal:#'+m.colorHex.toString(16).padStart(6,'0')+'"></i>'+m.name+'<span>'+m.grams+' g</span>',ui.material===m.id?'active':'')).join('')+'</div>';
     if(!p)return html+(stock[ui.material].rotatable?button('rotate',ui.rot?'方向 · 横放':'方向 · 纵放'):'')+
       '<p class="wb-tip">钨块适合集中重量，黄铜适合微调。制震块占两层，干冰会在比赛中逐渐减轻。</p>';
-    html='<small>02　/　BALLAST</small><h2>加工配重</h2>';
+    html='<small>02　/　INTERNALS</small><h2>加工配重</h2>';
     const box=partToLocalBox(p);
     html+='<hr>'+row(stock[p.type].name,'<span id="wb-cutmass"></span>');
-    if(p.type!=='damper'){
+    if(isStore(p.type)){
+      const {release,target}=settings(p);
+      const panels=ui.build.sheets.flatMap((s,i)=>s.action?[[s.id,'板件 '+(i+1)+' · '+sensors[s.action.trigger]+' → '+motions[s.action.motion]+(s.mirror?' ×2':'')]]:[]);
+      const options=(cmd,items,value)=>'<div class="wb-grid">'+items.map(([id,label])=>button(cmd+':'+id,label,id===value?'active':'')).join('')+'</div>';
+      html=html.replace('加工配重','储能设置')+'<p>'+(p.type==='winder'?'车轮接地滚动时上弦，略增加滚阻。':'吸收各方向速度突变，轻微抵抗冲击。进出站不取能。')+'满仓后停止取能，释放后自动再充。</p>'+
+        '<h3>给谁用</h3>'+options('send',[['wheels','车轮 · 提速'],...panels],target)+
+        (!panels.length?'<p>在「制造」里给板件加动作，就可以把能量传给它。</p>':'')+
+        (target!=='wheels'&&!panels.some(([id])=>id===target)?'<p class="wb-tip">原板件已移除，储能暂停，请重新选择。</p>':'')+
+        '<h3>什么时候释放</h3>'+options('fire',Object.entries(releases).filter(([id])=>target!=='wheels'||id!=='assist'),release)+
+        '<p class="wb-tip">'+(release==='assist'?'等板件本身启动再助力，不额外触发。':target==='wheels'?'轮胎接地时沿行驶方向瞬间提速。':'主动触发一次并加快展开，仍遵守板件冷却和行程限制。')+'释放量取决于当时的储能。</p>';
+    }else if(p.type!=='damper'){
       const cut=cutDimensions(p);
       html+=['长','厚','宽'].map((name,i)=>{
         const k=['cutX','cutY','cutZ'][i];
@@ -212,7 +224,7 @@ export function createWorkbench(options) {
         html=(mirror?item('mirror',replacing?'替换对侧':'加装对侧',replacing?'swap':'hot'):'')+item('mount','拆下外装','danger');
       }else html=item('mount','加装'+names[ui.mount],'hot');
     }
-    if(ui.tab==='mass'&&activePart())html=item('palette','加装配重','hot')+item('delete','删除配重','danger');
+    if(ui.tab==='mass'&&activePart())html=item('palette','加装内件','hot')+item('delete','删除内件','danger');
     if(ui.tab==='joint'&&activeLink(ui)&&!ui.kind&&!ui.removing)
       html=item('jointRewire','重选两端','swap')+item('jointRemove','删除连接','danger');
     return html?'<div class="wb-tools" role="group" aria-label="当前部件操作">'+html+'</div>':'';
@@ -247,12 +259,12 @@ export function createWorkbench(options) {
     $('[data-do=shell]').textContent=ui.shell==='on'?'拆开车壳':'装回车壳';
     $('[data-do=hide]').textContent=ui.shell==='off'?'显示车壳':'移开车壳';
     $('.wb-hint').textContent=ui.readOnly?'比赛中仅可查看，回到车库即可改装':
-      ui.tab==='home'?(ui.shell==='on'?((ui.build.links.length||ui.build.sheets.length)?'点机构或板件编辑 · 上拉车壳拆开':'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转'):'点底盘放配重，点轮胎调校'):
+      ui.tab==='home'?(ui.shell==='on'?((ui.build.links.length||ui.build.sheets.length)?'点机构或板件编辑 · 上拉车壳拆开':'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转'):'点底盘装内件，点轮胎调校'):
       ui.tab==='joint'?linkHint(ui):
       ui.actionEdit==='edit'?'拖橙点设行程 · 点一下试动作 · 拖背景旋转':
       ui.tab==='make'&&current(ui)?.locked&&!ui.placing?'位置已锁定 · 解锁后可移动和裁切':
       ui.tab==='make'?(ui.placing?'点车身放板材 · 拖空白处旋转':'拖板件移位 · 拖长宽手柄缩放') :
-      ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖配重移位 · 橙点为重心'):ui.tab==='ext'?'点车身安装位选择部件':
+      ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&!isStore(activePart().type)&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖内件移位 · 橙点为重心'):ui.tab==='ext'?'点车身安装位选择部件':
       ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖橙色圆点调角度 · 点轮胎单独调整':'拖动旋转 · 滚轮缩放';
   }
   function axle(k) {
@@ -521,6 +533,8 @@ export function createWorkbench(options) {
       ui.selected=null;view('top','off');return;
     }
     if(cmd==='palette'){ui.selected=null;refresh();$('aside').scrollTop=0;return}
+    if(cmd==='send'&&p)return change(()=>{p.target=key;if(key==='wheels'&&p.release==='assist')p.release='full'});
+    if(cmd==='fire'&&p)return change(()=>{p.release=key});
     if(cmd==='transfer') {
       const other=1-p.iy,next={...p,iy:other};
       if(canPlacePart(ui.build.parts,next,p.id,ui.build.externals).ok)ui.level=other;
@@ -895,7 +909,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=237');
+      const {trial}=await import('./benchTrial.js?v=238');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

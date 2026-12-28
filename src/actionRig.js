@@ -52,6 +52,7 @@ export function pulse(m,level=1,preview=false){
 
 export function drive(m,dt,accel,wind,testing){
   const {j,a,extent}=m;
+  if(m.powerTime>0&&(m.powerTime-=dt)<=0)m.extra=0;
   m.cooldown=Math.max(0,m.cooldown-dt);
   let level=0;
   if(m.elapsed>=0){
@@ -80,7 +81,7 @@ export function drive(m,dt,accel,wind,testing){
     }
   }
   const target=extent*level;
-  const rate=level>0?14+a.power*.44:5+6/a.reset;
+  const rate=level>0?(14+a.power*.44)*(1+(m.extra||0)):5+6/a.reset;
   // Critically damped motion; stable even at different preview frame rates.
   const error=j.q-target,exp=Math.exp(-rate*dt),b=j.speed+rate*error;
   j.q=target+(error+b*dt)*exp;

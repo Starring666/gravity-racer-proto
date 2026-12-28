@@ -48,7 +48,8 @@
         <span class="value" id="hud-time">0.00<small>s</small></span>
       </div>
       <div class="metric">
-        <span class="label">时速 SPEED</span>
+        <span class="label" id="hud-speed-label">时速 SPEED</span>
+        <span id="hud-bank" hidden style="color:#ffbb77;font-size:11px;font-weight:650;white-space:nowrap"></span>
         <span class="value" id="hud-speed">0<small>km/h</small></span>
       </div>
       <div class="metric">
@@ -74,7 +75,7 @@
         <i id="mp-pill-dot" class="mp-pill-dot"></i>
         <span id="mp-pill-label">联机</span>
       </button>
-      <button id="btn-workbench" class="chip-btn wb-entry-btn" title="拆壳、调轮、加工配重与试跑">工坊</button>
+      <button id="btn-workbench" class="chip-btn wb-entry-btn" title="拆壳、调轮、装储能器、加工配重与试跑">工坊</button>
       <button id="btn-tunnel" class="chip-btn" title="风洞实验室">风洞</button>
       <button id="btn-toggle-toolbar" class="chip-btn" title="展开/收起工具栏">工具</button>
       <button id="btn-toggle-panel" class="chip-btn" title="展开/收回调校面板">调校</button>
@@ -652,7 +653,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.37</span>
+        <span class="notice-ver" id="notice-ver">v2.38</span>
         <span class="notice-time" id="notice-time">2026-12-28</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -661,6 +662,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=237"></script>
+  <script type="module" src="./src/main.js?v=238"></script>
 </body>
 </html>
