@@ -1,10 +1,10 @@
 // Import in the game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=238';
+import {buildRapierCar} from '../src/car.js?v=239';
 import {action} from '../src/actionData.js?v=225';
 import {newSheet} from '../src/sheetData.js?v=232';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=238';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=239';
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={sample:s=>({s,pos:new V(s,0,0),T,U,R}),findNearestS:p=>p.x,finishS:10000};
 function run(side,trigger='front',height=.6){

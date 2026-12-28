@@ -7,10 +7,10 @@ import {sheetMesh} from './sheetMesh.js?v=232';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=238';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=238';
+import {buildRapierCar} from './car.js?v=239';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=239';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=238';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=239';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};

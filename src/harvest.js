@@ -41,7 +41,7 @@ export function harvest(parts,rig){
     if(!motor){c.moving=false;return}
     if(c.moving)return;
     c.moving=true;
-    if(c.energy<1)return;
+    if(c.energy<capacity)return;
     boost(c);
   }
   function boost(c){
@@ -96,10 +96,11 @@ export function harvest(parts,rig){
         }
       }
       if(c.release==='assist'){assist(c);continue}
-      const fire=c.release==='full'?c.energy>=capacity:
+      if(c.energy<capacity)continue;
+      const fire=c.release==='full'?true:
         c.release==='rise'?valid&&up&&!rise:c.release==='exit'?exit:
         c.release==='land'?valid&&on&&!ground:hit&&!wasHit;
-      if(!fire||c.energy<1)continue;
+      if(!fire)continue;
       if(c.motors){
         if(c.motors.some(m=>m.elapsed>=0&&m.elapsed<=dt)){boost(c);continue}
         if(c.motors.some(m=>m.elapsed>=0||m.cooldown>0))continue;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=238';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=238';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=239';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=239';
 import {newSheet} from '../src/sheetData.js?v=238';
 import {action} from '../src/actionData.js?v=238';
 
@@ -46,7 +46,14 @@ assert.equal(copy.parts[0].target,part.target);
 assert.equal(copy.parts[0].release,'assist');
 const motors=[0,1].map(()=>({id:part.target,a:panel.action,j:{q:0},elapsed:-1,cooldown:0}));
 const bank=harvest(copy.parts,{actuators:motors});
+bank.cells[0].energy=capacity-1;
+motors[0].elapsed=0;bank.begin();
+assert.equal(bank.cells[0].energy,capacity-1);
+assert.ok(!motors[0].extra);
 bank.cells[0].energy=capacity;
+bank.begin(); // Filling during an earlier action must not retroactively boost it.
+assert.equal(bank.cells[0].energy,capacity);
+motors[0].elapsed=-1;
 tick(bank);assert.equal(motors[0].elapsed,-1);
 motors[0].elapsed=0;bank.begin();
 assert.equal(bank.cells[0].energy,0);
@@ -56,4 +63,21 @@ const fire=harvest([{...part,release:'full'}],{actuators:motors});
 motors[0].elapsed=-1;
 fire.cells[0].energy=capacity;tick(fire);
 assert.ok(motors.every(m=>m.elapsed===0));
+
+// An early edge is ignored, not queued for the moment the spring fills.
+for(const target of ['wheels',part.target]){
+  for(const m of motors){m.elapsed=-1;m.extra=0;m.cooldown=0}
+  const b=harvest([{...part,target,release:'rise'}],{actuators:motors});
+  v={x:20,y:0,z:0};
+  b.cells[0].energy=capacity-2;
+  tick(b);tick(b,true,.1);
+  assert.ok(b.cells[0].energy>capacity-2&&b.cells[0].energy<capacity);
+  assert.equal(motors[0].elapsed,-1);
+  for(let i=0;i<20;i++)tick(b,true,.1);
+  assert.equal(b.cells[0].energy,capacity);
+  tick(b);tick(b,true,.1);
+  assert.equal(b.cells[0].energy,0);
+  if(target==='wheels')assert.ok(v.x>20);
+  else assert.equal(motors[0].elapsed,0);
+}
 console.log('harvest passed');
