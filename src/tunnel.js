@@ -1,6 +1,6 @@
-import { createView } from './tunnelView.js?v=227';
+import { createView } from './tunnelView.js?v=228';
 import { createFlow, drawShell } from './tunnelFlow.js?v=183';
-import { WHEELS, MODS } from './parts.js?v=223';
+import { WHEELS } from './parts.js?v=223';
 import { compounds } from './compounds.js?v=182';
 
 const $ = id => document.getElementById('wt-'+id);
@@ -89,12 +89,22 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     playback();
   };
 
+  $('loads').onclick=()=>{
+    const on=$('balance').hidden;
+    $('balance').hidden=!on;
+    $('resistance').hidden=on;
+    $('loads').textContent=on?'看风阻':'看载荷';
+  };
   function readings() {
     $('speed').textContent=speed;
     fill($('wind'));
     const d=drag(test,speed);
-    const wing=cfg.mods.includes('spoiler') ? Math.min(test.mass*38, MODS.spoiler.downforce*(speed/3.6)**2) : 0;
-    const down=wing+test.down.reduce((sum,k)=>sum+Math.max(-24*test.mass,Math.min(24*test.mass,k*(speed/3.6)**2)),0);
+    const {down,front,rear,pitch,yaw,y:cpHeight,z}=test.measureAero(speed/3.6);
+    for(const [id,n] of Object.entries({front,rear,pitch,yaw})){
+      const moment=id==='pitch'||id==='yaw';
+      $(id).textContent=(moment?n*.1:n).toFixed(2)+(moment?' N·m':' N');
+    }
+    $('center').textContent=Math.round(cpHeight*100)+' / '+Math.round(z*100)+' mm';
     $('drag').textContent=d.toFixed(2)+' N';
     $('down').textContent=down.toFixed(2)+' N';
     $('area').textContent=test.area.toFixed(4)+' m²';

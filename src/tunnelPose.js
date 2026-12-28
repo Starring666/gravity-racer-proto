@@ -52,18 +52,3 @@ export function tunnelPose(car,cfg){
   }
   return {controls,apply};
 }
-
-export function panelAero(car){
-  let drag=0;
-  const down=[];
-  for(const p of car.aeroParts){
-    drag+=p.dragDelta||0;
-    const node=p.sheet&&car.mechanismRig?.nodes.get(p.sheet.id+':'+p.mirror);
-    if(node){
-      const n=node.n.clone().applyQuaternion(node.rot);
-      drag+=.46*node.area*(n.x*n.x-node.n.x*node.n.x);
-      down.push(.24*node.area*n.x*n.y);
-    }else if(p.downforceCoef)down.push(p.downforceCoef);
-  }
-  return {dragMult:1+1.45*drag,down};
-}

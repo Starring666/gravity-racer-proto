@@ -155,3 +155,7 @@
 #wt-settings[data-tab=pose] [aria-pressed=true] {background:#fa35452b;border-color:#ff6676;color:white}
 #wt-settings #wt-auto[hidden]{display:none}
 #wt-sides[hidden]{display:none}
+#wt-resistance { display:contents; }
+#tunnel #wt-resistance[hidden], #tunnel #wt-balance[hidden] { display:none; }
+#tunnel #wt-loads { margin-left:auto; color:white; padding:.45em .65em; border-radius:.65em; font-size:.78em; background:#35363a; white-space:nowrap; }
+#tunnel #wt-balance { gap:2.3dvh; }

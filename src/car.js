@@ -1,10 +1,12 @@
-import {panelRail} from './panelRail.js?v=227';
+import {bodyGrid,makeAero} from './aero.js?v=228';
+import {strokeLimiter,deployment} from './deployment.js?v=228';
+import {panelRail} from './panelRail.js?v=228';
 import {makeUndertray} from './undertray.js?v=227';
 import {hasActionDoor} from './actionData.js?v=225';
-import {plateCollider,contactSensors} from './actionContact.js?v=227';
+import {plateCollider,contactSensors} from './actionContact.js?v=228';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=227';
+import {mechanism} from './mechanism.js?v=228';
 import {sheetMesh} from './sheetMesh.js?v=225';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
@@ -1528,6 +1530,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
   if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
+  const shellGrid=bodyGrid(profileRoot);
   let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
@@ -1583,7 +1586,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const bayFit={x:profile.length/3.32,z:profile.width/1.56};
   const wbPhys = wbActive ? computeBuildPhysics(config.workbenchBuild,bayFit) : null;
   const linkedParts=[];
-  let movingDrag=0;
+  const aeroMeshes=new Map();
   const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
@@ -1697,6 +1700,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const extMesh = buildExternalPartMesh(re, { showSpringHousing: false, previewOpen: false });
       if (extMesh) {
         rootGroup.add(extMesh);
+        aeroMeshes.set(re,extMesh);
         if (re.type === 'spring_paddle' && extMesh.userData.paddlePivot) {
           wbPaddleVisuals.push({ pivot: extMesh.userData.paddlePivot, side: extMesh.userData.side || 1, ext: re });
         }
@@ -1707,7 +1711,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action);
   const mechanismRig=hasRig?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
   const senseActions=mechanismRig?.actuators.length?contactSensors(world,body,[mainCol,cabinCol],mechanismRig):null;
-  const hasAeroSurfaces=mechanismRig||wbPhys?.resolvedExternals.some(r=>r.downforceCoef);
+  const stroke=senseActions&&strokeLimiter(world,body,mechanismRig,RAPIER);
+  const deploy=senseActions&&deployment(body,mechanismRig);
+
   // --- Special Mod Visuals (attached to auto-adapted rootGroup!) ---
   const modVisuals = {};
 
@@ -2020,6 +2026,38 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let wheelSpin = 0;
   const baseSizes = wheelMeshes.map((_, i) => wheelSize(i, initialWheel));
   let mountedSizes = baseSizes;
+  const panels=wbPhys?.resolvedExternals||[];
+  const projection=makeAero(shellGrid,rootGroup,panels,mechanismRig,aeroMeshes,doorsGroup,
+    [...doorPivots,...wbPaddleVisuals].map(d=>d.pivot));
+  projection(mountedSizes,wheelAnchors,wbPhys?.wheelCraft,wheelSpec,hasMod('doors'));
+  const aero={loads:new Float64Array(panels.length)};
+  function measureAero(v) {
+    const data=projection(mountedSizes,wheelAnchors,wbPhys?.wheelCraft,wheelSpec,hasMod('doors'));
+    const [area,pressure,x,y,z]=data;
+    // Match the stock F40 reference (0.0055) without flattening shape differences.
+    const k=.6125*1.735*pressure*wheelSpec.airMult*totalModAirMult;
+    const q=Math.max(0,v)**2,m=cachedTotalMass;
+    const com=body.localCom();
+    aero.area=area;aero.cd=k/(.6125*Math.max(.00001,area));aero.dragK=k;
+    aero.x=x;aero.y=y-profile.minY;aero.z=z-profile.centerZ;
+    // Trim the stock chassis. Bound pressure moments for the arcade chassis.
+    aero.yaw=Math.max(-m*3,Math.min(m*3,-(z-profile.centerZ)*k*q));
+    aero.pitchDrag=Math.max(-m*3,Math.min(m*3,(y-profile.minY-profile.height*.42)*k*q));
+    aero.wing=hasMod('spoiler')?Math.min(m*38,MODS.spoiler.downforce*q):0;
+    let down=aero.wing,pitch=-aero.pitchDrag;
+    for(let i=0;i<panels.length;i++){
+      const p=panels[i],node=p.sheet&&mechanismRig?.nodes.get(p.sheet.id+':'+p.mirror);
+      const load=aero.loads[i]=Math.max(-m*24,Math.min(m*24,data[5+i]*q));
+      down+=load;
+      const arm=node?_aeroCenter.copy(node.center).applyQuaternion(node.rot).add(node.pos).x:p.x;
+      pitch+=(arm-com.x)*load;
+    }
+    aero.down=down;aero.pitch=pitch;
+    aero.front=(pitch+(com.x-wheelAnchors[2].x)*down)/(wheelAnchors[0].x-wheelAnchors[2].x);
+    aero.rear=down-aero.front;
+    return aero;
+  }
+  const _aeroCenter=new THREE.Vector3();
   // Local X is forward. Positive toe points inward and positive camber
   // tilts the top outward. Roll is last so neither setting spins with the rim.
   function fitWheel(i, craft, rotation, spin=0) {
@@ -2450,8 +2488,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     upW.set(0, 1, 0).applyQuaternion(qThree);
     rightW.set(0, 0, 1).applyQuaternion(qThree);
 
-    if(senseActions&&dt>0)senseActions(dt,trackFrame,effTrackHW,_telOut,pitState==='none'&&!isFinished&&raceTime>0);
-    if(mechanismRig&&dt>0)movingDrag=mechanismRig.race(dt,vLin,qThree);
+    if(senseActions&&dt>0)senseActions(trackFrame,_telOut,pitState==='none'&&!isFinished&&raceTime>0);
+    if(mechanismRig&&dt>0){
+      const limit=stroke&&stroke(pThree,qThree,trackFrame,pitState==='none'?effTrackHW:0,trackRailH,otherList.length);
+      mechanismRig.race(dt,vLin,qThree,limit);
+    }
     // 1. Melting Ice Mass Update (both legacy mod & individual Workbench Dry Ice blocks!)
     let iceRemain = 1;
     let dynIceTotal = 0;
@@ -2961,6 +3002,14 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    if(deploy&&dt>0){
+      const cost=deploy(dt,trackFrame,effTrackHW,profile.width*.5,groundedCount,
+        pitState==='none'&&!isFinished&&raceTime>0,qThree,vLin);
+      if(cost){
+        if(trackSpline?.isLoop)tireWear=Math.max(0,tireWear-cost);
+        vLin.copy(body.linvel());
+      }
+    }
     if(railResponse){
       const hit=railResponse(dt,trackSpline,trackFrame,pThree,qThree,trackHalfWidth,trackRailH,rubbingWall,
         dt>0&&raceTime>0&&!isFinished&&pitState==='none'&&groundedCount>=2&&speed>1&&effTrackHW>0);
@@ -3010,11 +3059,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const airGroundMult = groundedCount === 0
         ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
         : 1.0;
-      const wbAeroDragMult = wbPhys ? (1.0 + (wbPhys.aeroDragDelta+movingDrag) * 1.45) : 1.0;
+      measureAero(along);
       // Blend continuously through sideways motion; never flip the drag force.
       const rearExposure = Math.max(0, -along / speed);
       const directionDrag = 1 + (profile.reverseDrag - 1) * rearExposure ** 2;
-      const cAir = directionDrag * 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
+      const cAir = directionDrag * aero.dragK * airGroundMult;
       effDraftFactor = draftFactor;
       // 尾流减阻（最高降低 32% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
       // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h）
@@ -3029,6 +3078,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         true
       );
 
+      if(along>1){
+        _tmpVecA.copy(upW).multiplyScalar(aero.yaw).addScaledVector(rightW,aero.pitchDrag);
+        body.addTorque(_tmpVecA.multiplyScalar(dragMult),true);
+      }
       if (cleanAirSpeedBonus > 0.01) {
         const flowF = travelEnd * mass * 1.70 * cleanAirSpeedBonus;
         body.addForce(
@@ -3101,8 +3154,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // 5. Spoiler Downforce & Mid-Air Stabilization
     // 严格遵守空气动力学定律：下压力方向必须垂直于速度向量 vLin（绝不做正功！彻底根治腾空抬头时尾翼变“火箭推进器”越飞越快的严重 Bug！）
     if (hasMod('spoiler') && speed > 1.0) {
-      const vAirFwd = Math.max(0, vLin.dot(fwdW));
-      const df = Math.min(mass * 38, MODS.spoiler.downforce * vAirFwd * vAirFwd);
+      const df = aero.wing;
       if (df > 0.1) {
         fwdProj.copy(vLin).divideScalar(speed);
         rightProj.copy(upW).negate();
@@ -3126,17 +3178,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 5b. Phase 3 Custom Bent Aero Blades (front lip splitter & rear deck wing with real lever-arm pitch torque!)
-    if (hasAeroSurfaces && speed > 1.5) {
-      const vAirFwd = Math.max(0, vLin.dot(fwdW));
+    if (panels.length && speed > 1.5) {
       fwdProj.copy(vLin).divideScalar(speed);
       rightProj.copy(upW).negate();
       rightProj.addScaledVector(fwdProj, -rightProj.dot(fwdProj));
       if (rightProj.lengthSq() > 1e-4) {
         rightProj.normalize();
-        for (const re of wbPhys.resolvedExternals) {
-          if (!re.downforceCoef) continue;
-          const df = THREE.MathUtils.clamp(re.downforceCoef * vAirFwd * vAirFwd,-mass*24,mass*24);
-          if (Math.abs(df) > 0.08) {
+        for (let i=0;i<panels.length;i++) {
+          const re=panels[i],df=aero.loads[i];
+          if (Math.abs(df) > 1e-6) {
             _tmpVecA.set(re.x, re.y, re.z).applyQuaternion(qThree).add(pThree);
             // As the lip flexes, move its load inboard instead of driving the
             // nose deeper into the road. Preserve the total aerodynamic force.
@@ -3765,7 +3815,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   return {
     body,
     rootGroup,paintMat,mechanismRig,
-    tunnelDoors,aeroParts:wbPhys?.resolvedExternals||[],
+    tunnelDoors,measureAero,
     wheelMeshes,
     wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),

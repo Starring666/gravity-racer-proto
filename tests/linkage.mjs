@@ -51,8 +51,8 @@ bearing.dispose();
 for(const links of [[spring],[hinge,right,spring],[left,right,rod,spring]]){
   const model=create(links);
   for(let i=0;i<900;i++){
-    const drag=model.race(1/120,new V(Math.sin(i/45)*85,Math.cos(i/30)*50,0),new THREE.Quaternion());
-    assert.ok(Number.isFinite(drag)&&model.snapshot().every(Number.isFinite));
+    model.race(1/120,new V(Math.sin(i/45)*85,Math.cos(i/30)*50,0),new THREE.Quaternion());
+    assert.ok(model.snapshot().every(Number.isFinite)&&[...model.nodes.values()].every(n=>Number.isFinite(n.world.lengthSq())));
   }
   model.dispose();
 }

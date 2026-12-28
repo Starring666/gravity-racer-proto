@@ -1,3 +1,4 @@
+import {effectivePower} from './deployment.js?v=228';
 import {Vector3} from 'three';
 import {probes} from './undertray.js?v=227';
 import {pulse} from './actionRig.js?v=225';
@@ -47,6 +48,7 @@ export function panelRail(parts,rig,body,scratch){
         if(!local.isGap&&h>=-.04&&h<=height+.025&&Math.abs(lateral)>=hw*(local.widthMult||1)-.012)
           contact=Math.sign(lateral);
       }
+      if(m?.rail)contact=m.rail;
       const a=m?.a;
       const door=a?.motion==='swing'&&!a.reverse&&Math.abs(node.n.z)>.55;
       const sideHit=side&&far&&Math.sign(far-center)===side;
@@ -58,15 +60,13 @@ export function panelRail(parts,rig,body,scratch){
       pad.touch=trigger;
       if(contact){
         const approach=fr.R.dot(velocity)*contact;
-        const strike=opening>.03&&(!pad.was||opening>pad.was+.001);
+        const strike=(opening>.03||m?.rail&&m.elapsed>=m.a.delay)&&(!pad.was||opening>pad.was+.001);
 
         // No stacking or repeated pumping while scraping. A retracted plate
         // can cushion incoming speed but cannot launch a car from rest.
         let spring=0;
         if(strike&&!cooldown&&m.direction>0){
-          const power=a.power*.01*Math.min(1,node.area/.20);
-          const reach=m.j.slide?Math.abs(m.extent):Math.sin(Math.min(Math.PI/2,Math.abs(m.extent)));
-          spring=power*reach*6;
+          spring=effectivePower(m)*5;
         }
         const kick=Math.min(7,Math.max(0,approach)*1.15+spring)-Math.max(0,-approach);
         if(kick>best){best=kick;wall=contact}

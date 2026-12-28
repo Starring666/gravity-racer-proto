@@ -1,8 +1,8 @@
-import {tunnelPose,panelAero} from './tunnelPose.js?v=227';
+import {tunnelPose} from './tunnelPose.js?v=228';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=227';
-import { MODS, WHEELS } from './parts.js?v=223';
+import { buildRapierCar } from './car.js?v=228';
+import { WHEELS } from './parts.js?v=223';
 
 const V = THREE.Vector3;
 const frame = { pos: new V(), T: new V(1,0,0), U: new V(0,1,0), R: new V(0,0,1) };
@@ -92,9 +92,8 @@ export function createView(renderer) {
     return pose.controls;
   }
   function measure(cfg,canvas,values,speed) {
-    const spec=WHEELS[cfg.wheel];
     pose.apply(values,speed);
-    const aero=panelAero(vehicle);
+    const {cd,area}=vehicle.measureAero(speed/3.6);
     scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const meshBox = new THREE.Box3();
@@ -105,12 +104,6 @@ export function createView(renderer) {
     });
     box.getSize(size);
     box.getCenter(center);
-    // Game-to-model scale 1:10. Measure the occupied frontal silhouette,
-    // including tyre gaps and wing openings, rather than width × height.
-    const front = render(192,144,size.z,size.y,Math.PI/2);
-    let filled = 0;
-    for (let i=3; i<front.length; i+=4) if (front[i]>64) filled++;
-    const area = size.z*size.y*.01*filled/(192*144);
     const w = 896, h = Math.max(1,Math.round(w*size.y/size.x));
     const side = display(canvas,w,h,size.x,size.y,0,0);
     const roof = new Float32Array(w);
@@ -119,15 +112,10 @@ export function createView(renderer) {
         if (side[(y*w+x)*4+3]>64) { roof[x]=(y+1)/h; break; }
       }
     }
-    // Game estimate, not CFD. A tall blunt nose and abrupt cut-off tail
-    // increase pressure drag. Use the same part multipliers as the race.
-    const mean = (a,b) => roof.slice(Math.floor(a*w),Math.floor(b*w)).reduce((s,v)=>s+v,0)/((b-a)*w);
-    const shape = .16 + .13*mean(0,.15) + .1*mean(.88,1) + .22*size.y/size.x;
-    const cd = vehicle.getActiveMods().reduce((v,id)=>v*(MODS[id]?.airMult ?? 1),shape*spec.airMult*aero.dragMult);
     const scale = Math.min(818/size.x,285/size.y);
     const width = size.x*scale, height = size.y*scale;
     canvas.style.width = width/1774*100+'%';
-    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area,down:aero.down };
+    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area,measureAero:vehicle.measureAero };
   }
   function inspect(canvas,angle,pitch) {
     const w = Math.min(1100,Math.round(canvas.clientWidth*devicePixelRatio));

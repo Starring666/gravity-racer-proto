@@ -1,7 +1,7 @@
 // Import in the game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=227';
+import {buildRapierCar} from '../src/car.js?v=228';
 import {action} from '../src/actionData.js?v=225';
 import {newSheet} from '../src/sheetData.js?v=225';
 import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=225';

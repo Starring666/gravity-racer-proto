@@ -12,15 +12,19 @@ export function plateCollider(RAPIER,part){
       vertices.push((i===2&&part.mirror?-1:1)*v-[part.x,part.y,part.z][i]);
     }
   }
-  return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices)).setCollisionGroups(plateGroups).setFriction(.18).setRestitution(.03);
+  const shape=RAPIER.ColliderDesc.convexHull(new Float32Array(vertices))
+    .setCollisionGroups(plateGroups).setFriction(.18).setRestitution(.03);
+  // Passive gates and buffers still need their normal contact response.
+  if(['swing','extend'].includes(p.action.motion)&&!p.action.reverse)shape.setSolverGroups(0);
+  return shape;
 }
 
 // Use actual Rapier contact manifolds from the last physics step. A sustained
 // scrape is one event; do not keep firing as soon as the cooldown expires.
 export function contactSensors(world,body,hull,rig){
   const sensors=rig.actuators,cols=[...hull,...sensors.map(m=>m.j.child.col)];
-  const local=new V(),inverse=new Q(),push=new V(),offset=new V();
-  let previous=new Set(),next=new Set(),ground=false,armed=false,lock=0;
+  const local=new V(),inverse=new Q(),offset=new V();
+  let previous=new Set(),next=new Set(),ground=false,armed=false;
   function signal(face,strength,peer){
     for(const m of sensors){
       const a=m.a;
@@ -30,17 +34,13 @@ export function contactSensors(world,body,hull,rig){
       const amount=a.motion==='buffer'?Math.max(.2,Math.min(1,strength/8)):1;
       if(!pulse(m,amount))continue;
       const p=m.j.child;
-      // A side paddle pushing off the other car. Only the strongest one
-      // contributes so duplicates and mirrored pairs cannot stack impulse.
-      if((face==='front'||face==='rear')&&a.motion==='swing'&&!a.reverse&&Math.abs(p.n.z)>.55){
-        const reach=Math.min(1,p.area/.22)*Math.sin(Math.min(Math.PI/2,Math.abs(m.extent)));
-        m.pending={peer:peer.handle,kick:reach*a.power*.055};
+      if(peer&&m.direction>0&&(a.motion==='extend'||a.motion==='swing')&&
+          (Math.abs(p.n.z)>.55||Math.abs(p.center.x)>1)){
+        m.pending={peer};
       }
     }
-
   }
-  return (dt,frame,halfWidth,tel,enabled)=>{
-    lock=Math.max(0,lock-dt);
+  return (frame,tel,enabled)=>{
     if(!enabled||!frame||frame.isGap){previous.clear();armed=false;for(const m of sensors)m.pending=null;return}
     if(armed&&tel.groundedCount>=2&&!ground)signal('ground',5);
     ground=tel.groundedCount>=2;
@@ -53,9 +53,9 @@ export function contactSensors(world,body,hull,rig){
       if(!peer?.isDynamic()||peer.handle===body.handle||next.has(peer.handle))return;
       let active=false,impulse=0;
       world.contactPair(col,other,m=>{
-        if(!m.numSolverContacts())return;
-        active=true;
-        for(let i=0;i<m.numContacts();i++)impulse+=m.contactImpulse(i);
+        for(let i=0;i<m.numContacts();i++)if(m.contactDist(i)<=.001){
+          active=true;impulse+=m.contactImpulse(i);
+        }
       });
       if(!active)return;
       next.add(peer.handle);
@@ -63,25 +63,10 @@ export function contactSensors(world,body,hull,rig){
         local.subVectors(peer.translation(),origin).applyQuaternion(inverse);
         const face=Math.abs(local.x)>2*Math.abs(local.z)?(local.x>0?'front':'rear'):(local.z>0?'right':'left');
         // Estimate the relative impact speed from the solved normal impulse.
-        signal(face,impulse*(1/body.mass()+1/peer.mass()),peer);
+        signal(face,impulse?impulse*(1/body.mass()+1/peer.mass()):offset.subVectors(peer.linvel(),body.linvel()).length(),peer);
       }
-      let kick=0;
-      for(const m of sensors)if(m.pending?.peer===peer.handle&&m.elapsed+dt>=m.a.delay){
-        kick=Math.max(kick,m.pending.kick);m.pending=null;
-      }
-      if(!kick||lock>0||!ground||tel.speedKmh<14)return;
-      const here=offset.subVectors(origin,frame.pos).dot(frame.R);
-      const there=offset.subVectors(peer.translation(),frame.pos).dot(frame.R);
-      const dir=Math.abs(here-there)>.18?Math.sign(here-there):(here>0?-1:1);
-      const room=halfWidth-Math.max(here*dir,-there*dir)-.8;
-      if(room<=0)return;
-      // Equal and opposite lateral impulses. No engine thrust or free speed.
-      const reduced=1/(1/body.mass()+1/peer.mass());
-      push.copy(frame.R).multiplyScalar(dir*reduced*kick*Math.min(1,room));
-      body.applyImpulse(push,true);peer.applyImpulse(push.negate(),true);lock=4;
     }
     for(const col of cols)world.contactPairsWith(col,other=>touch(col,other));
-    for(const m of sensors)if(m.pending&&!next.has(m.pending.peer))m.pending=null;
     const swap=previous;previous=next;next=swap;
   };
 }

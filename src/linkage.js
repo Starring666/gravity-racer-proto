@@ -180,7 +180,7 @@ export function linkage(build,bindings){
   }
   const last=new V(),acceleration=new V(),inertia=new V(),inverse=new Q();
   let started=false;
-  function race(dt,velocity,orientation){
+  function race(dt,velocity,orientation,limit){
     if(!started){last.copy(velocity);started=true}
     acceleration.subVectors(last,velocity).multiplyScalar(1/Math.max(dt,.001));
     inverse.copy(orientation).invert();
@@ -188,7 +188,10 @@ export function linkage(build,bindings){
     acceleration.y-=42;acceleration.clampLength(0,135).applyQuaternion(inverse);
     last.copy(velocity);
     step(dt,acceleration,velocity.length(),inertia);
-    let drag=0;
+    if(limit){
+      for(const m of actuators)limit(m);
+      pose();
+    }
     for(const node of ordered){
       if(!node.path.length)continue;
       const p=node.part;
@@ -204,14 +207,10 @@ export function linkage(build,bindings){
           (node.prev??=new V()).copy(node.world);
         }
       }
-      normal.copy(node.n).applyQuaternion(node.rot);
-      p.downforceCoef=.24*node.area*normal.x*normal.y;
-      drag+=.46*node.area*(normal.x**2-node.n.x**2);
     }
-    return drag;
   }
   pose();
-  return {nodes,joints,links,step,draw,reset,race,actuators,
+  return {nodes,joints,links,step,draw,reset,race,actuators,samplePose:pose,
     demo(id){
       const selected=actuators.find(m=>m.id===id);
       if(!selected)return false;
