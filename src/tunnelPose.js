@@ -1,5 +1,5 @@
 import {sensors,motions} from './actionData.js?v=225';
-import {jointNames} from './jointData.js?v=225';
+import {jointNames} from './jointData.js?v=232';
 
 // Pose an isolated tunnel copy. Each mirrored pair shares a control. A
 // follower reads the driven panel's travel, even in a multi-stage assembly.

@@ -1,8 +1,7 @@
-import {tunnelPose} from './tunnelPose.js?v=228';
+import {tunnelPose} from './tunnelPose.js?v=232';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=231';
-import { WHEELS } from './parts.js?v=223';
+import { buildRapierCar } from './car.js?v=232';
 
 const V = THREE.Vector3;
 const frame = { pos: new V(), T: new V(1,0,0), U: new V(0,1,0), R: new V(0,0,1) };
@@ -79,17 +78,6 @@ export function createView(renderer) {
     vehicle?.dispose();
     vehicle = buildRapierCar(cfg,frame,scene,world,RAPIER,null,{...meta,facetCar,carIdx:meta.idx,windTunnel:true});
     vehicle.contactShadowMesh.visible = false;
-    // Imports already share the race chassis datum and a settled suspension.
-    if(!facetCar){
-      const wheels = vehicle.wheelMeshes;
-      const root = vehicle.rootGroup;
-      const spec = WHEELS[cfg.wheel];
-      root.position.y = spec.radius + spec.restLen*.65 - vehicle.wheelAnchors[0].y;
-      wheels.forEach((wheel,i) => {
-        wheel.position.copy(vehicle.wheelAnchors[i]);
-        wheel.position.y = vehicle.wheelSize(i,cfg.wheel).radius;
-      });
-    }
     pose=tunnelPose(vehicle,cfg);
     return pose.controls;
   }
@@ -107,7 +95,7 @@ export function createView(renderer) {
   }
   function measure(cfg,canvas,values,speed) {
     pose.apply(values,speed);
-    const {cd,area}=vehicle.measureAero(speed/3.6);
+    const {cd,area,dragK}=vehicle.measureAero(speed/3.6);
     bounds();
     const w = 896, h = Math.max(1,Math.round(w*size.y/size.x));
     const side = display(canvas,w,h,size.x,size.y,0,0);
@@ -120,7 +108,7 @@ export function createView(renderer) {
     const scale = Math.min(818/size.x,285/size.y);
     const width = size.x*scale, height = size.y*scale;
     canvas.style.width = width/1774*100+'%';
-    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area,measureAero:vehicle.measureAero };
+    return { size:size.clone(), mass:vehicle.getMass(), width,height,roof,cd,area,dragK,measureAero:vehicle.measureAero };
   }
   function inspect(canvas,angle,pitch) {
     const w = Math.min(1100,Math.round(canvas.clientWidth*devicePixelRatio));

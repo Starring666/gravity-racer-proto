@@ -1,5 +1,5 @@
-import {framesFor,location,endpoint,connectionError,copyLinks} from './jointData.js?v=225';
-import {resolveSheet} from './sheetData.js?v=225';
+import {framesFor,location,endpoint,connectionError,copyLinks} from './jointData.js?v=232';
+import {resolveSheet} from './sheetData.js?v=232';
 
 // Measure proximity in screen pixels, with a wider exit band to avoid flicker.
 export function magnet(value,target,unitsPerPixel,latched=false){

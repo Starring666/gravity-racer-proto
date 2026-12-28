@@ -9,7 +9,6 @@ export const WHEELS = {
     damping: 78,
     latGrip: 0.24,
     rollDrag: 0.0045,
-    airMult: 1.0,
     rimColor: 0xd7dce4,
   },
   ceramic: {
@@ -22,7 +21,6 @@ export const WHEELS = {
     damping: 72,
     latGrip: 0.10,
     rollDrag: 0.0032,
-    airMult: 0.947,
     rimColor: 0xf47248,
   },
   monster: {
@@ -35,7 +33,6 @@ export const WHEELS = {
     damping: 74,
     latGrip: 0.48,
     rollDrag: 0.0059,
-    airMult: 1.058,
     rimColor: 0xe8b944,
   },
 };
@@ -45,23 +42,16 @@ export const MODS = {
     id: 'none',
     name: '无改装',
     extraMass: 0,
-    airMult: 1.0,
-    downforce: 0,
   },
   spoiler: {
     id: 'spoiler',
     name: '晶体GT尾翼',
     extraMass: 0.4,
-    airMult: 0.70,
-    downforce: 0.065,
-    pitchStab: 3.5,
   },
   soap: {
     id: 'soap',
     name: '洗洁精涂层',
     extraMass: 0.3,
-    airMult: 0.94,
-    downforce: 0,
     soapSlide: true, // 车身与护栏/路面摩擦接近 0
   },
   ice: {
@@ -69,15 +59,11 @@ export const MODS = {
     name: '融化冰晶',
     extraMass: 5.0,
     meltSec: 5.5,
-    airMult: 1.02,
-    downforce: 0,
   },
   spring: {
     id: 'spring',
     name: '定时推进器',
     extraMass: 0.5,
-    airMult: 1.0,
-    downforce: 0,
     triggerSec: 2.0,
     boostImpulse: 120,
   },
@@ -85,16 +71,12 @@ export const MODS = {
     id: 'magnet',
     name: '磁力吸轨',
     extraMass: 0.8,
-    airMult: 1.0,
-    downforce: 0,
     magForce: 42,
   },
   doors: {
     id: 'doors',
     name: '弹射超车门',
     extraMass: 0.45,
-    airMult: 1.0,
-    downforce: 0,
     doorCooldown: 4.0,
   },
 };

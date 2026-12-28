@@ -1,24 +1,24 @@
 import {hasActionDoor} from './actionData.js?v=225';
 import { compounds } from './compounds.js?v=182';
-import { WHEELS } from './parts.js?v=223';
+import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=231';
-import { createTunnel } from './tunnel.js?v=231';
+import { loadGarage } from './garage.js?v=232';
+import { createTunnel } from './tunnel.js?v=232';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=227';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=231';
-import { GhostSystem } from './ghost.js?v=231';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=232';
+import { GhostSystem } from './ghost.js?v=232';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=231';
-import { createF1Strategist } from './ai_strategist.js?v=224';
+import { LATEST_BUILD } from './changelog.js?v=232';
+import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=231';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=225';
+import { createWorkbench } from './workbench.js?v=232';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=232';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -757,14 +757,14 @@ function updateF1Leaderboard() {
         const wType = (ent && ent.getWheelType ? ent.getWheelType() : null) || state.carConfigs[e.idx]?.wheel || 'standard';
         // 刀锋轮(ceramic)=软胎 S(快/耐磨低), 标准胎=M, 大脚轮(monster)=硬胎 H(耐用)
         row._tireLetterEl.textContent = wType === 'ceramic' ? 'S' : wType === 'monster' ? 'H' : 'M';
-        // 干净空气二阶段能量脉冲（严格遮罩裁剪在剩余胎命弧段内部缓慢涌动！）
+        // 干净空气满省胎指示（严格遮罩裁剪在剩余胎命弧段内部缓慢涌动！）
         const telRow = rs.telemetry;
         const isCleanFlow = !!(
           e.status === 'racing' &&
           pState === 'none' &&
           telRow &&
           telRow.draftFactor < 0.05 &&
-          telRow.cleanAirTime >= 15.5
+          telRow.cleanAirTime >= 8
         );
         row._tireWrapEl.classList.toggle('clean-flow', isCleanFlow);
       }

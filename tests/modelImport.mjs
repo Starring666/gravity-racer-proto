@@ -3,7 +3,7 @@
 import {prepareFacetCar} from '../src/facetCar.js?v=230';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=231';
+import {buildRapierCar} from '../src/car.js?v=232';
 const V=THREE.Vector3,frame={pos:new V(),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)};
 const loads={};
 const file=await (await fetch(new URL('../assets/w11.glb',import.meta.url))).arrayBuffer();
@@ -31,6 +31,7 @@ try{
       }
       const v=120/3.6,live=race.measureAero(v),test=stand.measureAero(v);
       if(!(test.area>0&&Math.abs(live.dragK-.6125*test.area*test.cd)<1e-8))throw Error('Aero mismatch '+wheel);
+      if(!(live.down>0&&Math.abs(live.down-test.down)<1e-6))throw Error('Native W11 loads');
       loads[wheel]=+(live.dragK*v*v).toFixed(3);
       stand.tunnelDoors[0].set(1);
       if(stand.measureAero(v).dragK<=live.dragK)throw Error('Missing door drag');
@@ -38,6 +39,7 @@ try{
       if(stand.measureAero(v).dragK!==live.dragK)throw Error('Stale door drag');
     }finally{cars.forEach(car=>car.dispose());world.free()}
   }
+  if(new Set(Object.values(loads)).size!==1)throw Error("Same W11 wheels changed drag "+JSON.stringify(loads));
 }finally{model.dispose();flipped.dispose()}
 const encode=s=>new TextEncoder().encode(s).buffer;
 const merged=await prepareFacetCar(encode('v 0 0 0\nv 1 0 4\nv 0 1 0\nv 2 0 0\nf 1 2 3\nf 2 3 4\n'),{format:'obj'});

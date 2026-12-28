@@ -1,6 +1,6 @@
 import {plateGroups} from './undertray.js?v=227';
 import {Vector3 as V, Quaternion as Q} from 'three';
-import {pulse} from './actionRig.js?v=225';
+import {pulse} from './actionRig.js?v=232';
 
 // Bake the cut outline in chassis coordinates once. The rigid transform is
 // updated with the visible plate. Convex hulls bridge concave cutouts.

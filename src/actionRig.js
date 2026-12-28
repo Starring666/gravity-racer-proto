@@ -1,5 +1,5 @@
 import {actionId,sliding,continuous} from './actionData.js?v=225';
-import {framesFor,location,sheetKey} from './jointData.js?v=225';
+import {framesFor,location,sheetKey} from './jointData.js?v=232';
 
 // Derive a mount from the actual cut outline, including on a reflected blank.
 export function withActions(build){

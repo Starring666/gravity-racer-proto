@@ -1,7 +1,7 @@
 import {effectivePower} from './deployment.js?v=228';
 import {Vector3} from 'three';
 import {probes} from './undertray.js?v=227';
-import {pulse} from './actionRig.js?v=225';
+import {pulse} from './actionRig.js?v=232';
 
 // Guardrails are analytical, not part of the road collision mesh. Follow
 // the cut outline and the joint transform rather than the original chassis.

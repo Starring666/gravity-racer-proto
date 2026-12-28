@@ -1,5 +1,5 @@
-import {copyLinks} from './jointData.js?v=225';
-import {copySheets,resolveSheet} from './sheetData.js?v=225';
+import {copyLinks} from './jointData.js?v=232';
+import {copySheets,resolveSheet} from './sheetData.js?v=232';
 /**
  * Engineering Workbench v2.0 — Complete Physical Chassis Bay, Undercarriage Mechanics & Custom External Fabrication
  * Shared by src/workbench.js, src/car.js, and src/main.js. Zero Three.js or DOM dependencies!
@@ -582,8 +582,6 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
 
   // Resolve Phase 3 External Fabricated Parts (real mass, real lever arm, real aero & wall physics!)
   const resolvedExternals = [];
-  let aeroDragDelta = 0;
-  let aeroDownforceCoef = 0;
   let totalRollerCount = 0;
   let paddleCount = 0;
   let magnetStrength = 0;
@@ -613,24 +611,12 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
       stiffness: mat.stiffness || 1.0,
     };
 
-    if (ext.type === 'aero_blade') {
-      const rad = (ext.aoaDeg * Math.PI) / 180;
-      const area = ext.span * ext.chord;
-      // Lift/downforce coef peaks near 32°, induced drag grows with sin^2(aoa)
-      item.downforceCoef = area * Math.sin(2 * rad) * 0.145 * (mat.stiffness || 1.0);
-      item.dragDelta = area * (0.04 + Math.sin(rad) * Math.sin(rad) * 0.48);
-      aeroDownforceCoef += item.downforceCoef;
-      aeroDragDelta += item.dragDelta;
-    } else if (ext.type === 'spring_paddle') {
+    if (ext.type === 'spring_paddle') {
       paddleCount++;
-      item.dragDelta = (.018+(ext.length-.35)*.065)*paddleArea(ext);
       item.impulsePower = Math.sin(ext.angleDeg*Math.PI/180)/.53 * Math.sqrt(paddleArea(ext)) * (26 + ext.length * 42) * (0.65 + ext.preload * 0.28) * (mat.stiffness || 1.0);
-      aeroDragDelta += item.dragDelta;
     } else if (ext.type === 'guide_roller') {
       totalRollerCount++;
       item.downthrustTan = Math.tan(((ext.downthrustDeg || 0) * Math.PI) / 180);
-      item.dragDelta = 0.006;
-      aeroDragDelta += item.dragDelta;
     } else if (ext.type === 'under_magnet') {
       const gap = Math.max(1.0, ext.gapMm || 2.0);
       item.magPull = (ext.count || 2) * (46.0 / Math.pow(gap, 1.45));
@@ -650,8 +636,6 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
       item.rapierMass=item.grams*GRAMS_TO_RAPIER_MASS;
       externalGrams+=item.grams;
       sumMX+=item.grams*item.x;sumMY+=item.grams*item.y;sumMZ+=item.grams*item.z;
-      aeroDragDelta+=item.dragDelta;
-      aeroDownforceCoef+=item.downforceCoef;
       resolvedExternals.push(item);
     }
   }
@@ -717,8 +701,6 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
     avgRollDragMult,
     avgRotInertiaMult,
     railSteerDeg,
-    aeroDragDelta,
-    aeroDownforceCoef,
     totalRollerCount,
     paddleCount,
     magnetStrength,

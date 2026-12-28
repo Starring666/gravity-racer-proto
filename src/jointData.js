@@ -1,4 +1,4 @@
-import {resolveSheet} from './sheetData.js?v=225';
+import {resolveSheet} from './sheetData.js?v=232';
 
 export const MAX_LINKS=24;
 export const jointNames={hinge:'转轴',slide:'滑轨',spring:'弹簧',rod:'连杆',bearing:'轴承',fixed:'固接'};

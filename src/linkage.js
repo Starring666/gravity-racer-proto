@@ -1,6 +1,6 @@
-import {withActions,actuator,pulse,drive} from './actionRig.js?v=225';
+import {withActions,actuator,pulse,drive} from './actionRig.js?v=232';
 import {Vector3 as V,Quaternion as Q} from 'three';
-import {framesFor,location,primary} from './jointData.js?v=225';
+import {framesFor,location,primary} from './jointData.js?v=232';
 
 const clamp=(x,m)=>Math.max(-m,Math.min(m,x));
 const identity={rot:new Q(),pos:new V()};
@@ -21,7 +21,7 @@ export function linkage(build,bindings){
     const axis=a=>new V(a[0],a[1],part.mirror?-a[2]:a[2]);
     const n=axis(part.n);
     const area=part.area??part.grams/(part.sheet.thick*2.21**3*binding.density);
-    nodes.set(key,{...binding,key,center,area,n,restDrag:part.dragDelta,mesh,
+    nodes.set(key,{...binding,key,center,area,n,mesh,
       pos:new V(),rot:new Q(),world:new V(),path:[]});
   }
   const point=e=>new V(...location(e,frames));

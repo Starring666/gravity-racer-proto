@@ -1,20 +1,20 @@
-import {bodyGrid,makeAero} from './aero.js?v=231';
+import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment} from './deployment.js?v=228';
-import {panelRail} from './panelRail.js?v=228';
+import {panelRail} from './panelRail.js?v=232';
 import {makeUndertray} from './undertray.js?v=227';
 import {hasActionDoor} from './actionData.js?v=225';
-import {plateCollider,contactSensors} from './actionContact.js?v=228';
+import {plateCollider,contactSensors} from './actionContact.js?v=232';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=228';
-import {sheetMesh} from './sheetMesh.js?v=225';
+import {mechanism} from './mechanism.js?v=232';
+import {sheetMesh} from './sheetMesh.js?v=232';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
-import { WHEELS, MODS } from './parts.js?v=223';
+import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=225';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=225';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=232';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=232';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1397,14 +1397,6 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
     if (pz > bands[bi].maxZ) { bands[bi].maxZ = pz; bands[bi].maxZX = px; }
   }
 
-  // Estimate end bluntness once from the outer sixth of each end.
-  // The calibrated nose-first drag stays unchanged. This is not CFD.
-  const fullness = b => {
-    if (!Number.isFinite(b.minZ)) return 0;
-    return (b.maxZ-b.minZ)/width * (b.top-minY)/height;
-  };
-  const reverseDrag = 1 + THREE.MathUtils.clamp(
-    .48*(fullness(bands[0])-fullness(bands[bandCount-1])), -.3, .45);
   const cornerOffsets = [];
   for (const b of bands) {
     if (isFinite(b.minZ) && isFinite(b.maxZ)) {
@@ -1464,7 +1456,7 @@ export function extractCarPhysicsProfile(rootGroup, wheelSpec, options = {}) {
   const baseIy = Math.max(1.2, (3.6 / 12) * (length * length + width * width) * 0.45);
 
   return {
-    length, width, height, centerX, centerZ, minY, maxY, reverseDrag,
+    length, width, height, centerX, centerZ, minY, maxY,
     cornerOffsets,
     skidPts,
     wheelAnchors,
@@ -1490,7 +1482,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     id && id !== 'none' && MODS[id] && !(id === 'doors' && customDoor)).slice(0, 3);
   let activeMods = compatibleMods(Array.isArray(config.mods) ? config.mods : [config.mod]);
   const hasMod = id => activeMods.includes(id);
-  let totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
   let nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
   let curWeightMass = config.weightMass;
   let curComX = config.comX;
@@ -1530,7 +1521,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const { cornerOffsets, skidPts, wheelAnchors, baseIy, mainColSpec, cabinColSpec } = profile;
   if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
-  const shellGrid=facet ? null : bodyGrid(profileRoot);
+  const shellParts=facet ? [] : rootGroup.children.slice();
   let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
@@ -1751,7 +1742,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
   const wing = new THREE.Mesh(makeBeveledBox(0.36, 0.065, 1.68, 0.018), paintMat);
   wing.position.set(-1.46, 0.76, 0);
-  wing.rotation.z = 0.14;
+  wing.rotation.z = -0.14; // Low leading edge, raised trailing edge.
   wing.castShadow = true;
   spoilerGroup.add(wing);
   rootGroup.add(spoilerGroup);
@@ -1833,13 +1824,17 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       modVisuals.piston.visible = hasMod('spring');
       modVisuals.piston.position.x = -1.74;
     }
+    if(facet){
+      const floor=-wheelSpec.radius-wheelSpec.restLen*.65;
+      soapPlate.position.y=floor+.06;
+      magnetBar.position.y=floor+.07;
+    }
     if (modVisuals.soapPlate) modVisuals.soapPlate.visible = hasMod('soap');
     if (modVisuals.magnetBar) modVisuals.magnetBar.visible = hasMod('magnet');
     if (modVisuals.doorsGroup) modVisuals.doorsGroup.visible = false;
   }
   syncModVisualsVisibility();
-  // Measure the closed body. The movable ballast and pop-out door props
-  // can protrude through imported shells whose local origin is at the floor.
+  // The tunnel opens the same doors that deploy on track.
   const tunnelDoors=[];
   if (options.windTunnel) {
     ingot.visible = doorsGroup.visible = false;
@@ -1850,9 +1845,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if(!actionDoor)for(const {pivot,side,ext} of wbPaddleVisuals){
       const angle=(ext.angleDeg||32)*Math.PI/180;
       tunnelDoors.push({name:side>0?'右弹簧门':'左弹簧门',angle,set(value){pivot.rotation.y=side*(.05+value*angle)}});
-    }
-    if (facet) {
-      soapPlate.visible = magnetBar.visible = false;
     }
   }
 
@@ -2038,43 +2030,57 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       fitWheel(i,craft,new THREE.Quaternion(),0,wheel);
     }
   }
-  function importedGrid(floor){
-    const model=options.facetCar.instantiate();
-    settleImport(model.body,model.wheels,floor);
-    return bodyGrid(new THREE.Group().add(model.body,...model.wheels));
+  // Reuse the settled wheel pose in the tunnel and geometry projection.
+  const wheelIdentity=new THREE.Quaternion();
+  let belt;
+  function settleWheel(mesh,i){
+    const craft=wbPhys?.wheelCraft[i];
+    mesh.position.copy(wheelAnchors[i]);
+    mesh.position.y=belt+mountedSizes[i].radius*(craft?.diameterScale??1)+(craft?.liftUnits||0);
+    fitWheel(i,craft,wheelIdentity,0,mesh);
   }
-  const panels=wbPhys?.resolvedExternals||[];
-  const projection=makeAero(shellGrid,rootGroup,panels,mechanismRig,aeroMeshes,doorsGroup,
-    [...doorPivots,...wbPaddleVisuals].map(d=>d.pivot),facet ? importedGrid : null);
-  projection(mountedSizes,wheelAnchors,wbPhys?.wheelCraft,wheelSpec,hasMod('doors'));
-  const aero={loads:new Float64Array(panels.length)};
-  function measureAero(v) {
-    const data=projection(mountedSizes,wheelAnchors,wbPhys?.wheelCraft,wheelSpec,hasMod('doors'));
-    const [area,pressure,x,y,z]=data;
-    // Match the stock F40 reference (0.0055) without flattening shape differences.
-    const k=.6125*1.735*pressure*wheelSpec.airMult*totalModAirMult;
-    const q=Math.max(0,v)**2,m=cachedTotalMass;
-    const com=body.localCom();
-    aero.area=area;aero.cd=k/(.6125*Math.max(.00001,area));aero.dragK=k;
-    aero.x=x;aero.y=y-profile.minY;aero.z=z-profile.centerZ;
-    // Trim the stock chassis. Bound pressure moments for the arcade chassis.
-    aero.yaw=Math.max(-m*3,Math.min(m*3,-(z-profile.centerZ)*k*q));
-    aero.pitchDrag=Math.max(-m*3,Math.min(m*3,(y-profile.minY-profile.height*.42)*k*q));
-    aero.wing=hasMod('spoiler')?Math.min(m*38,MODS.spoiler.downforce*q):0;
-    let down=aero.wing,pitch=-aero.pitchDrag;
-    for(let i=0;i<panels.length;i++){
-      const p=panels[i],node=p.sheet&&mechanismRig?.nodes.get(p.sheet.id+':'+p.mirror);
-      const load=aero.loads[i]=Math.max(-m*24,Math.min(m*24,data[5+i]*q));
-      down+=load;
-      const arm=node?_aeroCenter.copy(node.center).applyQuaternion(node.rot).add(node.pos).x:p.x;
-      pitch+=(arm-com.x)*load;
+  function buildProjection(draw,align){
+    belt=-(wheelSpec.radius+wheelSpec.restLen*.65);
+    if(!facet)belt+=wheelAnchors[0].y-(wbPhys?.wheelCraft[0].liftUnits||0);
+    align(belt);
+    if(facet){
+      const model=options.facetCar.instantiate();
+      settleImport(model.body,model.wheels,belt);
+      draw(model.body);
+      for(const wheel of model.wheels)draw(wheel);
+    }else{
+      for(const piece of shellParts)draw(piece);
+      for(let i=0;i<4;i++){
+        const mesh=wheelMeshes[i].clone();
+        settleWheel(mesh,i);
+        draw(mesh);
+      }
     }
-    aero.down=down;aero.pitch=pitch;
-    aero.front=(pitch+(com.x-wheelAnchors[2].x)*down)/(wheelAnchors[0].x-wheelAnchors[2].x);
-    aero.rear=down-aero.front;
+    for(const part of [spoilerGroup,soapPlate,magnetBar])if(part.visible)draw(part);
+    return belt;
+  }
+  const projection=makeAero({
+    build:buildProjection,rig:mechanismRig,doors:doorsGroup,paddles:wbPaddleVisuals,ice:iceMesh,piston:pistonGroup,
+    panels:[...linkedParts,...Array.from(aeroMeshes,([part,mesh])=>({part,mesh}))]
+  });
+  projection.read();
+  const aero={};
+  function measureAero(v,groundFactor=1,pressureFactor=1,airspeed=Math.abs(v)) {
+    const data=projection.read(),sign=v<0?-1:1,i=sign<0?1+STRIDE:1;
+    const k=.6125*data[i],q=.6125*v*v*pressureFactor;
+    const com=body.localCom();
+    aero.area=data[0];aero.cd=data[i]/Math.max(.00001,data[0]);aero.dragK=k;
+    aero.x=data[i+1];aero.y=data[i+2]-belt;aero.z=data[i+3]-profile.centerZ;
+    aero.drag=k*airspeed*airspeed*pressureFactor;
+    const drag=sign*q*data[i];
+    aero.yaw=-(data[i+3]-com.z)*drag;
+    aero.down=(data[i+4]+groundFactor*data[i+7])*q;
+    aero.pitch=(data[i+5]+groundFactor*data[i+8])*q-com.x*aero.down-(data[i+2]-com.y)*drag;
+    aero.roll=(data[i+6]+groundFactor*data[i+9])*q-com.z*aero.down;
+    aero.front=(aero.pitch+(com.x-wheelAnchors[2].x)*aero.down)/(wheelAnchors[0].x-wheelAnchors[2].x);
+    aero.rear=aero.down-aero.front;
     return aero;
   }
-  const _aeroCenter=new THREE.Vector3();
   // Local X is forward. Positive toe points inward and positive camber
   // tilts the top outward. Roll is last so neither setting spins with the rim.
   function fitWheel(i, craft, rotation, spin=0, wheel=wheelMeshes[i]) {
@@ -2236,7 +2242,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
     if (Array.isArray(setup.mods)) {
       activeMods = compatibleMods(setup.mods);
-      totalModAirMult = activeMods.reduce((acc, id) => acc * (MODS[id].airMult || 1.0), 1.0);
       nonIceModMass = activeMods.reduce((acc, id) => acc + (id === 'ice' ? 0 : (MODS[id].extraMass || 0)), 0);
       isSoap = hasMod('soap');
       chassisFriction = isSoap ? 0.001 : 0.008;
@@ -2260,6 +2265,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     springOriginTime = curRaceTime || 0;
     if (springRefObj && hasMod('spring')) springRefObj.fired = false;
     syncModVisualsVisibility();
+    projection.reset();
   }
 
   // F1 Tire Wear & 2-Lane Multi-Box Pit Lane State Machine
@@ -2271,7 +2277,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let pitStopTimer = 0;      // countdown while serviced in Pit Box
   let pitPhaseTimer = 0;     // safety watchdog so a car can NEVER hang in any pit phase!
   let pitHoldTimer = 0;      // F1 Safe Release lollipop hold timer (max 0.40s so it never stalls!)
-  let cleanAirTime = 0;      // 连续干净空气计时 (0..8s 省胎 -20%->-30%；8..16s 满额后再持续 8s 激活微幅速度加成；进脏空气 5x 速回落)
+  let cleanAirTime = 0; // tyre cooling only
   // 刀锋轮(ceramic)=软胎高耐磨消耗(1.35x)，大脚轮(monster)=硬胎超耐用(0.65x)，标准胎=中性(1.0x)
   let compoundWearRate = config.wheel === 'ceramic' ? 1.35 : config.wheel === 'monster' ? 0.65 : 1.0;
 
@@ -2590,7 +2596,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     // 3. Four-Wheel Independent Smooth Analytical Spline Suspension (zero trimesh polygon seam stutter!)
     const wearLoss = tyreSeverity(tireWear);
-    let groundedCount = 0;
+    let groundedCount = 0, groundProximity = 0;
     const comW = body.worldCom();
     comVec.set(comW.x, comW.y, comW.z);
     const excludeDynFlag = RAPIER.QueryFilterFlags ? RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC : 4;
@@ -2615,6 +2621,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const wPitExtra = (pitState !== 'none' && trackSpline.getPitExtraWidth) ? trackSpline.getPitExtraWidth(wFr.s) : 0;
           if (latW >= -wHW - 0.18 && latW <= wHW + wPitExtra + 0.18 && cosTilt >= 0.35 && hW > -0.45) {
             const dRay = hW / cosTilt;
+            // Fade floor suction continuously across crests and jumps.
+            // A deliberately lifted wheel does not raise the chassis.
+            const lift=wbPhys?.wheelCraft[i].liftUnits||0;
+            const separation=dRay-lift-wheelSpec.radius-wheelSpec.restLen*.65;
+            groundProximity+=.25*THREE.MathUtils.clamp(1-separation/.28,0,1);
             if (dRay <= maxRay) {
               hasHit = true;
               toi = Math.max(0.01, dRay);
@@ -3044,40 +3055,28 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     if (speed > 0.05) {
-      // 腾空渐进式高速风阻：速度越快、滞空空气阻力呈高次幂暴增（着地时严格为 1.0 不受影响），
-      // 低速短跳依然轻盈，180+ km/h 高速起跳不再恐怖滞空飞超远！
-      const airGroundMult = groundedCount === 0
-        ? (2.5 + Math.pow(speed / 28.0, 2.0) * 3.5)
-        : 1.0;
-      measureAero(along);
-      // Blend continuously through sideways motion; never flip the drag force.
-      const rearExposure = Math.max(0, -along / speed);
-      const directionDrag = 1 + (profile.reverseDrag - 1) * rearExposure ** 2;
-      const cAir = directionDrag * aero.dragK * airGroundMult;
-      effDraftFactor = draftFactor;
-      // 尾流减阻（最高降低 32% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
-      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h）
-      const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
-        ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
-        : 0.0;
-      const dragMult = (1.0 - maxDragReduction * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
+      effDraftFactor=draftFactor;
+      const dragMult=1-maxDragReduction*effDraftFactor;
+      // Slipstream changes dynamic pressure for the whole vehicle.
+      const proximity=trackSpline&&trackFrame&&trackHalfWidth ? groundProximity : groundedCount*.25;
+      measureAero(along,proximity,dragMult,speed);
       const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLoss * wearLoss * mass * 4.2) : 0;
-      const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult + wearScrubF);
+      const fDrag = Math.min(mass * 300, aero.drag + wearScrubF);
       body.addForce(
         { x: (-vLin.x / speed) * fDrag, y: (-vLin.y / speed) * fDrag, z: (-vLin.z / speed) * fDrag },
         true
       );
 
-      if(along>1){
-        _tmpVecA.copy(upW).multiplyScalar(aero.yaw).addScaledVector(rightW,aero.pitchDrag);
-        body.addTorque(_tmpVecA.multiplyScalar(dragMult),true);
-      }
-      if (cleanAirSpeedBonus > 0.01) {
-        const flowF = travelEnd * mass * 1.70 * cleanAirSpeedBonus;
-        body.addForce(
-          { x: fwdW.x * flowF, y: fwdW.y * flowF, z: fwdW.z * flowF },
-          true
-        );
+      // Normal force is perpendicular to travel. The pressure integrals
+      // already include the lever arms, including opposing axle loads.
+      fwdProj.copy(vLin).divideScalar(speed);
+      rightProj.copy(upW).negate();
+      rightProj.addScaledVector(fwdProj,-rightProj.dot(fwdProj));
+      if(rightProj.lengthSq()>1e-5){
+        body.addForce(rightProj.normalize().multiplyScalar(aero.down),true);
+        _tmpVecA.copy(upW).multiplyScalar(aero.yaw)
+          .addScaledVector(rightW,-aero.pitch).addScaledVector(fwdW,aero.roll);
+        body.addTorque(_tmpVecA,true);
       }
 
       if (effDraftFactor > 0) {
@@ -3094,7 +3093,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const yawRate = vAng.dot(upW);
         const wearStabMult = 1.0 - wearLoss * 0.55;
         const aeroYawTorque = THREE.MathUtils.clamp(
-          (-travelEnd * velLat * speed * 0.42 - yawRate * 3.8) * (hasMod('spoiler') ? 1.5 : 1.0) * wearStabMult,
+          (-travelEnd * velLat * speed * 0.42 - yawRate * 3.8) * wearStabMult,
           -45,
           45
         );
@@ -3137,56 +3136,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             },
             true
           );
-        }
-      }
-    }
-
-    // 5. Spoiler Downforce & Mid-Air Stabilization
-    // 严格遵守空气动力学定律：下压力方向必须垂直于速度向量 vLin（绝不做正功！彻底根治腾空抬头时尾翼变“火箭推进器”越飞越快的严重 Bug！）
-    if (hasMod('spoiler') && speed > 1.0) {
-      const df = aero.wing;
-      if (df > 0.1) {
-        fwdProj.copy(vLin).divideScalar(speed);
-        rightProj.copy(upW).negate();
-        // 剥离任何沿速度方向的分量，保证下压力严格垂直于气流、永远不会凭空加速！
-        rightProj.addScaledVector(fwdProj, -rightProj.dot(fwdProj));
-        if (rightProj.lengthSq() > 1e-4) {
-          rightProj.normalize();
-          body.addForce({ x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df }, true);
-        }
-      }
-      if (groundedCount === 0) {
-        body.setAngvel(
-          {
-            x: av.x * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
-            y: av.y * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
-            z: av.z * Math.max(0, 1 - MODS.spoiler.pitchStab * dt),
-          },
-          true
-        );
-      }
-    }
-
-    // 5b. Phase 3 Custom Bent Aero Blades (front lip splitter & rear deck wing with real lever-arm pitch torque!)
-    if (panels.length && speed > 1.5) {
-      fwdProj.copy(vLin).divideScalar(speed);
-      rightProj.copy(upW).negate();
-      rightProj.addScaledVector(fwdProj, -rightProj.dot(fwdProj));
-      if (rightProj.lengthSq() > 1e-4) {
-        rightProj.normalize();
-        for (let i=0;i<panels.length;i++) {
-          const re=panels[i],df=aero.loads[i];
-          if (Math.abs(df) > 1e-6) {
-            _tmpVecA.set(re.x, re.y, re.z).applyQuaternion(qThree).add(pThree);
-            // As the lip flexes, move its load inboard instead of driving the
-            // nose deeper into the road. Preserve the total aerodynamic force.
-            if (skim && re.scrape && df>0) _tmpVecA.lerp(comVec,.8*re.scrape);
-            body.addForceAtPoint(
-              { x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df },
-              { x: _tmpVecA.x, y: _tmpVecA.y, z: _tmpVecA.z },
-              true
-            );
-          }
         }
       }
     }
@@ -3454,11 +3403,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           // 轻蹭墙约 +40%，高速重压墙约 +120%，被旁车死死夹在墙上最高 +270%（纯胎耗惩罚，零减速影响！）
           wallPenalty = 0.35 + Math.min(2.75, wallPressure) * 0.85;
         }
-        // 连续干净空气两阶段充能：
-        // 阶段 1 (0..8s)：省胎从 -20% 平滑加深至 -30%；
-        // 阶段 2 (8..16s)：满 -30% 后再持续 8s，激活微幅干净空气速度加成；一旦进脏空气以 5x 速度回落！
+        // 干净空气只影响轮胎磨损，8 秒达到最大省胎效果。
         if (draftFactor < 0.05) {
-          cleanAirTime = Math.min(16.0, cleanAirTime + dt);
+          cleanAirTime = Math.min(8.0, cleanAirTime + dt);
         } else {
           cleanAirTime = Math.max(0.0, cleanAirTime - dt * 5.0);
         }
@@ -3580,7 +3527,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
             if (pitStopTimer <= 0) {
               tireWear = 1.0;       // 换上 100% 全新轮胎！
-              cleanAirTime = 0;     // 进站换胎后重置干净空气散热与节奏增益，出站重新累计！
+              cleanAirTime = 0;     // 进站换胎后重置干净空气散热
               pitRequested = false; // 清除进站预约
               pitStopTimer = 0;
               // 若开启了进站预配（仅换胎 0s 加时 / 改配重或改装件 +1.0s），在此瞬间热切换（零 WASM 碰撞体增删！）
@@ -3802,9 +3749,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   }
 
   syncPose(1.0);
-  if(options.windTunnel&&facet){
-    settleImport(facet.body,wheelMeshes,-rideH);
-    for(const wheel of wheelMeshes)wheel.position.y+=rideH;
+  if(options.windTunnel){
+    rootGroup.position.y=-belt;
+    if(facet)settleImport(facet.body,wheelMeshes,belt);
+    else wheelMeshes.forEach(settleWheel);
+    for(const wheel of wheelMeshes)wheel.position.y-=belt;
   }
 
   return {
@@ -3864,10 +3813,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       return f;
     },
     getMass: () => cachedTotalMass,
-    clearCleanAirStage2() {
-      // 只要与其他车辆发生任意碰撞（追尾/被追尾/侧碰），立即清除干净空气二阶段节奏增益，需重新连续跑满 8 秒才能再次激活！
-      if (cleanAirTime > 8.0) cleanAirTime = 8.0;
-    },
     retireVisualAndSleep() {
       // DNF 时仅隐藏 3D 模型并休眠禁用刚体，不在比赛过程中调用 world.removeRigidBody 破坏 Rapier WASM 内部 Arena！
       rootGroup.visible = false;
@@ -3965,12 +3910,6 @@ export function resolveCarPairSeparation(carA, carB, trackSpline, trackHw, sHint
   const absT = Math.abs(dT);
   const minLat = halfWA + halfWB + 0.04;
   const absR = Math.abs(dR);
-
-  // 任意车体接触碰撞检测（含追尾、被追尾、并排侧碰、角点剐蹭）：一旦发生碰撞，双方立即清除干净空气二阶段提速状态！
-  if (absT < halfLA + halfLB + 0.06 && absR < halfWA + halfWB + 0.06) {
-    if (carA.clearCleanAirStage2) carA.clearCleanAirStage2();
-    if (carB.clearCleanAirStage2) carB.clearCleanAirStage2();
-  }
 
   if (Math.abs(dU) > 0.76) return;
   if (absT >= minLong) return;

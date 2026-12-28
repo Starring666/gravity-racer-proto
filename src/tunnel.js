@@ -1,10 +1,9 @@
-import { createView } from './tunnelView.js?v=231';
+import { createView } from './tunnelView.js?v=232';
 import { createFlow, drawShell } from './tunnelFlow.js?v=183';
-import { WHEELS } from './parts.js?v=223';
+import { WHEELS } from './parts.js?v=232';
 import { compounds } from './compounds.js?v=182';
 
 const $ = id => document.getElementById('wt-'+id);
-const drag = (test,speed) => .5*1.225*test.cd*test.area*(speed/3.6)**2;
 function fill(input) {
   input.style.setProperty('--p',100*(input.value-input.min)/(input.max-input.min)+'%');
 }
@@ -98,8 +97,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
   function readings() {
     $('speed').textContent=speed;
     fill($('wind'));
-    const d=drag(test,speed);
-    const {down,front,rear,pitch,yaw,y:cpHeight,z}=test.measureAero(speed/3.6);
+    const {drag:d,down,front,rear,pitch,yaw,y:cpHeight,z}=test.measureAero(speed/3.6);
     for(const [id,n] of Object.entries({front,rear,pitch,yaw})){
       const moment=id==='pitch'||id==='yaw';
       $(id).textContent=(moment?n*.1:n).toFixed(2)+(moment?' N·m':' N');
@@ -113,13 +111,13 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       $(key).textContent=Math.round(test.size[axis]*100);
     }
     const f=speed/300;
-    const factor=test.area*test.cd/Math.max(.00001,baseline.area*baseline.cd);
+    const factor=test.dragK/Math.max(.00001,baseline.dragK);
     const x=4+192*f, y=51-46*f*f*Math.min(1,factor);
     $('curve').previousElementSibling.setAttribute('d','M4 51 Q100 51 196 '+(51-46/Math.max(1,factor)));
     $('curve').setAttribute('d','M4 51 Q'+(4+96*f)+' 51 '+x+' '+y);
     $('point').setAttribute('cx',x);
     $('point').setAttribute('cy',y);
-    const diff=d-drag(baseline,speed);
+    const diff=d-baseline.dragK*(speed/3.6)**2;
     $('delta').textContent='阻力 '+(diff>0?'+':'')+diff.toFixed(2)+' N';
     $('compare').title='与进入风洞时的 '+baseline.name+' 在相同风速下对比';
     if ($('power')) $('power').textContent=(d*speed/3.6).toFixed(1)+' W';
@@ -140,7 +138,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
     test=view.measure(cfg,$('model'),values,speed);
     poseReadout();
     if (locked && live[slot]) test.mass=live[slot].getMass();
-    if (!baseline) baseline={cd:test.cd,area:test.area,name:$('car').textContent};
+    if (!baseline) baseline={dragK:test.dragK,name:$('car').textContent};
     flow=createFlow($('flow'),test);
     refreshShell();
     readings();
@@ -246,7 +244,7 @@ export function createTunnel({renderer,cars,configs,model,finish}) {
       const wing=cfg.mods.includes('spoiler');
       const limit=!wing && cfg.mods.length>=3;
       settings.innerHTML='<button class="wt-switch" role="switch" aria-checked="'+wing+'">GT 尾翼<i></i></button>'+
-        '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'下压力包含工坊翼面与 GT 尾翼。')+'</small>'+
+        '<small>'+(limit?'改装位已满，请先在车库卸下一个配件。':'整车几何估算，正值为下压力，负值为升力。')+'</small>'+
         '<div class="wt-row">阻力功率<output id="wt-power"></output></div>'+
         '<small>同风速下，阻力取决于 Cd 与迎风面积的乘积。尺寸为 1∶10 模型值。</small>';
       settings.firstChild.disabled=locked || limit;

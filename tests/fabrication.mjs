@@ -24,7 +24,7 @@ const vertical=resolveSheet(p);
 close(vertical.y,p.at[1]+p.width/2);
 close(vertical.z,p.at[2]+p.thick*.48);
 p.bend=0;p.tilt=30;
-assert.ok(resolveSheet(p).dragDelta>base.dragDelta);
+assert.ok(Math.abs(resolveSheet(p).n[0])>Math.abs(base.n[0]));
 p.mirror=true;
 const build=cloneWorkbenchBuild({parts:[],sheets:[p]});
 const phys=computeBuildPhysics(build);

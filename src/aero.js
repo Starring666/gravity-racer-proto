@@ -1,181 +1,245 @@
-import {Vector3 as V,Vector2,ShapeUtils,Matrix4} from 'three';
-import {probes} from './undertray.js?v=227';
+import {Matrix4, Vector3} from 'three';
 
-// Orthographic pressure estimate in chassis space (+X forward). One first
-// and last surface per ray. Simulation lengths use a 1:10 display scale.
-const W=160,H=96,S=32,N=W*H,cell=.01/S**2;
+// Orthographic pressure model. X is forward, Y up, Z right. All meshes
+// enter the same two depth buffers. Internal faces never earn extra load.
+const W=144,H=88,S=32, P=24,L=128,B=108;
+const area=.01/(S*S), planArea=.01/(P*P); // 1:10 model, square metres
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+function projection(w,h,scale,origin){
+  const layer=()=>new Float32Array(w*h);
+  return {w,h,scale,origin,left:w,right:-1,top:-1,bottom:h,near:layer().fill(-Infinity),far:layer().fill(Infinity),
+    upper:layer(),lower:layer()};
+}
 function grid(){
-  return {front:new Float32Array(N).fill(-Infinity),back:new Float32Array(N).fill(Infinity),
-    slope:new Float32Array(N),tail:new Float32Array(N),owner:new Int16Array(N),exit:new Int16Array(N)};
+  return [projection(W,H,S,S),projection(B,L,P,L/2)];
 }
-function triangle(g,a,b,c,id){
-  const u=b.z-a.z,v=b.y-a.y,r=c.z-a.z,t=c.y-a.y,d=u*t-v*r;
-  if(Math.abs(d)<1e-9)return;
-  const dz=((b.x-a.x)*t-(c.x-a.x)*v)/d,dy=((c.x-a.x)*u-(b.x-a.x)*r)/d;
-  const pressure=1/(1+dz*dz+dy*dy);
-  const left=Math.max(0,Math.ceil(Math.min(a.z,b.z,c.z)*S+W/2-.5));
-  const right=Math.min(W-1,Math.floor(Math.max(a.z,b.z,c.z)*S+W/2-.5));
-  const top=Math.min(H-1,Math.floor(Math.max(a.y,b.y,c.y)*S+S-.5));
-  for(let j=Math.max(0,Math.ceil(Math.min(a.y,b.y,c.y)*S+S-.5));j<=top;j++){
-    const y=(j+.5)/S-1-a.y;
+function raster(g,az,ay,ax,bz,by,bx,cz,cy,cx,plan){
+  const u=bz-az,v=by-ay,r=cz-az,t=cy-ay,d=u*t-v*r;
+  if(Math.abs(d)<1e-10)return;
+  const dz=((bx-ax)*t-(cx-ax)*v)/d,dy=((cx-ax)*u-(bx-ax)*r)/d;
+  // Front view stores nx². Plan view stores signed nx*ny, independent
+  // of vertex winding (including negatively scaled mirrored panels).
+  const pressure=(plan?-dy:1)/(1+dz*dz+dy*dy);
+  const {w,h,scale,origin,near,far,upper,lower}=g;
+  const left=Math.max(0,Math.ceil(Math.min(az,bz,cz)*scale+w/2-.5));
+  const right=Math.min(w-1,Math.floor(Math.max(az,bz,cz)*scale+w/2-.5));
+  if(right<left)return;
+  const top=Math.min(h-1,Math.floor(Math.max(ay,by,cy)*scale+origin-.5));
+  const bottom=Math.max(0,Math.ceil(Math.min(ay,by,cy)*scale+origin-.5));
+  if(top<bottom)return;
+  g.left=Math.min(g.left,left);g.right=Math.max(g.right,right);
+  g.bottom=Math.min(g.bottom,bottom);g.top=Math.max(g.top,top);
+  for(let j=bottom;j<=top;j++){
+    const y=(j+.5-origin)/scale-ay;
     for(let i=left;i<=right;i++){
-      const z=(i+.5-W/2)/S-a.z;
-      const h=(z*t-y*r)/d,k=(y*u-z*v)/d;
-      if(h< -1e-7||k< -1e-7||h+k>1.0000001)continue;
-      const n=j*W+i,x=a.x+dz*z+dy*y;
-      if(x>g.front[n]){g.front[n]=x;g.slope[n]=pressure;g.owner[n]=id}
-      if(x<g.back[n]){g.back[n]=x;g.tail[n]=pressure;g.exit[n]=id}
+      const z=(i+.5-w/2)/scale-az;
+      const a=(z*t-y*r)/d,b=(y*u-z*v)/d;
+      if(a< -1e-7||b< -1e-7||a+b>1.0000001)continue;
+      const n=j*w+i,x=ax+dz*z+dy*y;
+      if(x>near[n]){near[n]=x;upper[n]=pressure}
+      if(x<far[n]){far[n]=x;lower[n]=pressure}
     }
   }
 }
-function mesh(g,root,inv,id){
-  root.updateWorldMatrix(true,true);
-  const a=new V(),b=new V(),c=new V(),m=new Matrix4();
-  root.traverseVisible(o=>{
-    if(!o.isMesh)return;
-    m.multiplyMatrices(inv,o.matrixWorld);
+const a=new Vector3(),b=new Vector3(),c=new Vector3();
+// Compose chassis-local transforms without updating or inverting the
+// render scene. One reusable matrix per depth, including mirrored nodes.
+const stack=[];
+function draw(g,o,pose,parent,depth=0){
+  if(!o.visible||o.name==='CompoundBand')return;
+  const m=stack[depth]??=new Matrix4();
+  if(pose)m.compose(pose.pos,pose.rot,o.scale);
+  else{
+    if(o.matrixAutoUpdate)o.updateMatrix();
+    if(parent)m.multiplyMatrices(parent,o.matrix);
+    else m.copy(o.matrix);
+  }
+  if(o.isMesh){
     const p=o.geometry.attributes.position,index=o.geometry.index;
-    const point=(v,i)=>v.fromBufferAttribute(p,index?index.getX(i):i).applyMatrix4(m);
-    for(let i=0;i<(index||p).count-2;i+=3)triangle(g,point(a,i),point(b,i+1),point(c,i+2),id);
-  });
-}
-export function bodyGrid(root){
-  const g=grid();
-  root.updateWorldMatrix(true,false);
-  mesh(g,root,root.matrixWorld.clone().invert(),0);
-  return g;
-}
-function plate(part,rig){
-  const p=part.sheet,node=rig?.nodes.get(p.id+':'+part.mirror);
-  const points=probes(part),vertices=points.map(v=>v.clone());
-  const triangles=[];
-  for(const face of ShapeUtils.triangulateShape(p.points.map(x=>new Vector2(...x)),[])){
-    for(const h of [0,1])triangles.push(face.map(i=>2*i+h));
-  }
-  for(let i=0;i<points.length;i+=2){
-    const j=(i+2)%points.length;
-    triangles.push([i,j,i+1],[j,j+1,i+1]);
-  }
-  const normal=new V(...part.n);
-  if(part.mirror)normal.z*=-1;
-  return (g,id)=>{
-    if(node)points.forEach((v,i)=>vertices[i].copy(v).applyQuaternion(node.rot).add(node.pos));
-    for(const [a,b,c] of triangles)triangle(g,vertices[a],vertices[b],vertices[c],id);
-    const n=node?node.n.clone().applyQuaternion(node.rot):normal;
-    const area=node?.area??part.area;
-    return {lift:.012*area*n.x*n.y,projected:area*Math.abs(n.x)};
-  };
-}
-function integrate(g,ground,panels){
-  const seen=new Float32Array(panels.length+1);
-  let cells=0,drag=0,y=0,z=0,x=0;
-  const step=(f,l)=>Number.isFinite(g.front[l])?Math.min(1,Math.abs(f-g.front[l])*3):1;
-  for(let i=0;i<W;i++){
-    let bottom=true;
-    for(let j=0;j<H;j++){
-      const k=j*W+i,f=g.front[k];
-      if(!Number.isFinite(f))continue;
-      const h=(j+.5)/S-1;
-      if(h<ground)continue;
-      const edge=(step(f,k-1)+step(f,k+1)+step(f,k-W)+step(f,k+W))*.25;
-      const gap=bottom?Math.min(1,(h-ground)/.24):0;
-      // Pressure, abrupt steps, blunt wake and air admitted under the nose.
-      const w=.22+.44*g.slope[k]+.18*edge+.09*g.tail[k]+gap*.85;
-      bottom=false;cells++;
-      drag+=w;x+=w*f;y+=w*h;z+=w*(i+.5-W/2)/S;
-      seen[g.owner[k]]++;
-      if(g.exit[k]!==g.owner[k])seen[g.exit[k]]+=.32;
+    for(let i=0;i<(index||p).count-2;i+=3){
+      a.fromBufferAttribute(p,index?index.getX(i):i).applyMatrix4(m);
+      b.fromBufferAttribute(p,index?index.getX(i+1):i+1).applyMatrix4(m);
+      c.fromBufferAttribute(p,index?index.getX(i+2):i+2).applyMatrix4(m);
+      raster(g[0],a.z,a.y,a.x,b.z,b.y,b.x,c.z,c.y,c.x,false);
+      raster(g[1],a.z,a.x,a.y,b.z,b.x,b.y,c.z,c.x,c.y,true);
     }
   }
-  const loads=panels.map(({lift,projected},i)=>lift*Math.min(1,seen[i+1]/Math.max(1,projected*S*S)));
-  return [cells*cell,drag*cell,x/(drag||1),y/(drag||1),z/(drag||1),...loads];
+  for(const child of o.children)draw(g,child,null,m,depth+1);
 }
 
-// Cache joint-space samples. Interpolate over a simplex so n independent
-// controls need at most n+1 samples, including synchronized mirrored pairs.
-export function makeAero(base,root,parts,rig,extras,doors,angles,importedGrid=null){
-  const g=grid(),cache=new Map(),inv=new Matrix4();
-  const draws=parts.map(p=>p.sheet?plate(p,rig):(g,id)=>{
-    const obj=extras.get(p);
-    if(obj)mesh(g,obj,inv,id);
-    return {lift:p.downforceCoef||0,projected:(p.span||0)*(p.chord||0)*Math.abs(Math.sin((p.aoaDeg||0)*Math.PI/180))};
-  });
-  const joints=rig?.joints||[];
-  const axes=[...joints.map(j=>[j,'q',j.slide ? .04 : Math.PI/24]),...angles.map(o=>[o.rotation,'y',Math.PI/24])];
-  let last=null,result,setup,ground,show;
-  // Common case: a mirrored pair driven by a single actuator.
-  // Warm its first samples while fitting the car, outside the race tick.
-  const warm=joints.length>0&&joints.every(j=>j.motor?.id&&j.motor.id===joints[0].motor.id);
-  function sample(coords){
-    const key=coords.join(',');
-    if(cache.has(key))return cache.get(key);
-    axes.forEach(([o,k,s],i)=>o[k]=coords[i]*s);
-    rig?.samplePose();
-    for(const k in base)g[k].set(base[k]);
-    if(extras.size||show){
-      root.updateWorldMatrix(true,false);
-      inv.copy(root.matrixWorld).invert();
-      // The retracted assembly is inside the shell. Base this decision on
-      // the sampled angle, independent of the current rendered frame.
-      if(show&&doors.children.some(p=>p.rotation.y!==0))mesh(g,doors,inv,0);
+// Each direction stores drag area, drag centre, signed normal load area
+// and first moments, then the near-ground part and its moments separately.
+export const STRIDE=10;
+function step(depth,k,f){
+  return Number.isFinite(depth[k])?Math.min(1,Math.abs(f-depth[k])*3):1;
+}
+function integrate([face,plan],ground){
+  const data=new Float64Array(1+2*STRIDE);
+  const {near,far,upper,lower}=face;
+  for(let dir=0;dir<2;dir++){
+    const off=1+dir*STRIDE,sign=dir?-1:1;
+    const inlet=dir?far:near,nose=dir?lower:upper,tail=dir?upper:lower;
+    let drag=0,x=0,y=0,z=0;
+    for(let i=face.left;i<=face.right;i++){
+      const lateral=(i+.5-W/2)/S;
+      let bottom=true;
+      for(let j=face.bottom;j<=face.top;j++){
+        const k=j*W+i,f=inlet[k];
+        if(!Number.isFinite(f))continue;
+        const height=(j+.5-face.origin)/S;
+        if(height<ground)continue;
+        const edge=(step(inlet,k-1,f)+step(inlet,k+1,f)+step(inlet,k-W,f)+step(inlet,k+W,f))*.25;
+        const gap=bottom?Math.min(1,(height-ground)/.24):0;
+        const w=area*(.16+.61*nose[k]+.18*edge+.10*tail[k]+gap*.55);
+        if(!dir)data[0]+=area;
+        bottom=false;drag+=w;x+=w*f;y+=w*height;z+=w*lateral;
+      }
     }
-    const data=integrate(g,ground,draws.map((draw,i)=>draw(g,i+1)));
+    let down=0,mx=0,mz=0,floor=0,fx=0,fz=0;
+    for(let i=plan.left;i<=plan.right;i++){
+      const lateral=(i+.5-B/2)/P;
+      let run=0;
+      for(let j=plan.bottom;j<=plan.top;j++){
+        const row=dir?j:plan.top+plan.bottom-j,k=row*B+i;
+        const top=plan.near[k],under=plan.far[k];
+        if(top<ground){run=0;continue}
+        const pos=(row+.5-L/2)/P,depth=top-under;
+        const upperSlope=sign*plan.upper[k],lowerSlope=sign*plan.lower[k];
+        // A thin section with parallel surfaces deflects flow on both
+        // faces. Thick bodywork has partial recovery on the lee side.
+        const thin=clamp((.20-depth)/.13,0,1);
+        const height=(top+.5/S-ground);
+        const wi=Math.floor(lateral*S+W/2),hj=Math.floor(top*S+face.origin);
+        const upstream=inlet[hj*W+wi];
+        const sheltered=Number.isFinite(upstream)&&sign*(upstream-pos)>.36;
+        const exposure=sheltered ? .42 : 1;
+        const slope=(upperSlope+lowerSlope)*.5;
+        const foil=clamp(4.1*slope,-1.18,1.18);
+        const body=.67*upperSlope+.29*lowerSlope;
+        const cl=exposure*(body+(foil-body)*thin);
+        const load=cl*planArea;
+        down+=load;mx+=pos*load;mz+=lateral*load;
+        // Finite-span lift costs energy, even with little frontal area.
+        const induced=.10*cl*cl*planArea;
+        drag+=induced;x+=induced*pos;y+=induced*top;z+=induced*lateral;
+        // Only a continuous, open passage can sustain underfloor suction.
+        // Pinching the passage shut or lifting off removes this term.
+        const gap=under-ground;
+        if(gap<=.003||gap>=.28||height<=.01){run=0;continue}
+        run+=1/P;
+        const channel=Math.min(1,run/.55)*Math.min(1,(gap-.003)/.045)*(1-gap/.28);
+        const suction=planArea*channel*(.18+.65*Math.max(0,lowerSlope));
+        floor+=suction;fx+=pos*suction;fz+=lateral*suction;
+      }
+    }
+    data.set([drag,x/(drag||1),y/(drag||1),z/(drag||1),down,mx,mz,floor,fx,fz],off);
+  }
+  return data;
+}
+
+// Rasterize fixed geometry once per setup. Only new pose samples touch
+// the scratch buffers. The steady-state lookup allocates no arrays.
+export function makeAero({build,rig,panels=[],doors,paddles=[],ice,piston}){
+  const joints=rig?.joints||[],axes=[],dynamic=[],fixed=[];
+  const axis=(o,k,s)=>axes.push({o,k,s});
+  for(const j of joints)axis(j,'q',j.slide ? .04 : Math.PI/24);
+  if(doors)for(const p of doors.children)axis(p.rotation,'y',Math.PI/24);
+  for(const {pivot} of paddles)axis(pivot.rotation,'y',Math.PI/24);
+  if(ice)axis(ice.scale,'x',.125);
+  if(piston)axis(piston.position,'x',.02);
+  for(const {part,mesh} of panels){
+    const node=part.sheet&&rig?.nodes.get(part.sheet.id+':'+part.mirror);
+    if(node?.path.length)dynamic.push({node,mesh});
+    else if(part.type==='spring_paddle')dynamic.push({mesh});
+    else fixed.push(mesh);
+  }
+  const cache=new Map(),last=new Float64Array(axes.length);
+  const coords=new Int32Array(axes.length),result=new Float64Array(1+2*STRIDE);
+  let base,scratch,ground,dirty=true;
+  const copy=(to,from)=>{
+    for(let i=0;i<2;i++){
+      for(const k of ['origin','left','right','top','bottom'])to[i][k]=from[i][k];
+      for(const k of ['near','far','upper','lower'])to[i][k].set(from[i][k]);
+    }
+  };
+  let flags=-1;
+  function sample(){
+    const key=flags+':'+coords.join(',');
+    if(cache.has(key))return cache.get(key);
+
+    for(let i=0;i<axes.length;i++){
+      const {o,k,s}=axes[i];o[k]=coords[i]*s;
+    }
+    rig?.samplePose();
+    const moving=dynamic.length||doors?.visible||ice?.visible||piston?.visible;
+    if(moving){
+      if(!scratch)scratch=grid();
+      copy(scratch,base);
+    }
+    for(const {node,mesh} of dynamic)draw(scratch,mesh,node);
+    if(doors?.visible&&doors.children.some(p=>p.rotation.y!==0))draw(scratch,doors);
+    if(ice?.visible&&ice.scale.x>0){
+      ice.scale.setScalar(ice.scale.x);
+      draw(scratch,ice);
+    }
+    if(piston?.visible)draw(scratch,piston);
+    const data=integrate(moving?scratch:base,ground);
     if(cache.size>=64)cache.delete(cache.keys().next().value);
     cache.set(key,data);
     return data;
   }
-  const shell=base;
-  if(!importedGrid)base=grid();
-  return function read(sizes,anchors,craft,spec,open){
-    if(show!==open){show=open;cache.clear();last=null}
-    if(setup!==sizes){
-      setup=sizes;cache.clear();last=null;
-      if(importedGrid){
-        // The source mesh already contains tyres. Do not add a second,
-        // rectangular set of wheels on top of the measured geometry.
-        ground=-(spec.radius+spec.restLen*.65);
-        base=importedGrid(ground);
-      }else{
-        for(const k in base)base[k].set(shell[k]);
-        ground=Infinity;
-        anchors.forEach((v,i)=>{
-          const {radius,half}=sizes[i],r=radius*(craft?.[i].diameterScale??1),w=half*(craft?.[i].treadWidth??1);
-          const y=v.y-spec.restLen*.65+radius-spec.radius;
-          ground=Math.min(ground,y-r);
-          for(const x of [v.x+r,v.x-r]){
-            const a=new V(x,y-r,v.z-w),b=new V(x,y+r,v.z-w),c=new V(x,y+r,v.z+w),d=new V(x,y-r,v.z+w);
-            triangle(base,a,b,c,0);triangle(base,a,c,d,0);
-          }
-        });
+  function reset(){
+    dirty=true;cache.clear();base=grid();
+    // Align the front pixels to the belt. Translating an imported car
+    // and its wheels up together must leave the silhouette unchanged.
+    ground=build(root=>draw(base,root),floor=>{base[0].origin=-floor*S});
+    for(const mesh of fixed)draw(base,mesh);
+  }
+  function read(){
+    if(!base)reset();
+    const visible=(ice?.visible?1:0)+(piston?.visible?2:0);
+    if(!dirty&&flags===visible){
+      let same=true;
+      for(let i=0;i<axes.length;i++){
+        const {o,k}=axes[i];
+        if(last[i]!==o[k]){same=false;break}
       }
+      if(same)return result;
     }
-    if(!last&&warm){
-      const saved=axes.map(([o,k])=>o[k]),coords=axes.map(()=>0);
-      for(let i=0;i<=Math.min(12,Math.ceil(Math.abs(joints[0].motor.extent)/axes[0][2]));i++){
-        joints.forEach((j,k)=>coords[k]=Math.sign(j.motor.extent)*i);
-        sample(coords);
-      }
-      axes.forEach(([o,k],i)=>o[k]=saved[i]);
-      rig.samplePose();
+    dirty=false;flags=visible;
+    const order=[];
+    for(let i=0;i<axes.length;i++){
+      const {o,k,s}=axes[i],q=(last[i]=o[k])/s;
+      coords[i]=Math.floor(q);
+      const f=q-coords[i];
+      if(f>=1-1e-6)coords[i]++;
+      else if(f>1e-6)order.push({i,f});
     }
-    if(last&&axes.every(([o,k],i)=>last[i]===o[k]))return result;
-    last=axes.map(([o,k])=>o[k]);
-    const q=axes.map(([, ,s],i)=>last[i]/s),coords=q.map(Math.floor);
-    const order=q.map((v,i)=>({i,f:v-coords[i]})).filter(a=>a.f>1e-7).sort((a,b)=>b.f-a.f);
+    order.sort((a,b)=>b.f-a.f);
+    // Bound misses for rigs with many independently moving degrees of
+    // freedom. Synchronized panels always share one interpolation step.
+    if(order.length>4){
+      for(const item of order)item.f=Math.round(item.f*4)/4;
+    }
     try{
-      result=sample(coords).slice();
-      let prev=result.slice();
+      let prev=sample();
+      result.set(prev);
       for(let i=0;i<order.length;){
         const f=order[i].f;
-        do{coords[order[i++].i]++}while(i<order.length&&f-order[i].f<1e-7);
-        const next=sample(coords);
+        if(!f)break;
+        do{coords[order[i++].i]++}while(i<order.length&&f-order[i].f<1e-6);
+        const next=sample();
         for(let k=0;k<result.length;k++)result[k]+=f*(next[k]-prev[k]);
         prev=next;
       }
     }finally{
-      axes.forEach(([o,k],i)=>o[k]=last[i]);
+      for(let i=0;i<axes.length;i++){
+        const {o,k}=axes[i];o[k]=last[i];
+      }
+      if(ice)ice.scale.setScalar(ice.scale.x);
       rig?.samplePose();
     }
     return result;
-  };
+  }
+  return {read,reset};
 }

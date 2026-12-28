@@ -1,16 +1,16 @@
-import {footprint,snapFeatures} from './alignment.js?v=225';
-import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=225';
-import {onSheet,drawing} from './sheetTools.js?v=227';
-import {mechanism} from './mechanism.js?v=228';
-import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=225';
-import {sheetMesh} from './sheetMesh.js?v=225';
+import {footprint,snapFeatures} from './alignment.js?v=232';
+import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=232';
+import {onSheet,drawing} from './sheetTools.js?v=232';
+import {mechanism} from './mechanism.js?v=232';
+import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=232';
+import {sheetMesh} from './sheetMesh.js?v=232';
 import {makeStudio,motion} from './benchStudio.js?v=213';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=231';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=225';
+import {buildRapierCar} from './car.js?v=232';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=232';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=225';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=232';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};

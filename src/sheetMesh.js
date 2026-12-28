@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {sheets} from './sheetData.js?v=225';
+import {sheets} from './sheetData.js?v=232';
 
 export function sheetMesh(piece,paint,selected=false){
   const {sheet:p,anchor,u,v,n,mirror}=piece;

@@ -74,7 +74,7 @@ export async function loadGarage(cars,labels){
   return {
     get:i=>models.get(i),
     async open(i,renderer,apply,allowed){
-      const {chooseModel}=await import('./modelPicker.js?v=231');
+      const {chooseModel}=await import('./modelPicker.js?v=232');
       chooseModel(slots[i],original[i],renderer,prepare,async(record,template)=>{
         if(!allowed())throw Error('请回到单机车库再更换车型');
         const s=slots[i],kind=record.kind,custom=kind==='custom'?record:s.custom;

@@ -100,8 +100,5 @@ export function resolveSheet(p,mirror=false){
     const postCenter=add(p.at,[p.dx,p.dy,p.dz],(r*r+2*r+3)/(4*(r*r+r+1)));
     for(let i=0;i<3;i++)center[i]+=(postCenter[i]-center[i])*(1-plateGrams/grams);
   }
-  // Estimate drag from the face and leading edges. Fixed to the car, no per-frame mesh sampling.
-  const edge=p.thick*(p.width*Math.abs(u[0])+p.length*Math.abs(v[0]));
-  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,area,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1),
-    dragDelta:area*(.013+.46*n[0]**2)+edge*.28,downforceCoef:.24*area*n[0]*n[1]};
+  return {type:'sheet',sheet:p,mirror,u,v,n,anchor,area,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1)};
 }
