@@ -1,3 +1,4 @@
+import {plateGroups} from './undertray.js?v=226';
 import {Vector3 as V, Quaternion as Q} from 'three';
 import {pulse} from './actionRig.js?v=225';
 
@@ -11,7 +12,7 @@ export function plateCollider(RAPIER,part){
       vertices.push((i===2&&part.mirror?-1:1)*v-[part.x,part.y,part.z][i]);
     }
   }
-  return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices)).setFriction(.18).setRestitution(.03);
+  return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices)).setCollisionGroups(plateGroups).setFriction(.18).setRestitution(.03);
 }
 
 // Use actual Rapier contact manifolds from the last physics step. A sustained

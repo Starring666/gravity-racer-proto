@@ -1,5 +1,6 @@
+import {makeUndertray} from './undertray.js?v=226';
 import {hasActionDoor} from './actionData.js?v=225';
-import {plateCollider,contactSensors} from './actionContact.js?v=225';
+import {plateCollider,contactSensors} from './actionContact.js?v=226';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
 import {mechanism} from './mechanism.js?v=225';
@@ -1670,7 +1671,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const p=re.sheet;
         const visual=sheetMesh(re,paintMat);
         rootGroup.add(visual);
-        // Action plates collide with the track and other cars. Static sheets remain mass proxies.
+        // Action plates collide with cars and skim the deck analytically. Static sheets remain mass proxies.
         const basis=a=>new THREE.Vector3(a[0],a[1],re.mirror?-a[2]:a[2]);
         const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
           basis(re.u).multiplyScalar(re.mirror?-1:1),basis(re.v),basis(re.n)));
@@ -2093,6 +2094,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _wheelFr = makeScratchFrame();
   const _cornerFr = makeScratchFrame();
   const _skidFr = makeScratchFrame();
+  const undertray = makeUndertray(wbPhys?.resolvedExternals,mechanismRig,_skidFr);
   const contactPool = Array.from({ length: Math.max(16, cornerOffsets.length) }, () => ({
     rHoriz: new THREE.Vector3(),
     normal: new THREE.Vector3(),
@@ -2948,6 +2950,15 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
+    // Flexible splitters cannot lever the chassis up at a mesh seam.
+    const skim = undertray && trackSpline && trackFrame && !trackFrame.isGap && groundedCount && upW.dot(trackFrame.U)>.35
+      ? undertray(trackSpline,trackFrame,pThree,qThree,trackHalfWidth,carExtraPitW) : 0;
+    if (skim && dt>0) {
+      const tangent = vLin.dot(trackFrame.T);
+      const drag = Math.min(Math.abs(tangent)/dt,42 * (isSoap ? .002 : .015) * skim);
+      body.addForce(_tmpVecA.copy(trackFrame.T).multiplyScalar(-Math.sign(tangent)*mass*drag),true);
+    }
+
     // 4. Aerodynamic Drag, Slipstream Drafting (尾流效应! 支持多车任意前车尾流) & High-Speed Weathervane Stability
     let draftFactor = 0;
     let effDraftFactor = 0;
@@ -3107,6 +3118,9 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const df = THREE.MathUtils.clamp(re.downforceCoef * vAirFwd * vAirFwd,-mass*24,mass*24);
           if (Math.abs(df) > 0.08) {
             _tmpVecA.set(re.x, re.y, re.z).applyQuaternion(qThree).add(pThree);
+            // As the lip flexes, move its load inboard instead of driving the
+            // nose deeper into the road. Preserve the total aerodynamic force.
+            if (skim && re.scrape && df>0) _tmpVecA.lerp(comVec,.8*re.scrape);
             body.addForceAtPoint(
               { x: rightProj.x * df, y: rightProj.y * df, z: rightProj.z * df },
               { x: _tmpVecA.x, y: _tmpVecA.y, z: _tmpVecA.z },

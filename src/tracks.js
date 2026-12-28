@@ -1,3 +1,4 @@
+import {roadGroups} from './undertray.js?v=226';
 import { cityPoints } from './cityCircuit.js?v=211';
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
@@ -1380,7 +1381,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     : RAPIER.ColliderDesc.trimesh(physPosArr, physIdxArr))
     .setFriction(0.05)
     .setRestitution(0.0);
-  const trackCollider = world.createCollider(trimeshDesc, fixedBody);
+  const trackCollider = world.createCollider(trimeshDesc.setCollisionGroups(roadGroups), fixedBody);
 
   // Support Pillars down to Studio Floor
   const floorY = spline.minY - 6;

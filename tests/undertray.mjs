@@ -1,0 +1,38 @@
+// node tests/undertray.mjs /path/to/three.module.js
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {newSheet,resolveSheet} from '../src/sheetData.js';
+if(process.argv[2])registerHooks({resolve(id,ctx,next){
+  if(id==='three')return {url:pathToFileURL(process.argv[2]).href,shortCircuit:true};
+  return next(id,ctx);
+}});
+const {Vector3:V,Quaternion}=await import('three');
+const {makeUndertray,roadGroups,plateGroups}=await import('../src/undertray.js');
+const collides=(a,b)=>!!((a>>>16)&b)&&!!((b>>>16)&a);
+assert.ok(!collides(plateGroups,roadGroups));
+for(const group of [roadGroups,plateGroups])assert.ok(collides(group,0xffffffff));
+assert.ok(collides(plateGroups,plateGroups));
+const sheet=newSheet('p_lip','carbon','rect',{at:[1.7,0,0],n:[0,1,0]});
+const part=resolveSheet(sheet);
+const frame={pos:new V(),U:new V(0,1,0),R:new V(0,0,1),s:0};
+const spline={sample:()=>frame,findNearestS:p=>p.x};
+const node={pos:new V(),rot:new Quaternion()};
+const rig={nodes:new Map([['p_lip:false',node]])};
+const skim=makeUndertray([part],rig);
+const depth=y=>skim(spline,frame,new V(0,-y,0),new Quaternion(),3,0);
+assert.equal(makeUndertray([],null),null);
+assert.equal(depth(.01),0);
+assert.ok(depth(.06)>0&&depth(.06)<depth(.11));
+assert.equal(depth(.22),1);
+assert.equal(depth(1),1);
+node.pos.y=.3;
+assert.equal(depth(.22),0);
+node.pos.y=0;
+frame.isGap=true;
+assert.equal(depth(.22),0);
+frame.isGap=false;
+const lip={mountId:'front_lip',x:1.66,y:.04,z:0,chord:.48,span:1.18,aoaDeg:35};
+const nose=makeUndertray([lip],null);
+assert.equal(nose(spline,frame,new V(0,.25,0),new Quaternion(),3,0),0);
+assert.ok(nose(spline,frame,new V(0,.05,0),new Quaternion(),3,0)>0);

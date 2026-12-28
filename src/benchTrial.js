@@ -1,6 +1,7 @@
+import {roadGroups} from './undertray.js?v=226';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=225';
+import {buildRapierCar} from './car.js?v=226';
 
 // Two fresh, isolated releases. No races, replays, leaderboard or AI state
 // are mutated. Copy only the collision mesh, never the city or its materials.
@@ -16,7 +17,7 @@ export async function trial(track,meta,model,cfg,build,live,full,report) {
     const flags=RAPIER.TriMeshFlags;
     const desc=RAPIER.ColliderDesc.trimesh(collider.vertices(),collider.indices(),
       flags?flags.ORIENTED|flags.FIX_INTERNAL_EDGES:undefined);
-    const road=world.createCollider(desc.setFriction(.05).setRestitution(0),world.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
+    const road=world.createCollider(desc.setCollisionGroups(roadGroups).setFriction(.05).setRestitution(0),world.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
     const spline=track.spline;
     let s=spline.startS;
     car=buildRapierCar({...cfg,workbenchBuild:build},spline.sample(s),new THREE.Scene(),world,RAPIER,road.handle,
