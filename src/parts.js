@@ -21,8 +21,8 @@ export const WHEELS = {
     stiffness: 2100,
     damping: 72,
     latGrip: 0.10,
-    rollDrag: 0.0010,
-    airMult: 0.85,
+    rollDrag: 0.0032,
+    airMult: 0.947,
     rimColor: 0xf47248,
   },
   monster: {
@@ -34,8 +34,8 @@ export const WHEELS = {
     stiffness: 1450,
     damping: 74,
     latGrip: 0.48,
-    rollDrag: 0.0085,
-    airMult: 1.18,
+    rollDrag: 0.0059,
+    airMult: 1.058,
     rimColor: 0xe8b944,
   },
 };

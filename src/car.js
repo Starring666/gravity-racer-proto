@@ -4,7 +4,7 @@ import {sheetMesh} from './sheetMesh.js?v=217';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
-import { WHEELS, MODS } from './parts.js?v=180';
+import { WHEELS, MODS } from './parts.js?v=223';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
 import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=217';
 import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=217';

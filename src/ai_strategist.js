@@ -25,11 +25,11 @@ const COMPOUND_PRIOR_WEAR_PER_LAP = {
   monster: 0.082,
 };
 
-// 各轮组新胎圈速相对倍率（刀锋软胎极速最快，大脚硬胎略慢但超耐用）
+// 新胎目标圈时 S:M:H = 1:1.012:1.025，以中胎为策略基准。
 const COMPOUND_PACE_MULT = {
-  ceramic: 0.955,
+  ceramic: 1 / 1.012,
   standard: 1.000,
-  monster: 1.035,
+  monster: 1.025 / 1.012,
 };
 
 export function createF1Strategist() {
