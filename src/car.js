@@ -1,3 +1,4 @@
+import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
 import {mechanism} from './mechanism.js?v=217';
 import {sheetMesh} from './sheetMesh.js?v=217';
@@ -2957,10 +2958,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const leadSpeed = travelEnd * otherList[oi].velocity.dot(fwdW);
           const speedGain = THREE.MathUtils.smoothstep(Math.min(forwardSpeed, leadSpeed), 50 / 3.6, 100 / 3.6);
           if (!speedGain) continue;
-          // 尾流效应随距离变远平滑减弱，最远端 (52m) 比峰值弱 20% (1.00 -> 0.80)
-          const longF = distAhead < 6.5
-            ? THREE.MathUtils.clamp((distAhead - 3.8) / 2.7, 0.35, 1.0)
-            : (1.0 - 0.20 * THREE.MathUtils.clamp((distAhead - 6.5) / 45.5, 0, 1));
+          const longF = wakeAtDistance(distAhead);
           const latF = Math.cos((latGap / 2.6) * Math.PI * 0.5);
           const df = speedGain * longF * Math.pow(latF, 0.75);
           if (df > draftFactor) draftFactor = df;
@@ -2980,12 +2978,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       const directionDrag = 1 + (profile.reverseDrag - 1) * rearExposure ** 2;
       const cAir = directionDrag * 0.0055 * wheelSpec.airMult * totalModAirMult * wbAeroDragMult * airGroundMult;
       effDraftFactor = draftFactor;
-      // 尾流减阻（最高降低 62.4% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
-      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h，约为满胎尾流的 1/3）
+      // 尾流减阻（最高降低 32% 空气阻力）+ 适度低压吸力前推 + 胎耗附加机械拖曳阻力
+      // 长时间干净空气二阶段节奏加成：满 -30% 省胎后再持续 8s（cleanAirTime >= 16s）触发速度加成（-20% 风阻 + 1.70*mass 推进，约 +7~10 km/h）
       const cleanAirSpeedBonus = (draftFactor < 0.05 && cleanAirTime >= 15.5 && groundedCount >= 2 && pitState === 'none' && !isFinished)
         ? Math.min(1.0, (cleanAirTime - 15.5) / 0.5)
         : 0.0;
-      const dragMult = (1.0 - 0.624 * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
+      const dragMult = (1.0 - maxDragReduction * effDraftFactor) * (1.0 - 0.20 * cleanAirSpeedBonus);
       const wearScrubF = (groundedCount >= 2 && pitState === 'none') ? (wearLoss * wearLoss * mass * 4.2) : 0;
       const fDrag = Math.min(mass * 300, cAir * speed * speed * dragMult + wearScrubF);
       body.addForce(
@@ -3001,8 +2999,8 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         );
       }
 
-      if (effDraftFactor > 0.02) {
-        const draftBoostF = travelEnd * Math.min(mass * 11.09, (mass * 4.16 + 0.00624 * speed * speed) * effDraftFactor);
+      if (effDraftFactor > 0) {
+        const draftBoostF = travelEnd * mass * towAcceleration(speed, mass, effDraftFactor);
         body.addForce(
           { x: fwdW.x * draftBoostF, y: fwdW.y * draftBoostF, z: fwdW.z * draftBoostF },
           true
@@ -3310,13 +3308,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
 
     // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛且未进站时激活加速带；跑满圈数完赛后自动关闭并平滑减速停稳！)
-    // 加速带上限叠加「有效尾流增益 (+8.5 m/s)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
+    // 加速带上限叠加「有效尾流增益 (+12 km/h)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
     let boostActive = false;
     if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && pitState === 'none' && groundedCount >= 2) {
       for (const bz of trackSpline.boostZones) {
         if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
           const vAlongT = vLin.dot(trackFrame.T);
-          const effTargetSpd = bz.targetSpeed + effDraftFactor * 8.5;
+          const effTargetSpd = bz.targetSpeed + effDraftFactor * padSpeedBonus;
           if (vAlongT < effTargetSpd) {
             boostActive = true;
             const deficit = Math.min(1.0, (effTargetSpd - vAlongT) / 14.0);

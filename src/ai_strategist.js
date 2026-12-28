@@ -1,3 +1,4 @@
+import { wakeAtDistance } from './slipstream.js?v=224';
 import { lapLoss } from './tyreWear.js?v=222';
 /**
  * Game-Native F1 Chief Race Strategist AI (src/ai_strategist.js)
@@ -6,9 +7,7 @@ import { lapLoss } from './tyreWear.js?v=222';
  * Solely makes real-time F1 pit-stop strategy decisions (BOX / Stay Out) deeply tailored to THIS game's physics:
  *  1) Fresh Air -15% Tire Wear Bonus (draftFactor < 0.05 -> 0.85x wear) vs Dirty-Air Slipstream Speed Boost!
  *  2) Slipstream Train Valuation:
- *     - Rejoining 8m..48m behind a FAST/healthy-tire pack on 100% fresh tires is a HUGE BONUS (full 62.4% drag reduction + suction!)
- *     - Rejoining right inside a SLOW worn-tire jam without `doors` is penalized (reduced penalty if `doors` is equipped!)
- *     - Currently riding a fast slipstream train with healthy tires -> stay in the tow! Once tires degrade (<35%), slipstream efficiency collapses (-72% max) -> pit to regain 100% tow power!
+ *     - Estimate tow quality by distance after rejoining and actual draft while racing.
  *  3) Own-Setup Awareness (wheel compound wear rate, `doors` overtaking power, `spoiler` worn-tire stability)
  *  4) Convex Multi-Stop Dynamic Programming (0-stop vs Pit-Now vs Pit-Later across 1..50 lap races)
  *  5) Live F1 Tactics: Undercut, Rival Cover, Position/Lead Management, Clean-Air Overcut & Critical Tire Rescue
@@ -292,7 +291,8 @@ export function createF1Strategist() {
       let rivalBehindGap = Infinity;
 
       // Rejoin pack classification: FAST draft train (GREAT!) vs SLOW worn-tire jam (BAD!)
-      let rejoinFastDraftTargets = 0; // cars 8m..48m AHEAD of rejoin point with healthy tires/speed -> free slipstream slingshot!
+      let rejoinFastDraftTargets = 0;
+      let bestRejoinTow = 0;
       let rejoinSlowJamCount = 0;     // worn-tire cars right on top of rejoin point (-8m..24m) -> blocking/bumping hazard!
 
       for (let j = 0; j < activeIndices.length; j++) {
@@ -331,6 +331,7 @@ export function createF1Strategist() {
           const dFromRejoin = oDist - rejoinDist;
           if (dFromRejoin >= 8 && dFromRejoin <= 48 && (oWear >= 0.45 || oSpd >= avgFieldKmh * 0.94)) {
             rejoinFastDraftTargets++;
+            bestRejoinTow = Math.max(bestRejoinTow, wakeAtDistance(dFromRejoin));
           } else if (dFromRejoin >= -8 && dFromRejoin <= 24 && oWear < 0.36) {
             rejoinSlowJamCount++;
           }
@@ -454,9 +455,8 @@ export function createF1Strategist() {
 
       // --- C. Multi-Factor Tactical Utility Scoring (in equivalent race-seconds) ---
       // 1) Rejoin Fast Slipstream Train Bonus:
-      //    Coming out on 100% fresh tires (100% draft efficiency!) 8..48m behind a fast car/train gives a HUGE tow slingshot!
       const rejoinTrainBonus = rejoinFastDraftTargets > 0
-        ? Math.min(1.55, 0.95 + (rejoinFastDraftTargets - 1) * 0.45)
+        ? bestRejoinTow * Math.min(1.55, 0.95 + (rejoinFastDraftTargets - 1) * 0.45)
         : 0;
 
       // 2) Rejoin Slow Worn-Tire Jam Penalty:

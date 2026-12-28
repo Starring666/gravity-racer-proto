@@ -1,7 +1,7 @@
 // From the loaded local game: await import('./tests/directionalDraft.mjs')
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=223';
+import {buildRapierCar} from '../src/car.js?v=224';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={sample:s=>({s,pos:new V(s,0,0),T,U,R}),findNearestS:p=>p.x,finishS:10000};
@@ -36,3 +36,6 @@ if(!(run(80).heading>.95 && run(100).heading<-.95))throw Error('Failed to select
 if(!(towRear.tow>.99 && towFront.tow>.99 && towRear.speed>rear.speed && towFront.speed>front.speed && towRear.flow===-1 && towFront.flow===1))throw Error('Tow boost or flow direction');
 if(!(run(180,108,-108).tow===0 && run(180,108,108,-6.5).tow===0 && run(180,40,108).tow===0 && run(180,108,40).tow===0 && Math.abs(run(180,75,75).tow-.5)<.001))throw Error('Tow gates');
 export const results={front,rear,towFront,towRear};
+for (const [gap, expected] of [[20, 0.793], [40, 0.2], [52, 0]]) {
+  if (Math.abs(run(0, 108, 108, gap).tow - expected) > 0.001) throw Error('Tow distance ' + gap);
+}
