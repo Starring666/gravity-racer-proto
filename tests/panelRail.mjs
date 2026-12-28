@@ -1,7 +1,7 @@
 // Import in the game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=235';
+import {buildRapierCar} from '../src/car.js?v=236';
 import {action} from '../src/actionData.js?v=225';
 import {newSheet} from '../src/sheetData.js?v=232';
 import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=232';
@@ -33,11 +33,17 @@ function run(side,trigger='front',height=.6){
     return {opening,other,inward};
   }finally{car.dispose();world.free()}
 }
-export const results={left:run(-1),right:run(1),wall:run(1,'wall'),clear:run(0),low:run(1,'front',.04)};
-for(const r of [results.left,results.right,results.wall]){
+export const results={left:run(-1,'wall'),right:run(1,'wall'),clear:run(0,'wall'),low:run(1,'wall',.04)};
+for(const r of [results.left,results.right]){
   if(!(r.opening>1&&r.other===0&&r.inward>1&&r.inward<8))throw Error(JSON.stringify(results));
 }
 if(results.clear.opening||results.low.inward>1)throw Error(JSON.stringify(results));
+for(const side of [-1,1]){
+  for(const trigger of ['front','rear','hit',side<0?'left':'right']){
+    const r=run(side,trigger);
+    if(r.opening||r.other||r.inward>1)throw Error('Rail bypassed '+trigger+' '+JSON.stringify(r));
+  }
+}
 
 // Measure only the wall impulse, before integration of rolling and air drag.
 // Put the panel far enough out that the shell cannot touch the rail.

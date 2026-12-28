@@ -1,11 +1,11 @@
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=235';
-import {panelRail} from './panelRail.js?v=235';
+import {panelRail} from './panelRail.js?v=236';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
 import {doorDuration,doorFraction,pulse} from './actionRig.js?v=235';
-import {bumperEnd,contactSensors} from './actionContact.js?v=235';
+import {bumperSwitch,contactSensors} from './actionContact.js?v=236';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
 import {mechanism} from './mechanism.js?v=235';
@@ -2119,6 +2119,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   let doorTimer = 0;       // 0..0.55s 弹射超车门展开/收回动画与变道计时器
   let doorCooldown = 0;    // 冷却计时器
+  const bumper=bumperSwitch();
   let queuedDoor=null,doorPower=1;
   let doorOvertakeDir = 1; // +1 向右变道 / -1 向左变道
 
@@ -3217,7 +3218,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           const distAhead = (trig === 'draft' ? travelEnd : 1) * toLead.dot(fwdW);
           const latDiff = Math.abs(toLead.dot(rightW));
           const vertDiff = Math.abs(toLead.dot(upW));
-          if (trig==='contact' ? bumperEnd(distAhead,vertDiff,latDiff)==='front' :
+          if (trig==='contact' ? bumper(motion,otherList[oi],toLead,fwdW,upW,rightW)==='front' :
               distAhead>2.2&&distAhead<5.2&&latDiff<.95&&vertDiff<.65) {
             relCenter.subVectors(otherPos, trackFrame.pos);
             const leadLat = relCenter.dot(trackFrame.R);
@@ -3260,11 +3261,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           m.elapsed=-1;m.bumperCycle=false;
         }
       }
-      if(ready&&!queuedDoor&&doorTimer<=0&&doorCooldown<=0){
+      // Keep tracking exits during cooldown so a new approach can re-arm.
+      if(otherList.length){
         for(const other of otherList){
           toLead.subVectors(other.position,motion.position);
-          const end=bumperEnd(toLead.dot(fwdW),toLead.dot(upW),toLead.dot(rightW));
-          if(!end)continue;
+          const end=bumper(motion,other,toLead,fwdW,upW,rightW);
+          if(!end||!ready||queuedDoor||doorTimer>0||doorCooldown>0)continue;
           let driver=null;
           if(stockDoor){
             if(end!=='front')continue;
@@ -3283,7 +3285,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           doorOvertakeDir=leadLat<=0?1:-1;
           doorPower=driver?powerScale(driver.a.power):1;
           queuedDoor={driver};
-          break;
         }
       }
       if(queuedDoor&&(!queuedDoor.driver||queuedDoor.driver.elapsed>=queuedDoor.driver.a.delay)){

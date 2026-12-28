@@ -49,14 +49,11 @@ export function panelRail(parts,rig,body,scratch){
           contact=Math.sign(lateral);
       }
       if(m.rail)contact=m.rail;
-      const a=m.a;
-      const door=a.motion==='swing'&&!a.reverse&&Math.abs(node.n.z)>.55;
       const sideHit=side&&far&&Math.sign(far-center)===side;
       const trigger=contact||(sideHit?side:0);
-      const sideSensor=node?.center.z>0?'right':'left';
-      if(trigger&&!pad.touch&&(a.trigger==='wall'||(door&&['front','hit',sideSensor].includes(a.trigger)))){
-        pulse(m);
-      }
+      // A rail can constrain any moving panel, but only the dedicated
+      // rail switch is allowed to start a stroke on wall contact.
+      if(m.a.trigger==='wall'&&trigger&&!pad.touch)pulse(m);
       pad.touch=trigger;
       if(contact){
         // The chassis solver already absorbs inward speed. Only an

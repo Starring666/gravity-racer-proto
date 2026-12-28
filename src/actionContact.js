@@ -2,17 +2,39 @@ import {Vector3 as V, Quaternion as Q} from 'three';
 import {pulse} from './actionRig.js?v=235';
 
 // Stock bumper window in vehicle axes, mirrored for a rear switch.
+const outer=3.58,halfWidth=.82;
 export function bumperEnd(x,y,z){
   const distance=Math.abs(x);
-  if(distance<=2.85||distance>=3.58||Math.abs(z)>=.82||Math.abs(y)>=.65)return null;
+  if(distance<=2.85||distance>=outer||Math.abs(z)>=halfWidth||Math.abs(y)>=.65)return null;
   return x>0?'front':'rear';
+}
+
+// Resolve a single arrival, not continuous occupancy of the bumper box.
+// Motion snapshots have stable identity for the lifetime of the race.
+export function bumperSwitch(){
+  const inside=new WeakMap(),relative=new V();
+  return (motion,other,delta,forward,up,right)=>{
+    const x=delta.dot(forward),z=delta.dot(right);
+    const end=bumperEnd(x,delta.dot(up),z);
+    if(!end){inside.delete(other);return null}
+    if(inside.get(other)===end)return null;
+    inside.set(other,end);
+    relative.subVectors(motion.velocity,other.velocity);
+    const closing=Math.sign(x)*relative.dot(forward);
+    const lateral=relative.dot(right);
+    if(closing<=Math.abs(lateral))return null;
+    // Trace back to the outer face. Even a shallow cut-in may have
+    // entered through the side rather than the front of the window.
+    const entryZ=z+lateral*(outer-Math.abs(x))/closing;
+    return Math.abs(entryZ)<halfWidth?end:null;
+  };
 }
 
 // Use actual Rapier contact manifolds from the last physics step. A sustained
 // scrape is one event; do not keep firing as soon as the cooldown expires.
 export function contactSensors(world,body,hull,rig){
   const sensors=rig.actuators,cols=[...hull,...Array.from(rig.nodes.values()).flatMap(n=>n.cols||[n.col])];
-  const local=new V(),inverse=new Q(),offset=new V();
+  const local=new V(),inverse=new Q(),offset=new V(),normal=new V();
   let previous=new Set(),next=new Set(),ground=false,armed=false;
   function signal(face,strength,peer){
     for(const m of sensors){
@@ -42,17 +64,19 @@ export function contactSensors(world,body,hull,rig){
     function touch(col,other){
       const peer=other.parent();
       if(!peer?.isDynamic()||peer.handle===body.handle||next.has(peer.handle))return;
-      let active=false,impulse=0;
+      let active=false,impulse=0,longitudinal=false;
       world.contactPair(col,other,m=>{
         for(let i=0;i<m.numContacts();i++)if(m.contactDist(i)<=.001){
           active=true;impulse+=m.contactImpulse(i);
+          normal.copy(m.normal()).applyQuaternion(inverse);
+          if(Math.abs(normal.x)>Math.max(Math.abs(normal.z),Math.abs(normal.y)))longitudinal=true;
         }
       });
       if(!active)return;
       next.add(peer.handle);
       if(!previous.has(peer.handle)){
         local.subVectors(peer.translation(),origin).applyQuaternion(inverse);
-        const face=bumperEnd(local.x,local.y,local.z)||
+        const face=(longitudinal&&bumperEnd(local.x,local.y,local.z))||
           (Math.abs(local.x)>2*Math.abs(local.z)?'corner':(local.z>0?'right':'left'));
         // Estimate the relative impact speed from the solved normal impulse.
         signal(face,impulse?impulse*(1/body.mass()+1/peer.mass()):offset.subVectors(peer.linvel(),body.linvel()).length(),peer);

@@ -1,7 +1,7 @@
 // Import in a running game after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=235';
+import {buildRapierCar,resolveCarPairSeparation} from '../src/car.js?v=236';
 import {newSheet} from '../src/sheetData.js?v=232';
 import {action} from '../src/actionData.js?v=225';
 import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=232';
@@ -116,9 +116,39 @@ function windowTest(trigger){
     for(const pos of [[-3.2,0,0],[2.85,0,0],[3.58,0,0],[3.1,0,.82],[3.2,0,-.84],[3.2,.66,0],[0,0,1.5]]){
       if(step(...pos))throw Error(trigger+' false trigger '+pos);
     }
+    // A lateral cut-in, a stationary overlap and a separating car are
+    // inside the geometric window but none is a new bumper approach.
+    for(const [dx,dz] of [[0,-8],[1,-6],[0,0],[-4,0]]){
+      step(3.25,0,1.1);
+      other.velocity.set(30-sign*dx,0,dz);
+      if(step(3.25,0,.6))throw Error(trigger+' fired on side contact '+dx+','+dz);
+    }
+    other.velocity.set(30-sign*5,0,0);
+    if(step(3.24,0,.3))throw Error(trigger+' fired after lateral contact settled');
+    step(3.8,0,0);
     if(!step(3.57,.64,-.81))throw Error(trigger+' missed bumper');
     return car.body.linvel().z;
   }finally{car.dispose();world.free()}
 }
 results.window=['stock','front','rear'].map(windowTest);
 if(results.window.some(v=>Math.abs(v-12.5)>.02))throw Error('First impulse '+results.window);
+
+// The same real side contact must still drive a side switch.
+function sideContact(trigger){
+  const world=new RAPIER.World({x:0,y:0,z:0});
+  const p=newSheet('p_side','carbon','rect',{at:[0,.15,.74],n:[0,0,1]});
+  p.action=action(trigger);
+  const car=buildRapierCar({wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
+    workbenchBuild:cloneWorkbenchBuild({parts:[],sheets:[p]})},spline.sample(0),new THREE.Scene(),world,RAPIER,0,{carIdx:0});
+  const peer=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0,.35,1.45));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(.8,.2,.72).setMass(4),peer);
+  const motion={position:new V(),velocity:new V(24,0,0)},other={position:new V(),velocity:new V(24,0,-3)};
+  try{
+    world.step();
+    motion.position.copy(car.body.translation());other.position.copy(peer.translation());
+    car.applyForces(1/120,1,{fired:false},spline.sample(0),5,.6,spline,motion,[other],false);
+    return car.mechanismRig.actuators[0].elapsed>=0;
+  }finally{car.dispose();world.free()}
+}
+results.side=['front','rear','right','hit'].map(sideContact);
+if(results.side.join()!=='false,false,true,true')throw Error('Side contact '+results.side);
