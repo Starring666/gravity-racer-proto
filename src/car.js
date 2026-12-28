@@ -1590,7 +1590,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const wheelMassDelta=(wbPhys ? wbPhys.baseGrams - 38 : 0)*.14;
   if(wheelMassDelta) mainCol.setMass(3.6+wheelMassDelta);
   const wbHasMassParts = !!(wbPhys && (wbPhys.resolvedParts.length > 0 || wbPhys.resolvedExternals.some(e=>e.type!=='sheet')));
-  const wbStaticCols = [];   // { col, baseX, baseY, baseZ }
   const wbDryIceItems = [];  // { col, initMass, meltSec }
   const wbDampers = [];      // { localPos, sliderMass, stroke, zRel, vRel, prevUpVel, hasPrev }
   const wbPaddleVisuals = []; // { pivot, side, ext }
@@ -1601,7 +1600,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let wbTimedPaddleFired = false;
   let wbStaticMassSum = 0;
   let wbDryIceInitMassSum = 0;
-  const wbBaseCom = wbPhys ? { x: wbPhys.com.x, y: wbPhys.com.y, z: wbPhys.com.z } : { x: curComX, y: curComY, z: curComZ };
 
   // Phase 2: Apply 3-Wheel Lift physically to front wheel anchors so lifted wheel does not touch flat track!
   if(wbHasMassParts) {
@@ -1650,7 +1648,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
           .setCollisionGroups(0),
         body
       );
-      wbStaticCols.push({ col, baseX: rp.x, baseY: rp.y, baseZ: rp.z });
       if (rp.type === 'dry_ice') {
         wbDryIceItems.push({ col, initMass: m, meltSec: rp.meltSec || 6.5 });
         wbDryIceInitMassSum += m;
@@ -1687,14 +1684,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         continue;
       }
       const m = Math.max(0.005, re.rapierMass);
-      const col = world.createCollider(
+      world.createCollider(
         RAPIER.ColliderDesc.cuboid(0.12, 0.06, 0.12)
           .setTranslation(re.x, re.y, re.z)
           .setMass(m)
           .setCollisionGroups(0),
         body
       );
-      wbStaticCols.push({ col, baseX: re.x, baseY: re.y, baseZ: re.z });
       wbStaticMassSum += m;
 
       const extMesh = buildExternalPartMesh(re, { showSpringHousing: false, previewOpen: false });
@@ -2170,8 +2166,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   let nextPitSetup = null;
   let pitSwapJustDone = null; // null | 'tire' | 'setup'
 
-  // The adjustable ballast moves every frame. Compare only with the last
-  // installed static setup, never with an AI/manual live position.
   const installedCom = {comX:config.comX,comY:config.comY,comZ:config.comZ};
   let servicePlan = null;
   function installedSetup(){
@@ -2198,28 +2192,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
     return {setup,patch,changes,extra:changes.length?1:0};
-  }
-
-  function setLiveCom(x, y, z) {
-    const nx = THREE.MathUtils.clamp(Number.isFinite(x) ? x : curComX, -1.0, 1.0);
-    const ny = THREE.MathUtils.clamp(Number.isFinite(y) ? y : curComY, -0.10, 0.55);
-    const nz = THREE.MathUtils.clamp(Number.isFinite(z) ? z : curComZ, -0.55, 0.55);
-    if (Math.abs(nx - curComX) < 1e-4 && Math.abs(ny - curComY) < 1e-4 && Math.abs(nz - curComZ) < 1e-4) return;
-    curComX = nx;
-    curComY = ny;
-    curComZ = nz;
-    try {
-      if (wbActive && wbStaticCols.length > 0) {
-        const dx = curComX - wbBaseCom.x;
-        const dy = curComY - wbBaseCom.y;
-        const dz = curComZ - wbBaseCom.z;
-        for (const item of wbStaticCols) {
-          item.col.setTranslation({ x: item.baseX + dx, y: item.baseY + dy, z: item.baseZ + dz });
-        }
-      } else {
-        weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
-      }
-    } catch {}
   }
 
   function applyLiveSetup(setup, curRaceTime, springRefObj) {
@@ -2255,7 +2227,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
     try {
       if (!wbHasMassParts) {
-        weightCol.setTranslation({ x: curComX, y: curComY, z: curComZ });
+        weightCol.setTranslationWrtParent({ x: curComX, y: curComY, z: curComZ });
         weightCol.setMass(Math.max(0.001, curWeightMass));
       }
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
@@ -2376,9 +2348,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     if (typeof s.pt === 'number') pitStopTimer = s.pt;
     if (typeof s.df === 'number') draftStrength = s.df;
     if (typeof s.ca === 'number') cleanAirTime = s.ca;
-    if (typeof s.cx === 'number') curComX = s.cx;
-    if (typeof s.cy === 'number') curComY = s.cy;
-    if (typeof s.cz === 'number') curComZ = s.cz;
     if (s.wh && s.wh !== curWheelId && WHEELS[s.wh]) {
       applyLiveSetup({ wheel: s.wh }, 0, null);
     }
@@ -3753,7 +3722,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 实时动态配重体态耦合（主动配重滑轨的真实物理反馈：接地侧向倾压微调弯道走线与贴墙脱困，空中调姿平稳落地！）
+    // 发车或进站设定的配重偏移持续影响走线与空中姿态。
     if (curWeightMass > 0.15 && pitState === 'none' && !isFinished) {
       const bScale = Math.min(1.0, curWeightMass / 6.0);
       if (groundedCount >= 2 && speed > 4.0) {
@@ -3832,7 +3801,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     syncPose,
     applyRemoteSnapshot,
     syncRemotePose,
-    fixedBallast: wbHasMassParts,
     applyForces,
     requestPit(flag) {
       if (pitState === 'none') pitRequested = !!flag;
@@ -3847,8 +3815,6 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       weightMass: curWeightMass, comX: curComX, comY: curComY, comZ: curComZ,
       wheel: curWheelId, mods: activeMods.slice(),
     }),
-    setLiveCom,
-    getLiveCom: () => ({ x: curComX, y: curComY, z: curComZ, mass: curWeightMass }),
     setNextPitSetup(setup) {
       if (!setup) {
         nextPitSetup = null;

@@ -1,7 +1,7 @@
 import {tunnelPose} from './tunnelPose.js?v=228';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=228';
+import { buildRapierCar } from './car.js?v=229';
 import { WHEELS } from './parts.js?v=223';
 
 const V = THREE.Vector3;

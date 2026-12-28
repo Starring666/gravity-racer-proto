@@ -5,7 +5,7 @@ import {activeLink,linkHint,jointPanel,example} from './jointTools.js?v=227';
 import {newLink,framesFor,endpoint,connectionError,MAX_LINKS} from './jointData.js?v=225';
 import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=227';
 import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=225';
-import {benchView} from './benchView.js?v=228';
+import {benchView} from './benchView.js?v=229';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
@@ -166,7 +166,7 @@ export function createWorkbench(options) {
   }
   function testPanel() {
     return '<small>04　/　TEST RUN</small><h2>赛道对照</h2><b>'+options.getTrackName()+'</b>'+
-      '<p>用进车间时的方案和当前草稿，分别单车试跑同一段。使用比赛的物理引擎，关闭对手、进站与动态重心。</p>'+
+      '<p>用进车间时的方案和当前草稿，分别单车试跑同一段。使用比赛的物理引擎，关闭对手与进站。</p>'+
       '<div class="wb-row">'+button('run','前 150 米')+button('full',getTrack(ui.slot).spline.isLoop?'对比一圈':'对比全程','hot')+'</div>'+'<div id="wb-result" aria-live="polite"></div><hr>'+
       row('模型总重',phys.totalGrams.toFixed(2)+' g')+row('前 / 后',phys.frontPct.toFixed(1)+' / '+phys.rearPct.toFixed(1)+' %')+
       row('左 / 右',phys.leftPct.toFixed(1)+' / '+phys.rightPct.toFixed(1)+' %')+
@@ -894,7 +894,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=228');
+      const {trial}=await import('./benchTrial.js?v=229');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=227" />
+  <link rel="stylesheet" href="./style.css?v=229" />
   <link rel="stylesheet" href="./tunnel.css?v=228" />
   <script type="importmap">
     {
@@ -113,51 +113,6 @@
     <div class="mc-vert" aria-label="垂直升降键">
       <button class="mc-btn" data-mc-key="KeyQ" type="button" aria-label="上升">▲<span>升</span></button>
       <button class="mc-btn" data-mc-key="KeyE" type="button" aria-label="下降">▼<span>降</span></button>
-    </div>
-  </div>
-
-  <!-- Floating Compact Live Active-Ballast HUD (shown automatically during Real-Time CoM Mode!) -->
-  <div id="live-com-hud" class="live-com-hud hidden" aria-label="实时重心控制仪">
-    <div class="live-com-hud-top">
-      <span class="live-com-hud-title"><i class="com-live-dot on"></i>实时重心</span>
-      <button id="btn-live-com-exit" type="button" class="live-com-exit">退出</button>
-    </div>
-    <div class="live-com-hud-body">
-      <div id="hud-com-pad" class="com-pad mini" title="拖动金球或按 WASD 实时调重心">
-        <svg class="com-car-svg" viewBox="0 0 120 220" aria-hidden="true">
-          <line x1="60" y1="10" x2="60" y2="210" stroke="rgba(147,197,253,0.16)" stroke-width="0.9" stroke-dasharray="3 3" />
-          <line x1="14" y1="110" x2="106" y2="110" stroke="rgba(147,197,253,0.16)" stroke-width="0.9" stroke-dasharray="3 3" />
-          <rect x="14" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
-          <rect x="95" y="42" width="11" height="30" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
-          <rect x="13" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
-          <rect x="95" y="144" width="12" height="34" rx="4" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.52)" stroke-width="1" />
-          <path d="M60 14 L84 20 L95 36 L97 82 L94 114 L98 148 L96 188 L88 202 L32 202 L24 188 L22 148 L26 114 L23 82 L25 36 L36 20 Z"
-                fill="rgba(59,130,246,0.18)" stroke="#60a5fa" stroke-width="1.5" />
-          <path d="M42 74 L78 74 L84 114 L75 144 L45 144 L36 114 Z"
-                fill="rgba(147,197,253,0.22)" stroke="rgba(191,219,254,0.68)" stroke-width="1.1" />
-          <rect x="20" y="191" width="80" height="10" rx="2.5" fill="rgba(96,165,250,0.26)" stroke="#93c5fd" stroke-width="1.1" />
-        </svg>
-        <div id="hud-com-line-x" class="com-guide-h"></div>
-        <div id="hud-com-line-z" class="com-guide-v"></div>
-        <div id="hud-com-orb" class="com-orb mini"></div>
-      </div>
-      <div id="hud-com-y-pad" class="com-y-pad mini" title="拖动或按 O/L 调上下">
-        <span class="com-y-key top">O</span>
-        <div class="com-y-track">
-          <div id="hud-com-y-fill" class="com-y-fill"></div>
-          <div id="hud-com-y-knob" class="com-y-knob"></div>
-        </div>
-        <span class="com-y-key bot">L</span>
-      </div>
-    </div>
-    <div class="live-com-keys">
-      <span data-ckey="KeyW">W</span>
-      <span data-ckey="KeyA">A</span>
-      <span data-ckey="KeyS">S</span>
-      <span data-ckey="KeyD">D</span>
-      <i class="live-com-sep"></i>
-      <span data-ckey="KeyO">O</span>
-      <span data-ckey="KeyL">L</span>
     </div>
   </div>
 
@@ -327,10 +282,10 @@
     </div>
 
     <div class="panel-section com-section" data-mtab="com">
-      <div id="mp-setup-lock-note" class="mp-lock-note hidden">🔒 比赛中发车配重与改装已锁定 · 可直接拖动下方金球或按 WASD/OL 实时控重，或切至「进站预配」</div>
+      <div id="mp-setup-lock-note" class="mp-lock-note hidden">🔒 比赛中发车配重与改装已锁定 · 进站调校请切至「下次进站」</div>
       <div class="com-header-row">
         <h2>配重与重心</h2>
-        <span id="com-mode-pill" class="com-mode-pill">静态预设</span>
+        <span id="com-mode-pill" class="com-mode-pill">赛前预设</span>
       </div>
 
       <div class="slider-row com-mass-row">
@@ -341,7 +296,6 @@
         <input type="range" id="slider-weight" min="0" max="6" step="0.5" value="3.0" />
       </div>
 
-      <!-- Luxury Top-Down Ghost-Car CoM Telemetry Instrument (drag golden orb or use WASD/OL in Live Mode!) -->
       <div class="com-instrument">
         <div id="com-pad" class="com-pad" title="拖动金色圆点调整前后/左右重心（双击归中）">
           <span class="com-axis-lbl top">FRONT</span>
@@ -394,7 +348,7 @@
         <!-- Sleek Vertical Y-Axis Elevation Gauge (O = Up / L = Down) -->
         <div class="com-y-wrap">
           <span class="com-y-tag">Y 高低</span>
-          <div id="com-y-pad" class="com-y-pad" title="拖动或按 O/L 调整高低重心">
+          <div id="com-y-pad" class="com-y-pad" title="拖动调整重心高度">
             <span class="com-y-key top">O</span>
             <div class="com-y-track">
               <div id="com-y-fill" class="com-y-fill"></div>
@@ -413,12 +367,7 @@
         <button id="btn-com-reset" type="button" class="com-reset-btn" title="重心归中 (0, 0.05, 0)">归中</button>
       </div>
 
-      <!-- Enter / Exit Real-Time Dynamic CoM Adjustment Mode (WASD + OL) -->
-      <button id="btn-live-com" type="button" class="com-live-btn">
-        <span class="com-live-dot"></span>
-        <span id="btn-live-com-label">进入实时重心调整 (WASD / OL)</span>
-      </button>
-      <div id="com-ai-status" class="com-ai-status">W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球</div>
+      <div id="com-hint" class="com-hint"></div>
 
       <!-- Hidden range inputs kept solely for Wind Tunnel (src/tunnel.js) compatibility -->
       <input type="range" id="slider-com-x" min="-1.0" max="1.0" step="0.05" value="0" hidden />
@@ -664,7 +613,7 @@
   <div id="notice-modal" class="notice-modal">
     <div class="notice-card">
       <div class="notice-top">
-        <span class="notice-ver" id="notice-ver">v2.28</span>
+        <span class="notice-ver" id="notice-ver">v2.29</span>
         <span class="notice-time" id="notice-time">2026-12-28</span>
       </div>
       <h2 id="notice-title">最新更新公告</h2>
@@ -673,6 +622,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=228"></script>
+  <script type="module" src="./src/main.js?v=229"></script>
 </body>
 </html>

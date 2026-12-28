@@ -5,20 +5,19 @@ import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
 import { loadGarage } from './garage.js?v=183';
-import { createTunnel } from './tunnel.js?v=228';
+import { createTunnel } from './tunnel.js?v=229';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=227';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=228';
-import { GhostSystem } from './ghost.js?v=228';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=229';
+import { GhostSystem } from './ghost.js?v=229';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=228';
+import { LATEST_BUILD } from './changelog.js?v=229';
 import { createF1Strategist } from './ai_strategist.js?v=224';
-import { createDynamicComController } from './dynamicCom.js?v=190';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
-import { createMultiplayerManager } from './multiplayer.js?v=198';
-import { createWorkbench } from './workbench.js?v=228';
+import { createMultiplayerManager } from './multiplayer.js?v=229';
+import { createWorkbench } from './workbench.js?v=229';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=225';
 import {
   attachSpatialInteractions,
@@ -29,7 +28,6 @@ import {
 } from './paddockUi.js?v=197';
 
 const f1Strategist = createF1Strategist();
-const dynamicCom = createDynamicComController();
 
 function makeDefaultCarConfig() {
   return {
@@ -65,7 +63,6 @@ const state = {
   tuneCar: 0,
   tuneMode: 'garage', // 'garage' | 'pit' (预配下次进站改装调校，不重置比赛！)
   nightMode: false,   // 手动切换日间 / 夜间模式（夜间启用高空隐藏固定光源与 P 房夜灯）
-  liveComMode: false, // 进入实时重心调整模式（WASD 控制前后左右，OL 控制上下，无需重置比赛）
   paddockOpen: false, // 3D 空间联机展厅是否打开
   prevTrackWidthMult: 1.32,
   config: {
@@ -326,26 +323,14 @@ const comYPad = document.getElementById('com-y-pad');
 const comYFill = document.getElementById('com-y-fill');
 const comYKnob = document.getElementById('com-y-knob');
 const comModePill = document.getElementById('com-mode-pill');
-const comAiStatus = document.getElementById('com-ai-status');
+const comHint = document.getElementById('com-hint');
 const btnComReset = document.getElementById('btn-com-reset');
-const btnLiveCom = document.getElementById('btn-live-com');
-const btnLiveComLabel = document.getElementById('btn-live-com-label');
-const liveComHud = document.getElementById('live-com-hud');
-const btnLiveComExit = document.getElementById('btn-live-com-exit');
-const hudComPad = document.getElementById('hud-com-pad');
-const hudComOrb = document.getElementById('hud-com-orb');
-const hudComLineX = document.getElementById('hud-com-line-x');
-const hudComLineZ = document.getElementById('hud-com-line-z');
-const hudComYPad = document.getElementById('hud-com-y-pad');
-const hudComYFill = document.getElementById('hud-com-y-fill');
-const hudComYKnob = document.getElementById('hud-com-y-knob');
-const liveComKeyEls = Array.from(document.querySelectorAll('#live-com-hud [data-ckey]'));
 
 const COM_X_MIN = -1.0, COM_X_MAX = 1.0;
 const COM_Y_MIN = -0.10, COM_Y_MAX = 0.55;
 const COM_Z_MIN = -0.55, COM_Z_MAX = 0.55;
 
-function renderComInstrument(x, y, z, pillText = null, pillKind = '', statusText = null) {
+function renderComInstrument(x, y, z, pillText = null, statusText = null) {
   const cx = THREE.MathUtils.clamp(x, COM_X_MIN, COM_X_MAX);
   const cy = THREE.MathUtils.clamp(y, COM_Y_MIN, COM_Y_MAX);
   const cz = THREE.MathUtils.clamp(z, COM_Z_MIN, COM_Z_MAX);
@@ -367,16 +352,6 @@ function renderComInstrument(x, y, z, pillText = null, pillKind = '', statusText
   if (comYFill) comYFill.style.height = `${yPct.toFixed(1)}%`;
   if (comYKnob) comYKnob.style.bottom = `${yPct.toFixed(1)}%`;
 
-  if (hudComOrb) {
-    hudComOrb.style.left = `${uPct.toFixed(2)}%`;
-    hudComOrb.style.top = `${vPct.toFixed(2)}%`;
-    hudComOrb.style.transform = `translate(-50%, -50%) scale(${orbScale})`;
-  }
-  if (hudComLineX) hudComLineX.style.top = `${vPct.toFixed(2)}%`;
-  if (hudComLineZ) hudComLineZ.style.left = `${uPct.toFixed(2)}%`;
-  if (hudComYFill) hudComYFill.style.height = `${yPct.toFixed(1)}%`;
-  if (hudComYKnob) hudComYKnob.style.bottom = `${yPct.toFixed(1)}%`;
-
   if (slComX) slComX.value = cx.toFixed(2);
   if (slComY) slComY.value = cy.toFixed(2);
   if (slComZ) slComZ.value = cz.toFixed(2);
@@ -386,40 +361,10 @@ function renderComInstrument(x, y, z, pillText = null, pillKind = '', statusText
 
   if (comModePill && pillText !== null) {
     comModePill.textContent = pillText;
-    comModePill.classList.toggle('live', pillKind === 'live');
-    comModePill.classList.toggle('ai', pillKind === 'ai');
   }
-  if (comAiStatus && statusText !== null) {
-    comAiStatus.textContent = statusText;
+  if (comHint && statusText !== null) {
+    comHint.textContent = statusText;
   }
-}
-
-function setLiveComMode(enabled) {
-  state.liveComMode = !!enabled;
-  if (btnLiveCom) btnLiveCom.classList.toggle('active', state.liveComMode);
-  if (btnLiveComLabel) {
-    btnLiveComLabel.textContent = state.liveComMode
-      ? '退出实时重心调整 (WASD / OL)'
-      : '进入实时重心调整 (WASD / OL)';
-  }
-  if (comPad) comPad.classList.toggle('live-active', state.liveComMode);
-  if (liveComHud) liveComHud.classList.toggle('hidden', !state.liveComMode);
-  if (!state.liveComMode) {
-    for (let i = 0; i < liveComKeyEls.length; i++) liveComKeyEls[i].classList.remove('pressed');
-  }
-  const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
-  const focusEnt = carEntities[focusIdx];
-  const live = focusEnt && focusEnt.getLiveCom ? focusEnt.getLiveCom() : null;
-  const cfg = getActiveTuneTarget();
-  renderComInstrument(
-    live ? live.x : cfg.comX,
-    live ? live.y : cfg.comY,
-    live ? live.z : cfg.comZ,
-    state.liveComMode ? '⚡ 实时操控' : (state.mode === 'racing' && state.carConfigs[focusIdx]?.aiEnabled ? '🤖 AI 控重' : '静态预设'),
-    state.liveComMode ? 'live' : (state.mode === 'racing' && state.carConfigs[focusIdx]?.aiEnabled ? 'ai' : ''),
-    state.liveComMode ? 'WASD 前后左右 · OL 上下 · 实时生效不重置比赛' : 'W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球'
-  );
-  requestFrame();
 }
 
 const pitDirector = createPitDirector();
@@ -933,7 +878,6 @@ function resetToGarage(fromNetwork = false) {
   ghost.hide();
   crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
-  dynamicCom.reset();
   rebuildCar();
   syncTuningUIFromCar();
   updateEnergyResults();
@@ -1120,12 +1064,10 @@ function updateFreeCam(dt) {
   const fwdH = new THREE.Vector3(cy, 0, sy);
   const rightH = new THREE.Vector3(-sy, 0, cy);
 
-  // 实时重心模式开启时，WASD 专用于调整重心，方向键与 Q/E 仍可微调自由镜头
-  const useWasdCam = !state.liveComMode;
-  if ((useWasdCam && state.keys['KeyW']) || state.keys['ArrowUp']) { fc.x += fwdH.x * spd; fc.z += fwdH.z * spd; }
-  if ((useWasdCam && state.keys['KeyS']) || state.keys['ArrowDown']) { fc.x -= fwdH.x * spd; fc.z -= fwdH.z * spd; }
-  if ((useWasdCam && state.keys['KeyD']) || state.keys['ArrowRight']) { fc.x += rightH.x * spd; fc.z += rightH.z * spd; }
-  if ((useWasdCam && state.keys['KeyA']) || state.keys['ArrowLeft']) { fc.x -= rightH.x * spd; fc.z -= rightH.z * spd; }
+  if (state.keys['KeyW'] || state.keys['ArrowUp']) { fc.x += fwdH.x * spd; fc.z += fwdH.z * spd; }
+  if (state.keys['KeyS'] || state.keys['ArrowDown']) { fc.x -= fwdH.x * spd; fc.z -= fwdH.z * spd; }
+  if (state.keys['KeyD'] || state.keys['ArrowRight']) { fc.x += rightH.x * spd; fc.z += rightH.z * spd; }
+  if (state.keys['KeyA'] || state.keys['ArrowLeft']) { fc.x -= rightH.x * spd; fc.z -= rightH.z * spd; }
   if (state.keys['KeyQ']) fc.y += spd;
   if (state.keys['KeyE']) fc.y -= spd;
 
@@ -1238,7 +1180,7 @@ const FIXED_DT = 1 / 120;
 let accumulator = 0;
 let f1BoardAccum = 0;
 let stoppedTime = 0;
-const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyO','KeyL','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const flightKeys = ['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 const MAX_PHYS_STEPS = isMobileDevice ? 4 : 6;
 // Snapshot every car before applying forces so the tow never depends on update order.
 const carMotion = CAR_META.map(() => ({ position: new THREE.Vector3(), velocity: new THREE.Vector3() }));
@@ -1321,40 +1263,6 @@ function animate(now) {
   let cameraMoving = false;
 
   const activeIndicesNow = getActiveCarIndices();
-  let comMoving = false;
-  // 1) 手动实时重心控制 (WASD 前后左右 + OL 上下)：不重置比赛，随时丝滑滑动实体重心！
-  if (state.liveComMode) {
-    const targetIdx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
-    const focusEnt = carEntities[targetIdx];
-    const kW = !!state.keys['KeyW'], kS = !!state.keys['KeyS'];
-    const kA = !!state.keys['KeyA'], kD = !!state.keys['KeyD'];
-    const kO = !!state.keys['KeyO'], kL = !!state.keys['KeyL'];
-    for (let ki = 0; ki < liveComKeyEls.length; ki++) {
-      const el = liveComKeyEls[ki];
-      el.classList.toggle('pressed', !!state.keys[el.dataset.ckey]);
-    }
-    const dx = (kW ? 1 : 0) - (kS ? 1 : 0);
-    const dz = (kD ? 1 : 0) - (kA ? 1 : 0);
-    const dy = (kO ? 1 : 0) - (kL ? 1 : 0);
-    if ((dx !== 0 || dy !== 0 || dz !== 0) && focusEnt && focusEnt.getLiveCom && focusEnt.setLiveCom) {
-      comMoving = true;
-      const cur = focusEnt.getLiveCom();
-      const nx = THREE.MathUtils.clamp(cur.x + dx * dt * 2.4, COM_X_MIN, COM_X_MAX);
-      const ny = THREE.MathUtils.clamp(cur.y + dy * dt * 1.25, COM_Y_MIN, COM_Y_MAX);
-      const nz = THREE.MathUtils.clamp(cur.z + dz * dt * 1.85, COM_Z_MIN, COM_Z_MAX);
-      focusEnt.setLiveCom(nx, ny, nz);
-      if (state.mode !== 'racing' && state.carConfigs[targetIdx]) {
-        state.carConfigs[targetIdx].comX = Number(nx.toFixed(2));
-        state.carConfigs[targetIdx].comY = Number(ny.toFixed(2));
-        state.carConfigs[targetIdx].comZ = Number(nz.toFixed(2));
-      }
-      if (mp && mp.isClient) {
-        mp.sendLiveCom(nx, ny, nz);
-      }
-      renderComInstrument(nx, ny, nz, '⚡ 实时操控', 'live', 'WASD 前后左右 · OL 上下 · 实时物理生效');
-    }
-  }
-
   if (state.mode === 'racing' && !worldPoisoned) {
     const isMpClient = !!(mp && mp.isClient);
     const isLoop = !!currentTrack.spline.isLoop;
@@ -1372,29 +1280,6 @@ function animate(now) {
         if (tel) carRaceStates[idx].telemetry = tel;
       }
     } else {
-    // 2) AI 实时动态重心控制：每辆开启 AI 的车辆根据弯道/飞跃/360°回环/贴墙/邻车实时智能移动配重！
-    const manualFocusIdx = state.liveComMode ? ((mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0)) : -1;
-    for (let i = 0; i < activeIndicesNow.length; i++) {
-      const idx = activeIndicesNow[i];
-      if (idx === manualFocusIdx) continue;
-      if (mp && mp.isOnline && mp.isHumanSlot(idx)) continue;
-      if (!state.carConfigs[idx]?.aiEnabled) continue;
-      const ent = carEntities[idx];
-      const rs = carRaceStates[idx];
-      if (!ent || !rs || rs.status !== 'racing' || !rs.telemetry) continue;
-      if (ent.fixedBallast) continue;
-      dynamicCom.updateCar({
-        idx,
-        dt,
-        ent,
-        tel: rs.telemetry,
-        sCur: carS[idx] || 0,
-        spline: carSpline(idx),
-        trackId: state.trackId,
-        activeIndices: activeIndicesNow,
-        carEntities,
-      });
-    }
     accumulator += dt;
     let steps = 0;
     try {
@@ -1646,24 +1531,6 @@ function animate(now) {
       if (hudTime.firstChild) hudTime.firstChild.nodeValue = state.raceTime.toFixed(2);
       if (hudSpeed.firstChild) hudSpeed.firstChild.nodeValue = String(Math.round(viewSpeed));
 
-      // 实时刷新俯视重心仪表盘金球位置（手动 WASD/OL 或 AI 智能控重轨迹一览无余！）
-      if (viewCar.getLiveCom) {
-        const liveC = viewCar.getLiveCom();
-        const isManualNow = state.liveComMode && viewIdx === (carEntities[state.focusCar] ? state.focusCar : 0);
-        const isAiNow = !isManualNow && !!state.carConfigs[viewIdx]?.aiEnabled;
-        const aiComSt = isAiNow ? dynamicCom.getStatus(viewIdx) : null;
-        renderComInstrument(
-          liveC.x,
-          liveC.y,
-          liveC.z,
-          isManualNow ? '⚡ 实时操控' : (isAiNow ? '🤖 AI 控重' : '固定配重'),
-          isManualNow ? 'live' : (isAiNow ? 'ai' : ''),
-          isManualNow
-            ? 'WASD 前后左右 · OL 上下 · 手动实时接管中'
-            : (aiComSt ? `🤖 AI 动态重心：${aiComSt.mode}` : '点击上方按钮进入实时重心操控')
-        );
-      }
-
       const goalTotal = isLoop ? totalLaps * lapLen : finS;
       const startOffset = isLoop ? 0 : currentTrack.spline.startS;
       const totalD = Math.max(1, goalTotal - startOffset);
@@ -1710,6 +1577,7 @@ function animate(now) {
       stoppedTime = stopped ? stoppedTime + dt : 0;
       if (stoppedTime >= 1) {
         state.mode = 'finished';
+        syncTuningUIFromCar();
         updateEnergyResults();
         rolling.stop();
         sleepAudio();
@@ -1763,7 +1631,7 @@ function animate(now) {
   } finally {
     currentTrack.restoreServicePoses();
   }
-  if (moving || cameraMoving || comMoving) requestFrame();
+  if (moving || cameraMoving) requestFrame();
   else if (currentTrack.hasIdleAnimation(camera, carEntities)) {
     pulseTimer = setTimeout(requestFrame, 1000 / 12);
   }
@@ -2075,14 +1943,14 @@ function syncTuningUIFromCar() {
   slWeight.value = String(cfg.weightMass);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
   const isPitTab = state.tuneMode === 'pit' && currentTrack?.spline?.isLoop;
-  renderComInstrument(
-    cfg.comX,
-    cfg.comY,
-    cfg.comZ,
-    state.liveComMode ? '⚡ 实时操控' : (isPitTab ? '进站预配' : '静态预设'),
-    state.liveComMode ? 'live' : '',
-    state.liveComMode ? 'WASD 前后左右 · OL 上下 · 实时生效' : 'W/S 前后 · A/D 左右 · O/L 上下 · 可直接拖动金球'
-  );
+  const locked = ballastLocked();
+  for (const pad of [comPad, comYPad]) pad.inert = locked;
+  btnComReset.disabled = locked;
+  slWeight.disabled = locked;
+  const hint = locked
+    ? (currentTrack?.spline?.isLoop ? '在「下次进站」中预设配重' : '回到车库后可调整配重')
+    : (isPitTab ? '拖动金球和高度条，下次进站生效' : '拖动金球调整位置，拖动右侧滑条调整高度');
+  renderComInstrument(cfg.comX, cfg.comY, cfg.comZ, locked ? '比赛中锁定' : (isPitTab ? '进站预配' : '赛前预设'), hint);
   document.querySelectorAll('#wheel-selector button').forEach((b) => {
     b.classList.toggle('active', b.dataset.wheel === cfg.wheel);
     b.setAttribute('aria-pressed',String(b.dataset.wheel===cfg.wheel));
@@ -2128,45 +1996,31 @@ document.querySelectorAll('#car-tune-selector button').forEach((btn) => {
 });
 
 slWeight.addEventListener('input', () => {
-  if (isMpSetupLocked()) return;
+  if (ballastLocked()) return;
   const cfg = getActiveTuneTarget();
   cfg.weightMass = parseFloat(slWeight.value);
   valWeight.textContent = `${cfg.weightMass.toFixed(1)} kg`;
   applyTuneChange('weightMass');
 });
 
-function applyComValues(nx, ny, nz, liveOnly = false) {
+function ballastLocked() {
+  return state.mode === 'racing' && !(currentTrack?.spline?.isLoop && state.tuneMode === 'pit');
+}
+
+function applyComValues(nx, ny, nz) {
+  if (ballastLocked()) return;
   const cx = Number(THREE.MathUtils.clamp(nx, COM_X_MIN, COM_X_MAX).toFixed(2));
   const cy = Number(THREE.MathUtils.clamp(ny, COM_Y_MIN, COM_Y_MAX).toFixed(2));
   const cz = Number(THREE.MathUtils.clamp(nz, COM_Z_MIN, COM_Z_MAX).toFixed(2));
-  const focusIdx = (mp && mp.isOnline) ? mp.mySlot : (carEntities[state.focusCar] ? state.focusCar : 0);
-  const focusEnt = carEntities[focusIdx];
-  const isLiveNow = liveOnly || state.liveComMode || state.mode === 'racing';
-
-  if (isLiveNow && focusEnt && focusEnt.setLiveCom) {
-    focusEnt.setLiveCom(cx, cy, cz);
-    if (state.mode !== 'racing' && state.carConfigs[focusIdx]) {
-      state.carConfigs[focusIdx].comX = cx;
-      state.carConfigs[focusIdx].comY = cy;
-      state.carConfigs[focusIdx].comZ = cz;
-    }
-    if (mp && mp.isClient) {
-      mp.sendLiveCom(cx, cy, cz, true);
-    }
-    renderComInstrument(cx, cy, cz, state.liveComMode ? '⚡ 实时操控' : '即时微调', 'live', 'WASD 前后左右 · OL 上下 · 实时生效');
-    requestFrame();
-  } else {
-    if (mp && mp.isClient) state.tuneCar = mp.mySlot;
-    const cfg = getActiveTuneTarget();
-    cfg.comX = cx;
-    cfg.comY = cy;
-    cfg.comZ = cz;
-    renderComInstrument(cx, cy, cz);
-    applyTuneChange('comX','comY','comZ');
-  }
+  const cfg = getActiveTuneTarget();
+  cfg.comX = cx;
+  cfg.comY = cy;
+  cfg.comZ = cz;
+  renderComInstrument(cx, cy, cz);
+  applyTuneChange('comX','comY','comZ');
 }
 
-function bindTopDownComPad(padEl, forceLive = false) {
+function bindTopDownComPad(padEl) {
   if (!padEl) return;
   let dragging = false;
   const updateFromEvent = (e) => {
@@ -2176,11 +2030,7 @@ function bindTopDownComPad(padEl, forceLive = false) {
     // Map inner silhouette region (16%..84% width -> -0.55..+0.55 Z; 14%..86% height -> +1.0..-1.0 X)
     const nz = THREE.MathUtils.clamp(((uNorm - 0.5) / 0.34) * COM_Z_MAX, COM_Z_MIN, COM_Z_MAX);
     const nx = THREE.MathUtils.clamp(((0.5 - vNorm) / 0.36) * COM_X_MAX, COM_X_MIN, COM_X_MAX);
-    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
-    const curY = (forceLive || state.liveComMode || state.mode === 'racing') && carEntities[focusIdx]?.getLiveCom
-      ? carEntities[focusIdx].getLiveCom().y
-      : getActiveTuneTarget().comY;
-    applyComValues(nx, curY, nz, forceLive);
+    applyComValues(nx, getActiveTuneTarget().comY, nz);
   };
   padEl.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -2202,21 +2052,19 @@ function bindTopDownComPad(padEl, forceLive = false) {
   padEl.addEventListener('pointercancel', stop);
   padEl.addEventListener('dblclick', (e) => {
     e.stopPropagation();
-    applyComValues(0, 0.05, 0, forceLive);
+    applyComValues(0, 0.05, 0);
   });
 }
 
-function bindComYPad(yPadEl, forceLive = false) {
+function bindComYPad(yPadEl) {
   if (!yPadEl) return;
   let dragging = false;
   const updateFromEvent = (e) => {
     const rect = yPadEl.getBoundingClientRect();
     const t = THREE.MathUtils.clamp(1.0 - (e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
     const ny = COM_Y_MIN + t * (COM_Y_MAX - COM_Y_MIN);
-    const focusIdx = carEntities[state.focusCar] ? state.focusCar : 0;
-    const isLive = (forceLive || state.liveComMode || state.mode === 'racing') && carEntities[focusIdx]?.getLiveCom;
-    const cur = isLive ? carEntities[focusIdx].getLiveCom() : { x: getActiveTuneTarget().comX, z: getActiveTuneTarget().comZ };
-    applyComValues(cur.x, ny, cur.z, forceLive);
+    const cfg = getActiveTuneTarget();
+    applyComValues(cfg.comX, ny, cfg.comZ);
   };
   yPadEl.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -2238,20 +2086,9 @@ function bindComYPad(yPadEl, forceLive = false) {
   yPadEl.addEventListener('pointercancel', stop);
 }
 
-bindTopDownComPad(comPad, false);
-bindTopDownComPad(hudComPad, true);
-bindComYPad(comYPad, false);
-bindComYPad(hudComYPad, true);
-
-if (btnComReset) {
-  btnComReset.addEventListener('click', () => applyComValues(0, 0.05, 0, state.liveComMode || state.mode === 'racing'));
-}
-if (btnLiveCom) {
-  btnLiveCom.addEventListener('click', () => setLiveComMode(!state.liveComMode));
-}
-if (btnLiveComExit) {
-  btnLiveComExit.addEventListener('click', () => setLiveComMode(false));
-}
+bindTopDownComPad(comPad);
+bindComYPad(comYPad);
+btnComReset.addEventListener('click', () => applyComValues(0, 0.05, 0));
 
 const slBrightness = document.getElementById('slider-brightness');
 const valBrightness = document.getElementById('val-brightness');
@@ -2639,14 +2476,6 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   state.keys[e.code] = true;
-  if (state.liveComMode && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyO', 'KeyL'].includes(e.code)) {
-    requestFrame();
-  }
-  if (state.liveComMode && e.code === 'Escape') {
-    e.preventDefault();
-    setLiveComMode(false);
-    return;
-  }
   if (noticeModal && !noticeModal.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
@@ -2678,11 +2507,6 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   state.keys[e.code] = false;
-  if (state.liveComMode) {
-    for (let ki = 0; ki < liveComKeyEls.length; ki++) {
-      if (liveComKeyEls[ki].dataset.ckey === e.code) liveComKeyEls[ki].classList.remove('pressed');
-    }
-  }
 });
 
 window.addEventListener('resize', () => {
@@ -3162,7 +2986,7 @@ function syncMpPermissions() {
   if (slF1Laps) slF1Laps.disabled = trackLocked;
   if (slWidth) slWidth.disabled = trackLocked;
   if (slRailH) slRailH.disabled = trackLocked;
-  if (slWeight) slWeight.disabled = setupLocked;
+  if (slWeight) slWeight.disabled = ballastLocked();
 
   if (mpTrackLockNote) {
     mpTrackLockNote.classList.toggle('hidden', !trackLocked);
@@ -3186,7 +3010,7 @@ function syncMpPermissions() {
       if (mpSeatRole) mpSeatRole.textContent = isHost ? '房主' : '车手';
       if (mpSeatDesc) {
         mpSeatDesc.textContent = racing
-          ? '赛中仅操控本车实时重心与 BOX 进站'
+          ? '赛中可设置进站预配与 BOX 进站'
           : '仅调校本席位赛车 · 空位由 AI 补齐';
       }
     }
@@ -3462,7 +3286,6 @@ function buildMpSnapshot() {
     const t = ent.body.translation();
     const q = ent.body.rotation();
     const v = ent.body.linvel();
-    const lc = ent.getLiveCom ? ent.getLiveCom() : { x: 0, y: 0.05, z: 0 };
     const tel = rs.telemetry;
     return {
       i: idx,
@@ -3484,9 +3307,6 @@ function buildMpSnapshot() {
       df: +(tel?.draftFactor || 0).toFixed(2),
       ca: +(tel?.cleanAirTime || 0).toFixed(2),
       gc: tel?.groundedCount ?? 4,
-      cx: +lc.x.toFixed(2),
-      cy: +lc.y.toFixed(2),
-      cz: +lc.z.toFixed(2),
     };
   });
   return {
@@ -3573,7 +3393,7 @@ function renderMpUi(st) {
   }
   if (mpLobbyHintEl) {
     if (isRacingNow) {
-      mpLobbyHintEl.textContent = '比赛进行中 · 席位已锁定，关闭此窗即可继续观赛或实时调重心';
+      mpLobbyHintEl.textContent = '比赛进行中 · 席位已锁定，关闭此窗即可继续观赛';
     } else if (st.role === 'host') {
       mpLobbyHintEl.textContent = st.humanCount > 1
         ? `已就绪 ${readyHumans}/${st.humanCount} 名真人 · 拖曳空白画面赏车，房主可随时发车`
@@ -3709,16 +3529,6 @@ const mp = createMultiplayerManager({
       invalidateShadows();
     }
     if (lastMpState) renderMpUi(lastMpState);
-  },
-  onRemoteLiveCom: (slot, x, y, z) => {
-    const ent = carEntities[slot];
-    if (ent && ent.setLiveCom) ent.setLiveCom(x, y, z);
-    if (state.mode !== 'racing' && state.carConfigs[slot]) {
-      state.carConfigs[slot].comX = Number(THREE.MathUtils.clamp(x, COM_X_MIN, COM_X_MAX).toFixed(2));
-      state.carConfigs[slot].comY = Number(THREE.MathUtils.clamp(y, COM_Y_MIN, COM_Y_MAX).toFixed(2));
-      state.carConfigs[slot].comZ = Number(THREE.MathUtils.clamp(z, COM_Z_MIN, COM_Z_MAX).toFixed(2));
-    }
-    requestFrame();
   },
   onRemotePitReq: (slot, flag) => {
     const ent = carEntities[slot];

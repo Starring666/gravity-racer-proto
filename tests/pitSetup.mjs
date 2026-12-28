@@ -2,7 +2,7 @@
 // Advance only the pit state machine. The test owns its world and car.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=228';
+import {buildRapierCar} from '../src/car.js?v=229';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={
@@ -21,16 +21,17 @@ function step(s){
 }
 export const results=[];
 function stop(change,seconds,kind){
-  car.setLiveCom(.43,.25,.11);
+  const before=car.getInstalledSetup();
   car.setNextPitSetup({enabled:true,...car.getInstalledSetup(),...change});
   const estimate=car.getPitPlan().extra;
   car.requestPit(true);
   for(const s of [55,76,96,100])step(s);
-  car.setLiveCom(-.35,.18,-.09);
+  if(car.getInstalledSetup().comY!==before.comY)throw Error('Ballast changed before service');
   for(let i=0;i<400 && car.getPitState()==='stopping';i++)step(100);
   const flag=car.consumePitSwapFlag();
   if(car.pitDuration!==seconds || estimate+2!==seconds || flag!==kind)
     throw Error(JSON.stringify({change,estimate,actual:car.pitDuration,flag}));
+  if(car.getInstalledSetup().comY!==(change.comY??before.comY))throw Error('Wrong serviced ballast');
   results.push([flag,car.pitDuration]);
   step(10);
 }
@@ -41,6 +42,8 @@ try{
   stop({mods:['ice'],weightMass:4,comY:.2},3,'setup');
   stop({wheel:'monster'},2,'tire');
   const installed=car.getInstalledSetup();
+  const weight=Array.from({length:car.body.numColliders()},(_,i)=>car.body.collider(i)).find(c=>Math.abs(c.mass()-4)<1e-5);
+  if(!weight||Math.abs(weight.translationWrtParent().y-.2)>1e-5)throw Error('Ballast location must be relative to the car');
   if(installed.comY!==.2 || installed.weightMass!==4 || installed.mods.join()!=='ice')
     throw Error('Tyre change overwrote installed setup');
 }finally{car.dispose();world.free()}

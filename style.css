@@ -1533,7 +1533,7 @@ input[type="range"] {
   .cam-controls-wrap .chip-btn { padding: 6px 7px; font-size: 11px; }
 }
 
-/* --- Luxury Top-Down Ghost-Car Active-Ballast CoM Instrument --- */
+/* --- Luxury Top-Down Ghost-Car Ballast Setup --- */
 .com-header-row {
   display: flex;
   align-items: center;
@@ -1554,16 +1554,6 @@ input[type="range"] {
   color: #475569;
   border: 1px solid rgba(15, 23, 42, 0.12);
   white-space: nowrap;
-}
-.com-mode-pill.live {
-  background: linear-gradient(135deg, rgba(245, 194, 73, 0.22), rgba(217, 119, 6, 0.18));
-  color: #b45309;
-  border-color: rgba(217, 158, 38, 0.55);
-}
-.com-mode-pill.ai {
-  background: rgba(59, 130, 246, 0.12);
-  color: #1d4ed8;
-  border-color: rgba(59, 130, 246, 0.34);
 }
 .com-mass-row {
   margin-bottom: 10px;
@@ -1593,10 +1583,6 @@ input[type="range"] {
   overflow: hidden;
   cursor: crosshair;
   touch-action: none;
-}
-.com-pad.live-active {
-  border-color: rgba(245, 194, 73, 0.58);
-  box-shadow: inset 0 0 20px rgba(245, 194, 73, 0.10);
 }
 .com-axis-lbl {
   position: absolute;
@@ -1759,167 +1745,13 @@ input[type="range"] {
   background: #ffffff;
   border-color: rgba(217, 158, 38, 0.55);
 }
-.com-live-btn {
-  width: 100%;
-  margin-top: 9px;
-  padding: 10px 12px;
-  border-radius: 11px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: linear-gradient(135deg, #161d2c, #0f172a);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-.com-live-btn:hover {
-  border-color: rgba(245, 194, 73, 0.65);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.20);
-}
-.com-live-btn.active {
-  background: linear-gradient(135deg, #c98a18, #9c6208);
-  border-color: #fde68a;
-  color: #fffdf5;
-  box-shadow: 0 0 18px rgba(245, 194, 73, 0.45);
-}
-.com-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #94a3b8;
-  display: inline-block;
-}
-.com-live-btn.active .com-live-dot, .com-live-dot.on {
-  background: #fef08a;
-  box-shadow: 0 0 8px #fef08a;
-}
-.com-ai-status {
+.com-pad[inert], .com-y-pad[inert], .com-reset-btn:disabled { opacity: .65; cursor: default; }
+.com-hint {
   margin-top: 6px;
   font-size: 10.5px;
   color: #64748b;
   text-align: center;
   line-height: 1.4;
-}
-
-/* Floating Compact Real-Time CoM Mini HUD (bottom-right during Live CoM Mode) */
-.live-com-hud {
-  position: fixed;
-  right: 16px;
-  bottom: 76px;
-  z-index: 42;
-  width: 164px;
-  padding: 9px 10px 8px;
-  border-radius: 16px;
-  background: rgba(9, 14, 24, 0.86);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(245, 194, 73, 0.48);
-  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
-  user-select: none;
-  -webkit-user-select: none;
-}
-body:not(.panel-collapsed) .live-com-hud {
-  right: 348px;
-}
-.live-com-hud.hidden {
-  display: none;
-}
-.live-com-hud-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.live-com-hud-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  color: #fde68a;
-  letter-spacing: 0.4px;
-}
-.live-com-exit {
-  padding: 2px 7px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  font-size: 10px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.live-com-exit:hover {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: rgba(248, 113, 113, 0.55);
-}
-.live-com-hud-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  gap: 7px;
-}
-.com-pad.mini {
-  height: 128px;
-  border-radius: 10px;
-}
-.com-orb.mini {
-  width: 14px;
-  height: 14px;
-}
-.com-y-pad.mini {
-  width: 28px;
-  height: 128px;
-  padding: 4px 0;
-}
-.com-y-pad.mini .com-y-knob {
-  width: 16px;
-  height: 7px;
-}
-.live-com-keys {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 7px;
-}
-.live-com-keys span {
-  width: 19px;
-  height: 18px;
-  line-height: 17px;
-  text-align: center;
-  border-radius: 5px;
-  font-size: 9.5px;
-  font-weight: 800;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #cbd5e1;
-  transition: background 0.08s, color 0.08s, border-color 0.08s;
-}
-.live-com-keys span.pressed {
-  background: linear-gradient(135deg, #f8cf65, #d4941d);
-  border-color: #fef08a;
-  color: #0f172a;
-  box-shadow: 0 0 8px rgba(245, 194, 73, 0.75);
-}
-.live-com-sep {
-  width: 1px;
-  height: 12px;
-  background: rgba(148, 163, 184, 0.25);
-  margin: 0 2px;
-}
-@media (max-width: 900px) {
-  body:not(.panel-collapsed) .live-com-hud,
-  .live-com-hud {
-    right: 10px;
-    bottom: 84px;
-    width: 148px;
-  }
 }
 
 /* Keep the car selector and lap settings in sync with the active grid. */
@@ -2473,8 +2305,6 @@ body.night-mode .option-card.active .opt-sub {
   color: var(--lg-muted);
   border: none;
 }
-.com-mode-pill.live { background: var(--f1-red); color: #ffffff; }
-.com-mode-pill.ai { background: var(--lg-ink); color: #ffffff; }
 
 .com-instrument {
   border-radius: 18px;
@@ -2484,7 +2314,6 @@ body.night-mode .option-card.active .opt-sub {
   padding: 11px;
 }
 .com-pad { border-radius: 13px; border-color: rgba(255, 255, 255, 0.10); }
-.com-pad.live-active { border-color: rgba(255, 255, 255, 0.42); box-shadow: none; }
 .com-guide-h,
 .com-guide-v { background: rgba(255, 255, 255, 0.22); }
 .com-y-pad { border-radius: 10px; background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.10); }
@@ -2507,35 +2336,7 @@ body.night-mode .option-card.active .opt-sub {
   color: var(--lg-ink);
 }
 .com-reset-btn:hover { background: var(--lg-bg-strong); }
-.com-live-btn {
-  border-radius: 999px;
-  background: var(--lg-ink);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
-  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.26);
-}
-body.night-mode .com-live-btn { background: #ffffff; color: #141519; }
-.com-live-btn.active {
-  background: var(--f1-red);
-  color: #ffffff;
-  box-shadow: 0 10px 24px -6px rgba(220, 10, 10, 0.36);
-}
-.com-live-btn.active .com-live-dot,
-.com-live-dot.on { background: #ffffff; box-shadow: none; }
-.com-ai-status { color: var(--lg-muted); }
-
-.live-com-hud {
-  border-radius: 20px;
-  background: rgba(18, 20, 26, 0.78);
-  backdrop-filter: blur(28px) saturate(1.8);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
-}
-.live-com-hud-title { color: #ffffff; font-weight: 600; }
-.live-com-exit { border-radius: 999px; }
-.live-com-keys span { border-radius: 6px; font-family: var(--font-mono); }
-.live-com-keys span.pressed { background: #ffffff; border-color: #ffffff; color: #141519; box-shadow: none; }
+.com-hint { color: var(--lg-muted); }
 
 /* --- 4. Update Announcement Modal (Apple Quiet-Luxury Sheet) --- */
 .notice-modal {
@@ -2575,7 +2376,7 @@ body.night-mode .notice-ver { background: #ffffff; color: #141519; }
 }
 
 /* --- 5. SPATIAL MULTIPLAYER OVERLAY (Single Floating Liquid-Glass Sheet · Zero Clutter!) --- */
-body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #side-panel, #live-com-hud) {
+body.paddock-open :is(.hud-top, #f1-board, .progress-wrap, .double-tap-hint, #side-panel) {
   opacity: 0 !important;
   pointer-events: none !important;
   transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -3108,7 +2909,6 @@ body.mobile-portrait.mobile-split-open:not(.paddock-open) #btn-toggle-toolbar,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #toolbar-buttons,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) #f1-board,
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .double-tap-hint,
-body.mobile-portrait.mobile-split-open:not(.paddock-open) #live-com-hud { display: none !important; }
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .cam-controls-wrap > .chip-btn { flex: 0 0 auto; padding: 5px 11px; font-size: 11px; }
 body.mobile-portrait.mobile-split-open:not(.paddock-open) .progress-wrap {
   top: calc(var(--mobile-stage-h) - 2.5px);
@@ -3348,7 +3148,6 @@ body.workbench-open .control-panel,
 body.workbench-open .progress-bar-wrap,
 body.workbench-open #double-tap-hint,
 body.workbench-open #free-cam-hint,
-body.workbench-open #live-com-hud,
 body.workbench-open #mobile-freecam-pad,
 body.workbench-open #race-banner,
 body.workbench-open #mp-overlay {

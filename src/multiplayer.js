@@ -57,7 +57,6 @@ export function createMultiplayerManager(callbacks) {
   const hostConns = new Map(); // peerId -> DataConnection (Host only)
   let clientConn = null;       // DataConnection to Host (Client only)
   let lastSnapSentMs = 0;
-  let lastComSentMs = 0;
   let connectWatchdog = null;
 
   // Authoritative 5-slot roster
@@ -304,8 +303,6 @@ export function createMultiplayerManager(callbacks) {
     } else if (msg.type === 'setup' && msg.cfg) {
       callbacks.onRemoteCarSetup?.(curSlot, msg.cfg);
       broadcastLobby();
-    } else if (msg.type === 'liveCom') {
-      callbacks.onRemoteLiveCom?.(curSlot, msg.x, msg.y, msg.z);
     } else if (msg.type === 'pitReq') {
       callbacks.onRemotePitReq?.(curSlot, !!msg.flag);
     } else if (msg.type === 'pitSetup' && msg.pitSetup) {
@@ -458,14 +455,6 @@ export function createMultiplayerManager(callbacks) {
     }
   }
 
-  function sendLiveCom(x, y, z, force = false) {
-    if (role !== 'client') return;
-    const now = performance.now();
-    if (!force && now - lastComSentMs < 33) return;
-    lastComSentMs = now;
-    sendToHost({ type: 'liveCom', x, y, z });
-  }
-
   function sendPitRequest(flag) {
     if (role !== 'client') return;
     sendToHost({ type: 'pitReq', flag: !!flag });
@@ -524,7 +513,6 @@ export function createMultiplayerManager(callbacks) {
     claimSlot,
     toggleReady,
     syncMySetup,
-    sendLiveCom,
     sendPitRequest,
     sendPitSetup,
     broadcastLobby,
