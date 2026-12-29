@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // The dome and glossy bodywork use the same world direction and clock.
 // Only the upper hemisphere is stored. The atmosphere hides the lower edge.
 export const skyShader=/* glsl */`
-uniform sampler2D skylineTexture;
+uniform sampler2D skylineTexture, starMap, polarCurtain;
 uniform float skyTime, skyNight, skyTokyo, skyReady;
 vec2 skyUV(vec3 d){
   return vec2(atan(d.z,d.x)*0.1591549431+.5,asin(clamp(d.y,-1.,1.))*.6366197724);
@@ -23,7 +23,20 @@ vec3 citySkyColor(vec2 uv,float blur){
   float cover=smoothstep(.18,.84,c.r)*smoothstep(.0,.09,h);
   vec3 glow=mix(vec3(.079,.048,.032),vec3(.041,.052,.064),skyTokyo);
   vec3 air=vec3(.0025,.005,.012)+vec3(.005,.009,.015)*exp(-h*3.);
-  return air+glow*(haze+.42*cover*exp(-h*1.7));
+  vec3 sky=air+glow*(haze+.42*cover*exp(-h*1.7));
+  // Keep the star map's luminance detail without the baked magenta tint.
+  vec2 stars=vec2(uv.x+mix(.006,.06,skyTokyo),h);
+  float light=dot(texture2D(starMap,stars,blur).rgb,vec3(.213,.715,.072));
+  vec3 distant=vec3(.92,.97,1.)*light*(.32+.46*light);
+  if(skyTokyo>.5){
+    float a=uv.x*6.2831853;
+    float wave=sin(3.*a+skyTime*.105);
+    vec2 pos=vec2(uv.x+.003*skyTime+.017*wave+.014*h,
+                  h+.026*wave+.012*sin(7.*a-skyTime*.16));
+    float veil=texture2D(polarCurtain,pos,blur).g;
+    distant+=vec3(.041,.112,.074)*veil*veil*(.9+.1*sin(4.*a+skyTime*.25));
+  }
+  return sky+distant*smoothstep(.0,.15,h)*(1.-.92*cover);
 }
 `;
 
@@ -31,7 +44,7 @@ export function createCitySky(parent,renderer,mobile,redraw,fallback){
   const loader=new THREE.TextureLoader();
   const width=mobile||renderer.capabilities.maxTextureSize<4096?2048:4096;
   const uniforms={
-    skylineTexture:{value:null},skyMask:{value:null},
+    skylineTexture:{value:null},starMap:{value:null},polarCurtain:{value:null},skyMask:{value:null},
     skyTime:{value:0},skyNight:{value:0},skyTokyo:{value:0},skyReady:{value:0},
   };
   const material=new THREE.ShaderMaterial({
@@ -85,6 +98,8 @@ export function createCitySky(parent,renderer,mobile,redraw,fallback){
   function select(id,night){
     uniforms.skyTokyo.value=Number(id==='tokyo');
     uniforms.skyNight.value=Number(night);
+    set('starMap',night&&id?'galaxy-'+width+'.webp':null,true);
+    set('polarCurtain',night&&id==='tokyo'?'curtain-2048.webp':null);
     set('skyMask',id?id+'.png':null);
     set('skylineTexture',id?'clouds-'+width+'.webp':null,true);
     refresh();
