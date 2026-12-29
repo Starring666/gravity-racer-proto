@@ -5,20 +5,20 @@ import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=249';
-import { createTunnel } from './tunnel.js?v=249';
+import { loadGarage } from './garage.js?v=250';
+import { createTunnel } from './tunnel.js?v=250';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=249';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=249';
-import { GhostSystem } from './ghost.js?v=249';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=250';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
+import { GhostSystem } from './ghost.js?v=250';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=249';
+import { LATEST_BUILD } from './changelog.js?v=250';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=249';
+import { createWorkbench } from './workbench.js?v=250';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=248';
 import {
   attachSpatialInteractions,
@@ -479,7 +479,44 @@ energyRouteButton.addEventListener('click', () => {
   if (mp && mp.isHost) mp.broadcastLobby();
 });
 
+let gridMotion=null;
+function animateGrid(amount){
+  if(!gridMotion)return;
+  for(const [car,from] of gridMotion)car.previewGrid(from,amount);
+  if(amount>=1)gridMotion=null;
+}
+function resizeGarage(){
+  if(!currentTrack||worldPoisoned||state.mode!=='garage'||currentTrack.lanes)return false;
+  const active=getActiveCarIndices();
+  const previous=new Map();
+  for(const i of active){
+    const car=carEntities[i];
+    if(car)previous.set(car,{position:car.rootGroup.position.clone(),rotation:car.rootGroup.quaternion.clone()});
+  }
+  currentTrack.resize(state.config.trackWidthMult,active.map(pitCar),state.nightMode);
+  updateBoxBtnUI();
+  resetToGarage(false,true);
+  // Bring the new car down only as its lane opens. Sliding straight
+  // through the centre would overlap the original single-car grid.
+  for(const i of active){
+    const car=carEntities[i];
+    if(!previous.has(car)){
+      const {U}=carSpline(i).sample(carS[i]);
+      previous.set(car,{position:car.rootGroup.position.clone().addScaledVector(U,1.65),
+        rotation:car.rootGroup.quaternion.clone()});
+    }
+  }
+  gridMotion=previous;
+  animateGrid(0);
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    currentTrack.finishWidth();
+    animateGrid(1);
+  }
+  invalidateShadows();
+  return true;
+}
 function loadTrack(trackId,keepGrid=false) {
+  gridMotion=null;
   const sameTrack=currentTrack?.spline.id===trackId&&!worldPoisoned;
   const city=sameTrack?currentTrack.takeCity():null;
   const reuse=keepGrid&&sameTrack&&state.mode==='garage';
@@ -531,10 +568,19 @@ function loadTrack(trackId,keepGrid=false) {
   syncPhysics();
   refreshBest();
   resetToGarage(false,reuse);
+  // Start the worker in a quiet frame, never for a discarded scene or a live lap.
+  const loaded=currentTrack;
+  window.requestIdleCallback?.(()=>{
+    if(currentTrack===loaded&&state.mode==='garage'&&!document.hidden)loaded.prepareWidth();
+  });
 }
 
 function rebuildCar(reuse=false) {
   if (!currentTrack) return;
+  if(!reuse&&currentTrack.resizing){
+    currentTrack.finishWidth();
+    gridMotion=null;
+  }
   const active=getActiveCarIndices();
   for (let i = 0; i < carEntities.length; i++) {
     if (carEntities[i] && (!reuse || !active.includes(i))) {
@@ -616,6 +662,7 @@ function rebuildCar(reuse=false) {
   }
   state.currentS = carS[0];
 
+  if(currentTrack.resizing)return;
   // Snap camera behind focused car on rebuild
   const focusIdx = active.includes(state.focusCar) ? state.focusCar : 0;
   const focusEnt = carEntities[focusIdx] || carEntities[0];
@@ -1335,6 +1382,10 @@ function animate(now) {
     return;
   }
 
+  if(currentTrack.resizing){
+    animateGrid(currentTrack.advanceWidth(now));
+    renderer.shadowMap.needsUpdate=true;
+  }
   let cameraMoving = false;
 
   const activeIndicesNow = getActiveCarIndices();
@@ -1721,7 +1772,7 @@ function animate(now) {
   } finally {
     currentTrack.restoreServicePoses();
   }
-  if (moving || cameraMoving) requestFrame();
+  if (moving || cameraMoving || currentTrack.resizing) requestFrame();
   else if (currentTrack.hasIdleAnimation(camera, carEntities)) {
     pulseTimer = setTimeout(requestFrame, 1000 / 12);
   }
@@ -1779,7 +1830,7 @@ function trackSlider(input,key,label) {
     state.config[key]=value;
     label(value);
     if(input===slWidth&&getActiveCarIndices().length===1)state.prevTrackWidthMult=value;
-    loadTrack(state.trackId,true);
+    if(input!==slWidth||!resizeGarage())loadTrack(state.trackId,true);
     if(mp?.isHost)mp.broadcastLobby();
   });
 }
@@ -2518,6 +2569,7 @@ function bindExtraCarToggle(btn, stateKey, onLabel, offLabel) {
     const width=state.config.trackWidthMult;
     syncMultiCarTrackWidth(wasMulti);
     updateFocusCarBtn();
+    if((currentTrack?.resizing||width!==state.config.trackWidthMult)&&resizeGarage())return;
     if(worldPoisoned||!currentTrack||(!currentTrack.lanes&&width!==state.config.trackWidthMult)){
       loadTrack(state.trackId,true);
     }else{

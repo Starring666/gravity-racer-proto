@@ -3841,6 +3841,13 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       for(const quat of [prevQuat,currQuat,interpQuat,visualQuat])quat.copy(startQuat);
       syncPose(1);
     },
+    previewGrid(from,amount){
+      prevPos.lerpVectors(from.position,startPos,amount);
+      prevQuat.slerpQuaternions(from.rotation,startQuat,amount);
+      currPos.copy(prevPos);visualPos.copy(prevPos);
+      currQuat.copy(prevQuat);visualQuat.copy(prevQuat);
+      syncPose(1);
+    },
     rootGroup,paintMat,mechanismRig,
     tunnelDoors,measureAero,
     wheelMeshes,

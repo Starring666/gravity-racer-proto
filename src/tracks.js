@@ -1,3 +1,4 @@
+import {offsetVertices,solveWidth,widthSolver} from './roadWidth.js?v=250';
 import {roadGroups} from './undertray.js?v=233';
 import { cityPoints } from './cityCircuit.js?v=211';
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
@@ -1122,7 +1123,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const group = new THREE.Group();
 
   const isEnergy = trackId === 'energy';
-  const hw = isEnergy ? 1.65 : CAR_WIDTH * trackWidthMult * 0.5;
+  let hw = isEnergy ? 1.65 : CAR_WIDTH * trackWidthMult * 0.5;
   const spline = buildTrackSpline(trackId, pitCars, null, hw + .18);
   const lanes = isEnergy ? {
     low: buildTrackSpline(trackId, null, 'low', hw + .18, spline),
@@ -1131,7 +1132,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const railH = Math.max(0.15, railHeight || 0.58); // 可由滑块实时调节的护栏高度
   const railThick = 0.18;  // Solid guardrail wall thickness
   const deckThick = 0.30;  // Solid track deck thickness
-  const outHW = hw + railThick;
+  const originalHW=hw,outHW=hw+railThick;
+  const offsets=[],deckOffsets=[],texShift=[];
+  const attachments=[];
 
   // Build welded visual track geometry with Face-Area² Weighted Normals + Seamless Track-Space UVs!
   // Keep the welded road intact. Only the pit-side edge and the openings
@@ -1153,8 +1156,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const k=vertexKey(p);
     const existing=weldedMap.get(k);
     if(existing!==undefined)return p._visual=existing;
-    const id = weldedPos.length;
-    weldedPos.push(p.clone());
+    const id = weldedPos.length/3;
+    weldedPos.push(p.x,p.y,p.z);
+    offsets.push(p._r.x*p._shift,p._r.y*p._shift,p._r.z*p._shift);
+    texShift.push(p._shift*.25);
     weldedUV.push(p._u !== undefined ? p._u : 0, p._v !== undefined ? p._v : 0);
     weldedMap.set(k, id);
     p._visual=id;
@@ -1171,6 +1176,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     if(existing!==undefined)return p._physical=existing;
     const id = physPositions.length / 3;
     physPositions.push(p.x, p.y, p.z);
+    deckOffsets.push(p._r.x*p._shift,p._r.y*p._shift,p._r.z*p._shift);
     physVertMap.set(k, id);
     p._physical=id;
     return id;
@@ -1218,6 +1224,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
         // 10m × 4m 注塑风火轮轨道段 UV（每 10 米一段真实拼接卡扣缝，零拉伸适配 360° 回环！）
         v._visual=v._physical=undefined;
+        v._r=fr.R;
+        v._shift=Math.sign(rOff)*(fr.widthMult||1);
         v._u = (fr.s || 0) * 0.10;
         v._v = (rOff + uOff) * 0.25;
         return v;
@@ -1280,7 +1288,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         for(const [fr,top,bottom,w] of [[a,aDeckR,aBotRP,pitWA],[b,bDeckR,bBotRP,pitWB]]){
           for(const vertex of [top,bottom]){
             const i=getPhysIdx(vertex)*3;
-            pitEdge.set(i,{s:fr.s,R:fr.R,base:vertex.clone().addScaledVector(fr.R,-w)});
+            pitEdge.set(i,{s:fr.s,R:fr.R,mult:fr.widthMult||1,base:vertex.clone().addScaledVector(fr.R,-w)});
           }
         }
       }
@@ -1318,37 +1326,23 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
   for (const { path, start, end } of spans) buildRoadSpan(path, start, end);
 
-  // Compute Face-Area² Weighted Welded Normals for the visual Hot Wheels track (smooth C-bevel rails + crisp flat deck!)
-  const wNormals = Array.from({ length: weldedPos.length }, () => new THREE.Vector3());
-  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), cr = new THREE.Vector3();
-  for (let i = 0; i < visTris.length; i += 3) {
-    const i0 = visTris[i], i1 = visTris[i + 1], i2 = visTris[i + 2];
-    e1.subVectors(weldedPos[i1], weldedPos[i0]);
-    e2.subVectors(weldedPos[i2], weldedPos[i0]);
-    cr.crossVectors(e1, e2);
-    const area2 = cr.length();
-    if (area2 < 1e-8) continue;
-    cr.multiplyScalar(area2); // unitNormal * area2^2
-    wNormals[i0].add(cr);
-    wNormals[i1].add(cr);
-    wNormals[i2].add(cr);
+  // The longitudinal spline never changes while resizing. Store the
+  // lateral derivative at each unique vertex, including banked turns.
+  const seed={positions:new Float64Array(weldedPos),offsets:new Float64Array(offsets),
+    deck:new Float64Array(physPositions),deckOffsets:new Float64Array(deckOffsets),
+    indices:new Uint32Array(visTris)};
+  // Drop temporary build arrays and weld maps now that the compact
+  // templates own the road data.
+  weldedMap.clear();physVertMap.clear();
+  weldedPos.length=offsets.length=physPositions.length=deckOffsets.length=visTris.length=0;
+  const uvBase=new Float32Array(weldedUV),uvDelta=new Float32Array(texShift);
+  const idxArr=spline.pitZone?seed.indices.slice():seed.indices;
+  const posArr=new Float32Array(seed.positions);
+  const {physics:physPosArr,normals:normArr}=solveWidth(seed,0);
+  let solver=null;
+  function prepareWidth(){
+    if(!isEnergy)solver??=widthSolver(seed);
   }
-  for (const n of wNormals) {
-    if (n.lengthSq() > 1e-8) n.normalize();
-  }
-
-  const posArr = new Float32Array(weldedPos.length * 3);
-  const normArr = new Float32Array(weldedPos.length * 3);
-  for (let i = 0; i < weldedPos.length; i++) {
-    posArr[i * 3] = weldedPos[i].x;
-    posArr[i * 3 + 1] = weldedPos[i].y;
-    posArr[i * 3 + 2] = weldedPos[i].z;
-    normArr[i * 3] = wNormals[i].x;
-    normArr[i * 3 + 1] = wNormals[i].y;
-    normArr[i * 3 + 2] = wNormals[i].z;
-  }
-  const idxArr = new Uint32Array(visTris);
-  const physPosArr = new Float32Array(physPositions);
   const physIdxArr = new Uint32Array(physIndices);
 
   // Three.js Solid Track Mesh — Authentic Hot Wheels Injection-Molded ABS/PP Toy Plastic!
@@ -1356,7 +1350,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   trackGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-  trackGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(weldedUV), 2));
+  trackGeo.setAttribute('uv', new THREE.BufferAttribute(uvBase.slice(), 2));
   trackGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
 
   const trackMat = new THREE.MeshPhysicalMaterial({
@@ -1374,6 +1368,12 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   });
 
   addRoadSections(group, trackGeo, trackMat);
+  // Conservative bounds cover the full slider range during motion.
+  for(const section of group.children){
+    const geo=section.geometry;
+    geo.boundingSphere.radius+=3;
+    geo.boundingBox.expandByScalar(3);
+  }
   function updateOpenings(){
     const zone=spline.pitZone;
     if(!zone)return;
@@ -1456,12 +1456,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const archDarkMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.45, metalness: 0.5 });
   const archRedMat = new THREE.MeshStandardMaterial({ color: 0xe63b22, roughness: 0.35, metalness: 0.3 });
 
-  const posts = [], beams = [];
+  const posts = [], beams = [], gates=[];
   function addGateArch(s, isFinish) {
     const fr = spline.sample(s);
     const locOutHW = hw * (fr.widthMult || 1.0) + railThick;
     const gateH = isFinish ? 4.4 : 3.6;
     const postR = isFinish ? 0.24 : 0.16;
+    gates.push({axis:fr.R,mult:fr.widthMult||1});
     const basis = new THREE.Matrix4().makeBasis(fr.T, fr.U, fr.R).setPosition(fr.pos);
     for (const side of [-1, 1]) {
       posts.push(basis.clone()
@@ -1479,8 +1480,32 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
   addGateArch(spline.isLoop ? 0 : spline.finishS, true);
   const gateBox = new THREE.BoxGeometry();
-  addInstances(group, gateBox, archDarkMat, posts, true, false, 8);
-  addInstances(group, gateBox, archRedMat, beams, true, false, 4);
+  function gateInstances(source,material,columns,batch){
+    const first=group.children.length;
+    addInstances(group,gateBox,material,source,true,false,batch);
+    const meshes=group.children.slice(first),matrix=new THREE.Matrix4();
+    attachments.push(delta=>{
+      let i=0;
+      for(const mesh of meshes){
+        for(let j=0;j<mesh.count;j++,i++){
+          const {axis,mult}=gates[columns?i>>1:i];
+          matrix.copy(source[i]);
+          const e=matrix.elements,k=delta*mult;
+          if(columns){
+            const side=i%2?1:-1;
+            e[12]+=side*k*axis.x;e[13]+=side*k*axis.y;e[14]+=side*k*axis.z;
+          }else{
+            e[8]+=2*k*axis.x;e[9]+=2*k*axis.y;e[10]+=2*k*axis.z;
+          }
+          mesh.setMatrixAt(j,matrix);
+        }
+        mesh.instanceMatrix.needsUpdate=true;
+        mesh.computeBoundingSphere();
+      }
+    });
+  }
+  gateInstances(posts,archDarkMat,true,8);
+  gateInstances(beams,archRedMat,false,4);
 
   // Dynamic controllers populated below for live Pit Traffic Lights, Automated Service & Fiber-Optic Boost Pulse!
   const pitBayControllers = [];
@@ -2014,7 +2039,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   if(spline.pitZone)buildPit(pitGroup);
 
-  function updateRoster(cars,isNight){
+  function updateRoster(cars,isNight,replaceDeck=true){
     if(!spline.pitZone)return;
     for(const bay of pitBayControllers)bay.rig.restore();
     disposeMeshes(pitGroup);
@@ -2022,14 +2047,18 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     nightPitLights.length=nightPitGlows.length=pitBayControllers.length=0;
     Object.assign(spline.pitZone,pitLayout(spline.length,cars));
     updateOpenings();
-    const v=new THREE.Vector3();
-    for(const [i,{s,R,base}] of pitEdge){
-      v.copy(base).addScaledVector(R,spline.getPitExtraWidth(s)).toArray(physPosArr,i);
-    }
-    // Keep the original collider handle used by suspension raycasts.
-    trackCollider.setShape(new RAPIER.TriMesh(physPosArr,physIdxArr,triFlags));
+    if(replaceDeck)installDeck(physPosArr);
     buildPit(pitGroup);
     setNightMode(isNight);
+  }
+  function installDeck(vertices){
+    const v=new THREE.Vector3();
+    for(const [i,{s,R,base,mult}] of pitEdge){
+      v.copy(base).addScaledVector(R,spline.getPitExtraWidth(s)+(hw-originalHW)*mult).toArray(vertices,i);
+    }
+    // Keep the original collider handle used by suspension raycasts.
+    if(vertices!==physPosArr)physPosArr.set(vertices);
+    trackCollider.setShape(new RAPIER.TriMesh(physPosArr,physIdxArr,triFlags));
   }
 
   // --- Scheme B (Upgraded): REAL 3D CNC Machined Brushed Titanium Rail + Real 3D Slim Fiber-Optic Pipes! ---
@@ -2064,6 +2093,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     });
 
     // Build REAL 3D Beveled Billet Titanium Plate (5 vertices across: outer base -> 45° bevel -> flat machined crown -> 45° bevel -> outer base)
+    const metalOffset=[],fiberOffset=[];
     const mPos = [];
     const mUV = [];
     const mIdx = [];
@@ -2084,6 +2114,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         const sCur = bz.a + i * dsPad;
         const fr = spline.sample(sCur);
         const locHW = hw * (fr.widthMult || 1.0);
+        const scale=(fr.widthMult||1)*.34;
+        for(const side of [-1,-1,0,1,1])metalOffset.push(side*scale*fr.R.x,side*scale*fr.R.y,side*scale*fr.R.z);
+        for(const side of [-1,0,1])fiberOffset.push(side*scale*fr.R.x,side*scale*fr.R.y,side*scale*fr.R.z);
         const railHW = locHW * 0.34;   // Sleek central machined titanium plate
         const bevelW = 0.11;
         const hBase = 0.006;
@@ -2159,6 +2192,18 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     const fiberMesh = new THREE.Mesh(fiberGeo, boostFiberMat);
     fiberMesh.renderOrder = 4;
     group.add(fiberMesh);
+    for(const bounds of pulseBounds)bounds.expandByScalar(1);
+    for(const [geo,dir] of [[metalGeo,metalOffset],[fiberGeo,fiberOffset]]){
+      const attr=geo.attributes.position,base=attr.array.slice();
+      const offsets=new Float32Array(dir);
+      geo.computeBoundingSphere();
+      geo.boundingSphere.radius+=1;
+      attachments.push((delta,done)=>{
+        offsetVertices(attr.array,base,offsets,delta);
+        attr.needsUpdate=true;
+        if(done)geo.computeVertexNormals();
+      });
+    }
   }
 
   // --- Finish Line Checkered Strip (+ Rubberized Arrestor Parking Zone & End Wall for Point-to-Point Tracks) ---
@@ -2189,6 +2234,10 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     chkMesh.quaternion.copy(finQuat);
     chkMesh.receiveShadow = true;
     group.add(chkMesh);
+    attachments.push(delta=>{
+      chkMesh.scale.z=(originalHW+delta)/originalHW;
+      chkTex.repeat.y=Math.max(2,Math.round(finHW*chkMesh.scale.z*2/1.2));
+    });
 
     if (!spline.isLoop) {
       // 2) Dark rubberized arrestor parking bay floor (finishS + 1.0m -> finishS + 32.5m)
@@ -2228,7 +2277,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       endWallMesh.receiveShadow = true;
       group.add(endWallMesh);
 
-      world.createCollider(
+      const endCollider=world.createCollider(
         RAPIER.ColliderDesc.cuboid(wallThick * 0.5, wallH * 0.5, outHW)
           .setTranslation(endWallPos.x, endWallPos.y, endWallPos.z)
           .setRotation({ x: finQuat.x, y: finQuat.y, z: finQuat.z, w: finQuat.w })
@@ -2236,6 +2285,11 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
           .setRestitution(0.0),
         fixedBody
       );
+      attachments.push((delta,done)=>{
+        bayMesh.scale.z=(originalHW+delta)/originalHW;
+        endWallMesh.scale.z=(outHW+delta)/outHW;
+        if(done)endCollider.setShape(new RAPIER.Cuboid(wallThick*.5,wallH*.5,outHW+delta));
+      });
     }
   }
 
@@ -2251,6 +2305,49 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group.add(city.root);
   }
 
+  // The garage has no running physics steps. While the preview is moving,
+  // prepare the matching Rapier mesh once and commit before launch.
+  let displayed=hw,transition=null;
+  const pitAxis=spline.pitZone?spline.sample(spline.length-43).R:null;
+  function resize(width,cars,night){
+    const next=width*CAR_WIDTH*.5;
+    if(isEnergy)return;
+    hw=next;
+    const change=transition={from:displayed,start:null,normals:null,details:false};
+    prepareWidth();
+    updateRoster(cars,night,false);
+    solver.request(hw-originalHW,({physics,normals})=>{
+      // Rapier owns the live world on the main thread. Install between
+      // frames while parked, without waiting for the last animation frame.
+      installDeck(physics);
+      change.normals=normals;
+    });
+    drawWidth(0);
+  }
+  function drawWidth(t){
+    const job=transition;
+    if(!job)return;
+    const done=t>=1;
+    displayed=job.from+(hw-job.from)*t;
+    const delta=displayed-originalHW;
+    offsetVertices(posArr,seed.positions,seed.offsets,delta);
+    trackGeo.attributes.position.needsUpdate=true;
+    for(const update of attachments)update(delta,done);
+    if(pitAxis)pitGroup.position.copy(pitAxis).multiplyScalar(displayed-hw);
+    if(t>=.5&&!job.details){
+      city?.model.resize(hw);
+      job.details=true;
+    }
+    if(done){
+      solver.finish();
+      normArr.set(job.normals);
+      trackGeo.attributes.normal.needsUpdate=true;
+      const uv=trackGeo.attributes.uv;
+      for(let i=0;i<uvDelta.length;i++)uv.array[2*i+1]=uvBase[2*i+1]+uvDelta[i]*delta;
+      uv.needsUpdate=true;
+      transition=null;
+    }
+  }
   scene.add(group);
 
   let dynClock = 0;
@@ -2331,7 +2428,17 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   return {
     spline,
     lanes,
-    hw,
+    get hw(){return hw},
+    prepareWidth,resize,
+    get resizing(){return !!transition},
+    finishWidth(){drawWidth(1)},
+    advanceWidth(now){
+      transition.start??=now;
+      const t=Math.min(1,Math.max(0,(now-transition.start)/300));
+      const eased=t*t*(3-2*t);
+      drawWidth(eased);
+      return eased;
+    },
     railH,
     floorY,
     group,
@@ -2359,6 +2466,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       for (const b of pitBayControllers) b.rig.restore();
     },
     dispose() {
+      solver?.dispose();
       scene.remove(group);
       disposeMeshes(group);
       try {
