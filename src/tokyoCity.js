@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCityBatcher, buildDistrict, beam } from './diorama.js?v=211';
+import { cityRoadKit, createCityBatcher, buildDistrict, beam } from './diorama.js?v=249';
 
 function makeCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
@@ -1049,7 +1049,7 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     [1,[[-200,80],[-160,160],[-160,80],[-120,80],[-80,80],[-280,160],[-280,200],[-280,80],[-160,240],[-120,240],[-240,240],[0,80],[40,80]]],
     [2,[[80,160],[200,40],[200,120],[160,240],[-280,40],[-240,-40],[-160,-40],[-80,-40],[0,-40],[80,-40],[160,-40]]],
   ]) for(const [x,z] of lots) landmarks.set(x+','+z,()=>ward(x,z,variant));
-  buildDistrict({cityRoot,spline,hw,b,kit,glows:nightPitGlows,landmarks,rand,
+  const roadDetails=buildDistrict({cityRoot,spline,hw,b,kit,glows:nightPitGlows,landmarks,rand,
     tree:(x,y,z,h)=>addSakuraTree(x,y,z,h,rand()<.36)});
 
   function buildShoppingArcade() {
@@ -1066,68 +1066,72 @@ export function buildTokyoMetropolis(group, spline, hw, nightPitGlows) {
     }
   }
 
-  // The low bends leave the neon strip through a procession of torii.
-  // Saddle beams below the deck carry both posts, keeping roads open below.
-  for(const s of [928,938,948,958,968,978]) {
-    const {pos,T,U,R}=spline.sample(s);
-    const span=hw+1.6;
-    const local=(r,h)=>pos.clone().addScaledVector(R,r).addScaledVector(U,h);
-    const part=(mat,r,h,x,y,z)=>b.boxBasis(mat,local(r,h),x,y,z,T,U,R);
-    part(kit.darkSteelMat,0,-.53,.95,.47,span*2+1);
-    for(const q of [-1,1]) {
-      part(kit.vermilionWoodMat,q*span,3.9,.67,8.7,.67);
-      part(kit.darkSteelMat,q*span,.27,.88,1.3,.88);
-      part(kit.brushedGoldMat,q*span,.96,.78,.15,.78);
-      part(kit.warmLampMat,q*(span-.69),5.57,.54,1.04,.54);
-      for(const y of [5.03,6.14]) part(kit.darkSteelMat,q*(span-.69),y,.6,.14,.6);
-      beam(b,kit.kawaraRoofMat,local(q*span,8.55),local(q*(span+1.9),8.96),.5);
-    }
-    part(kit.vermilionWoodMat,0,6.62,.58,.48,span*2+2.6);
-    part(kit.vermilionWoodMat,0,8,.85,.66,span*2+3);
-    part(kit.kawaraRoofMat,0,8.55,1.08,.51,span*2+.18);
-    part(kit.brushedGoldMat,0,7.31,.88,1.35,1);
-  }
-
   const trains=buildRailway(cityRoot,b,kit);
-  // Highway wayfinding is mounted on the structure, independent of the roads below.
-  for(const [s,sign] of [[348,'rainbow'],[515,'rail'],[600,'roppongi'],[825,'shinjuku']]) {
-    const {pos,T,R,U}=spline.sample(s+216);
-    const origin=pos.clone().addScaledVector(U,-.41);
-    const side=hw+.85;
-    b.boxBasis(kit.darkSteelMat,origin,.52,.29,2*side+.32,T,U,R);
-    for(const q of [-1,1]) {
-      b.boxBasis(kit.satinAlumMat,origin.clone().addScaledVector(R,q*side).addScaledVector(U,4),.28,8,.28,T,U,R);
+  const resize=cityRoadKit(cityRoot,(b,hw)=>{
+    roadDetails(b,hw);
+    // The low bends leave the neon strip through a procession of torii.
+    // Saddle beams below the deck carry both posts, keeping roads open below.
+    for(const s of [928,938,948,958,968,978]) {
+      const {pos,T,U,R}=spline.sample(s);
+      const span=hw+1.6;
+      const local=(r,h)=>pos.clone().addScaledVector(R,r).addScaledVector(U,h);
+      const part=(mat,r,h,x,y,z)=>b.boxBasis(mat,local(r,h),x,y,z,T,U,R);
+      part(kit.darkSteelMat,0,-.53,.95,.47,span*2+1);
+      for(const q of [-1,1]) {
+        part(kit.vermilionWoodMat,q*span,3.9,.67,8.7,.67);
+        part(kit.darkSteelMat,q*span,.27,.88,1.3,.88);
+        part(kit.brushedGoldMat,q*span,.96,.78,.15,.78);
+        part(kit.warmLampMat,q*(span-.69),5.57,.54,1.04,.54);
+        for(const y of [5.03,6.14]) part(kit.darkSteelMat,q*(span-.69),y,.6,.14,.6);
+        beam(b,kit.kawaraRoofMat,local(q*span,8.55),local(q*(span+1.9),8.96),.5);
+      }
+      part(kit.vermilionWoodMat,0,6.62,.58,.48,span*2+2.6);
+      part(kit.vermilionWoodMat,0,8,.85,.66,span*2+3);
+      part(kit.kawaraRoofMat,0,8.55,1.08,.51,span*2+.18);
+      part(kit.brushedGoldMat,0,7.31,.88,1.35,1);
     }
-    const board=origin.clone().addScaledVector(U,7);
-    const width=Math.max(8,side*2+.5);
-    b.boxBasis(kit.darkSteelMat,board,.42,2.34,width,T,U,R);
-    b.patchBasis(kit.expressSigns[sign],board.addScaledVector(T,-.22),width-.18,2.1,R,U,T.clone().negate());
-  }
-  // Cable gallery. The cable line follows the plan curve to keep the outside
-  // of the bend open, even when the player selects the widest track.
-  for (const side of [-1,1]) {
-    let previous;
-    for(let s=365;s<=455;s+=3) {
-      const {pos,R}=spline.sample(s+216);
-      const edge=pos.clone().addScaledVector(R,side*(hw+.27));
-      const anchor=edge.clone().addScaledVector(R,side*.82);
-      const over=anchor.clone();
-      const dist=Math.abs(s-410);
-      over.y+=dist<=27?3+17*(dist/27)**2:20-(dist-27)*1.09;
-      if(previous) beam(b,kit.neonCyanMat,previous,over,.16);
-      previous=over;
-      beam(b,kit.towerWhiteMat,edge,anchor,.36);
-      if(dist===27) {
-        const post=anchor.clone(); post.y=over.y+1.6;
-        beam(b,kit.towerWhiteMat,anchor,post,.96);
-        b.box(kit.beaconMat,post.x,post.y,post.z,.55,.64,.55);
-        if(side===1) beam(b,kit.towerWhiteMat,over,over.clone().addScaledVector(R,-2*(hw+1.09)),.82);
-      } else beam(b,kit.satinAlumMat,anchor,over,.092);
-    }
-  }
 
+    // Highway wayfinding is mounted on the structure, independent of the roads below.
+    for(const [s,sign] of [[348,'rainbow'],[515,'rail'],[600,'roppongi'],[825,'shinjuku']]) {
+      const {pos,T,R,U}=spline.sample(s+216);
+      const origin=pos.clone().addScaledVector(U,-.41);
+      const side=hw+.85;
+      b.boxBasis(kit.darkSteelMat,origin,.52,.29,2*side+.32,T,U,R);
+      for(const q of [-1,1]) {
+        b.boxBasis(kit.satinAlumMat,origin.clone().addScaledVector(R,q*side).addScaledVector(U,4),.28,8,.28,T,U,R);
+      }
+      const board=origin.clone().addScaledVector(U,7);
+      const width=Math.max(8,side*2+.5);
+      b.boxBasis(kit.darkSteelMat,board,.42,2.34,width,T,U,R);
+      b.patchBasis(kit.expressSigns[sign],board.addScaledVector(T,-.22),width-.18,2.1,R,U,T.clone().negate());
+    }
+    // Cable gallery. The cable line follows the plan curve to keep the outside
+    // of the bend open, even when the player selects the widest track.
+    for (const side of [-1,1]) {
+      let previous;
+      for(let s=365;s<=455;s+=3) {
+        const {pos,R}=spline.sample(s+216);
+        const edge=pos.clone().addScaledVector(R,side*(hw+.27));
+        const anchor=edge.clone().addScaledVector(R,side*.82);
+        const over=anchor.clone();
+        const dist=Math.abs(s-410);
+        over.y+=dist<=27?3+17*(dist/27)**2:20-(dist-27)*1.09;
+        if(previous) beam(b,kit.neonCyanMat,previous,over,.16);
+        previous=over;
+        beam(b,kit.towerWhiteMat,edge,anchor,.36);
+        if(dist===27) {
+          const post=anchor.clone(); post.y=over.y+1.6;
+          beam(b,kit.towerWhiteMat,anchor,post,.96);
+          b.box(kit.beaconMat,post.x,post.y,post.z,.55,.64,.55);
+          if(side===1) beam(b,kit.towerWhiteMat,over,over.clone().addScaledVector(R,-2*(hw+1.09)),.82);
+        } else beam(b,kit.satinAlumMat,anchor,over,.092);
+      }
+    }
+
+  });
+  resize(hw);
   b.finish();
-  return {updateDynamics(dt) {
+  return {resize,updateDynamics(dt) {
     trains(dt);
     kit.kineticScreenTex.offset.x=(kit.kineticScreenTex.offset.x+dt*.046)%1;
   }};

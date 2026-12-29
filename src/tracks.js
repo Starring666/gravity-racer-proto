@@ -3,8 +3,8 @@ import { cityPoints } from './cityCircuit.js?v=211';
 import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energyTrack.js?v=189';
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
-import { buildLasVegasMetropolis } from './vegasCity.js?v=210';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=211';
+import { buildLasVegasMetropolis } from './vegasCity.js?v=249';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=249';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -1016,46 +1016,7 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
           ]
         : [];
 
-  // Dynamic multi-box 2-lane F1 Pit Lane + Full-Width P-Room Garages (wider 10.2m bay pitch!)
-  const activePitCars = Array.isArray(pitCars) && pitCars.length > 0
-    ? pitCars
-    : [{ idx: 0, paintColor: 0xd40e0e, code: 'F40' }];
-  let pitZone = null;
-  if (isLoop) {
-    const nBoxes = activePitCars.length;
-    const boxPitch = 10.2; // 适当拉开各车维修区间距，给每台车独立完整的写实 P 房车库！
-    const boxLen = 5.4;
-    const snapHalf = (v) => Math.round(v * 2) * 0.5;
-    const midS = snapHalf(length - 43.0);
-    const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
-    const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
-    const laneStart = snapHalf(Math.max(length - 74.0, firstBoxS - 7.5));
-    const laneEnd = snapHalf(Math.min(length - 12.5, lastBoxS + 7.5));
-    const entryStart = snapHalf(Math.max(length - 86.0, laneStart - 12.0));
-    const exitEnd = snapHalf(Math.min(length - 1.0, laneEnd + 11.5));
-    const boxes = activePitCars.map((c, slot) => ({
-      carIdx: c.idx,
-      paintColor: c.paintColor ?? 0xf59e0b,
-      name: c.name || c.code || 'F40',
-      code: c.code || `C${c.idx + 1}`,
-      slot,
-      centerS: firstBoxS + slot * boxPitch,
-      boxLen,
-    }));
-    pitZone = {
-      guideStart: entryStart - 16.0,
-      entryStart,
-      laneStart,
-      laneEnd,
-      exitEnd,
-      fastLaneOffset: 2.10, // 过车通道中心（加宽 30% -> 宽 3.51m，多车并行/进出站更宽敞！）
-      boxLaneOffset:  5.16, // 换胎工位道中心（宽 2.70m）
-      dividerOffset:  3.86, // Fast Lane 与 Working Lane 分界白虚线
-      totalWidth:     6.56, // 维修区总宽（3.51m 过车道 + 2.70m 工位道）
-      stopDur:        2.0,  // 基础进站换胎时长 2.0s（仅换胎不加时，改配重/改装件额外 +1.0s）
-      boxes,
-    };
-  }
+  const pitZone = isLoop ? pitLayout(length,pitCars) : null;
 
   function getPitExtraWidth(sVal) {
     if (!pitZone) return 0;
@@ -1071,6 +1032,47 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
   }
 
   return { id, length, startS: isLoop ? 6 : 5, finishS, isLoop, totalLaps, boostZones, pitZone, getPitExtraWidth, pts, ds, sample, sampleInto, findNearestS, minY };
+}
+
+function pitLayout(length,pitCars) {
+  // Dynamic multi-box 2-lane F1 Pit Lane + Full-Width P-Room Garages (wider 10.2m bay pitch!)
+  const activePitCars = Array.isArray(pitCars) && pitCars.length > 0
+    ? pitCars
+    : [{ idx: 0, paintColor: 0xd40e0e, code: 'F40' }];
+
+  const nBoxes = activePitCars.length;
+  const boxPitch = 10.2; // 适当拉开各车维修区间距，给每台车独立完整的写实 P 房车库！
+  const boxLen = 5.4;
+  const snapHalf = (v) => Math.round(v * 2) * 0.5;
+  const midS = snapHalf(length - 43.0);
+  const firstBoxS = midS - ((nBoxes - 1) * boxPitch) * 0.5;
+  const lastBoxS = midS + ((nBoxes - 1) * boxPitch) * 0.5;
+  const laneStart = snapHalf(Math.max(length - 74.0, firstBoxS - 7.5));
+  const laneEnd = snapHalf(Math.min(length - 12.5, lastBoxS + 7.5));
+  const entryStart = snapHalf(Math.max(length - 86.0, laneStart - 12.0));
+  const exitEnd = snapHalf(Math.min(length - 1.0, laneEnd + 11.5));
+  const boxes = activePitCars.map((c, slot) => ({
+    carIdx: c.idx,
+    paintColor: c.paintColor ?? 0xf59e0b,
+    name: c.name || c.code || 'F40',
+    code: c.code || `C${c.idx + 1}`,
+    slot,
+    centerS: firstBoxS + slot * boxPitch,
+    boxLen,
+  }));
+  return {
+    guideStart: entryStart - 16.0,
+    entryStart,
+    laneStart,
+    laneEnd,
+    exitEnd,
+    fastLaneOffset: 2.10, // 过车通道中心（加宽 30% -> 宽 3.51m，多车并行/进出站更宽敞！）
+    boxLaneOffset:  5.16, // 换胎工位道中心（宽 2.70m）
+    dividerOffset:  3.86, // Fast Lane 与 Working Lane 分界白虚线
+    totalWidth:     6.56, // 维修区总宽（3.51m 过车道 + 2.70m 工位道）
+    stopDur:        2.0,  // 基础进站换胎时长 2.0s（仅换胎不加时，改配重/改装件额外 +1.0s）
+    boxes,
+  };
 }
 
 // The road is welded and shaded as one surface. Give consecutive index
@@ -1116,7 +1118,7 @@ function addInstances(group, geometry, material, transforms, cast, receive, batc
  * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
  * AND returns the exact matching Rapier3D Trimesh collider!
  */
-export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null) {
+export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null, retainedCity = null) {
   const group = new THREE.Group();
 
   const isEnergy = trackId === 'energy';
@@ -1132,16 +1134,30 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const outHW = hw + railThick;
 
   // Build welded visual track geometry with Face-Area² Weighted Normals + Seamless Track-Space UVs!
+  // Keep the welded road intact. Only the pit-side edge and the openings
+  // of the right rail vary with the number of occupied garages.
+  const pitEdge=new Map(), pitRail=[];
   const weldedPos = [];
   const weldedUV = [];
+  // Preserve the millimetre weld tolerance without allocating a string
+  // per face corner. Use a tuple string outside the exact integer range.
+  function vertexKey(p){
+    const x=Math.round(p.x*1000),y=Math.round(p.y*1000),z=Math.round(p.z*1000);
+    if(Math.abs(x)<524288 && Math.abs(y)<65536 && Math.abs(z)<524288)
+      return (x*131072+y)*1048576+z;
+    return [x,y,z].join('_');
+  }
   const weldedMap = new Map();
   const getWIdx = (p) => {
-    const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
-    if (weldedMap.has(k)) return weldedMap.get(k);
+    if(p._visual!==undefined)return p._visual;
+    const k=vertexKey(p);
+    const existing=weldedMap.get(k);
+    if(existing!==undefined)return p._visual=existing;
     const id = weldedPos.length;
     weldedPos.push(p.clone());
     weldedUV.push(p._u !== undefined ? p._u : 0, p._v !== undefined ? p._v : 0);
     weldedMap.set(k, id);
+    p._visual=id;
     return id;
   };
   const visTris = [];
@@ -1149,11 +1165,14 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const physIndices = [];
   const physVertMap = new Map();
   const getPhysIdx = (p) => {
-    const k = `${Math.round(p.x * 1000)}_${Math.round(p.y * 1000)}_${Math.round(p.z * 1000)}`;
-    if (physVertMap.has(k)) return physVertMap.get(k);
+    if(p._physical!==undefined)return p._physical;
+    const k=vertexKey(p);
+    const existing=physVertMap.get(k);
+    if(existing!==undefined)return p._physical=existing;
     const id = physPositions.length / 3;
     physPositions.push(p.x, p.y, p.z);
     physVertMap.set(k, id);
+    p._physical=id;
     return id;
   };
 
@@ -1173,14 +1192,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     { path: spline, start: ENERGY_MERGE, end: spline.length },
   ] : [{ path: spline, start: 0, end: spline.length }];
   function buildRoadSpan(path, start, end) {
-    let s = start;
+    let s = start,previous=null;
     while (s < end - (spline.isLoop ? 0.01 : 0.5)) {
-      const a = path.sample(s);
+      const a = previous || path.sample(s);
       const segStep = (trackId === 'coaster' || trackId === 'f1circuit' || trackId === 'f1gravity' || trackId === 'vegas' || trackId === 'tokyo' || trackId === 'silverstone' || a.U.y < 0.72) ? 0.5 : 1.0;
       const rawNext = s + segStep;
       const isLastLoopSeg = spline.isLoop && rawNext >= spline.length - 0.01;
       const nextS = isLastLoopSeg ? 0 : Math.min(spline.length - 0.001, rawNext);
       const b = path.sample(isEnergy ? Math.min(nextS, end - .001) : nextS);
+      previous=b;
       if (isEnergy && path !== spline && nextS === end) {
         b.pos.set(end, spline.sample(end).pos.y, path === lanes.low ? -(hw + .18) : hw + .18);
         b.widthMult = 1;
@@ -1197,6 +1217,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const pt = (fr, rOff, uOff) => {
         const v = fr.pos.clone().addScaledVector(fr.R, rOff).addScaledVector(fr.U, uOff);
         // 10m × 4m 注塑风火轮轨道段 UV（每 10 米一段真实拼接卡扣缝，零拉伸适配 360° 回环！）
+        v._visual=v._physical=undefined;
         v._u = (fr.s || 0) * 0.10;
         v._v = (rOff + uOff) * 0.25;
         return v;
@@ -1254,11 +1275,17 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       // Keep the right rail open at the pit entry and exit.
       const sSegEnd = isLastLoopSeg ? spline.length : b.s;
       const sMidSeg = (a.s + sSegEnd) * 0.5;
-      const inPitOpening = spline.pitZone && (
-        (sMidSeg > spline.pitZone.entryStart && sMidSeg < spline.pitZone.laneStart) ||
-        (sMidSeg > spline.pitZone.laneEnd && sMidSeg < spline.pitZone.exitEnd)
-      );
-      if (!inPitOpening && !openRight) {
+      const nearPit=spline.pitZone && sMidSeg>=spline.length-90;
+      if(nearPit){
+        for(const [fr,top,bottom,w] of [[a,aDeckR,aBotRP,pitWA],[b,bDeckR,bBotRP,pitWB]]){
+          for(const vertex of [top,bottom]){
+            const i=getPhysIdx(vertex)*3;
+            pitEdge.set(i,{s:fr.s,R:fr.R,base:vertex.clone().addScaledVector(fr.R,-w)});
+          }
+        }
+      }
+      if (!openRight) {
+        const first=visTris.length;
         const aInRT0 = pt(a, hwA, railH - cB),             bInRT0 = pt(b, hwB, railH - cB);
         const aInRT1 = pt(a, hwA + cB, railH),             bInRT1 = pt(b, hwB + cB, railH);
         const aOutRT1 = pt(a, outHWA - cB, railH),         bOutRT1 = pt(b, outHWB - cB, railH);
@@ -1269,6 +1296,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
         pushQuad(aInRT1, aOutRT1, bOutRT1, bInRT1);
         pushQuad(aOutRT1, aOutRT0, bOutRT0, bOutRT1);
         pushQuad(aOutRT0, aBotR, bBotR, bOutRT0);
+        if(nearPit)pitRail.push({s:sMidSeg,first,indices:visTris.slice(first)});
       }
 
       // Solid end-caps at start, finish, and gap boundaries
@@ -1346,6 +1374,25 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   });
 
   addRoadSections(group, trackGeo, trackMat);
+  function updateOpenings(){
+    const zone=spline.pitZone;
+    if(!zone)return;
+    // Degenerate triangles hide the openings without moving any other
+    // section's draw range, bounding box or shared vertex attributes.
+    const index=trackGeo.index;
+    index.clearUpdateRanges();
+    for(const {s,first,indices} of pitRail){
+      const open=(s>zone.entryStart&&s<zone.laneStart)||(s>zone.laneEnd&&s<zone.exitEnd);
+      if(open)idxArr.fill(indices[0],first,first+indices.length);
+      else idxArr.set(indices,first);
+    }
+    if(pitRail.length){
+      const last=pitRail.at(-1);
+      index.addUpdateRange(pitRail[0].first,last.first+last.indices.length-pitRail[0].first);
+      index.needsUpdate=true;
+    }
+  }
+  updateOpenings();
   if (lanes) {
     const positions = [], colors = [], indices = [];
     for (const [lane, color] of [[lanes.low, new THREE.Color(0xffd284)], [lanes.high, new THREE.Color(0x99e4f2)]]) {
@@ -1447,7 +1494,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   const pitTex = spline.pitZone || spline.boostZones.length ? getPitComplexTextures() : null;
 
   // --- Right-Side 2-Lane Parallel F1 Pit Lane + Textured 2-Story P-Room Pit Building + Live Dynamics! ---
-  if (spline.pitZone) {
+  const pitGroup=new THREE.Group();
+  group.add(pitGroup);
+  function buildPit(group) {
     const pz = spline.pitZone;
     const pitAsphaltMat = new THREE.MeshStandardMaterial({
       color: 0x262a34,
@@ -1963,6 +2012,26 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     }
   }
 
+  if(spline.pitZone)buildPit(pitGroup);
+
+  function updateRoster(cars,isNight){
+    if(!spline.pitZone)return;
+    for(const bay of pitBayControllers)bay.rig.restore();
+    disposeMeshes(pitGroup);
+    pitGroup.clear();
+    nightPitLights.length=nightPitGlows.length=pitBayControllers.length=0;
+    Object.assign(spline.pitZone,pitLayout(spline.length,cars));
+    updateOpenings();
+    const v=new THREE.Vector3();
+    for(const [i,{s,R,base}] of pitEdge){
+      v.copy(base).addScaledVector(R,spline.getPitExtraWidth(s)).toArray(physPosArr,i);
+    }
+    // Keep the original collider handle used by suspension raycasts.
+    trackCollider.setShape(new RAPIER.TriMesh(physPosArr,physIdxArr,triFlags));
+    buildPit(pitGroup);
+    setNightMode(isNight);
+  }
+
   // --- Scheme B (Upgraded): REAL 3D CNC Machined Brushed Titanium Rail + Real 3D Slim Fiber-Optic Pipes! ---
   if (spline.boostZones && spline.boostZones.length > 0) {
     boostFiberTexRef = pitTex.boostFiberTex;
@@ -2171,12 +2240,15 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
 
   // Build Dense Architectural Metropolis around the `vegas` / `tokyo` circuits!
-  let vegasCity = null;
-  let tokyoCity = null;
-  if (trackId === 'vegas') {
-    vegasCity = buildLasVegasMetropolis(group, spline, hw, nightPitGlows);
-  } else if (trackId === 'tokyo') {
-    tokyoCity = buildTokyoMetropolis(group, spline, hw, nightPitGlows);
+  let city=retainedCity;
+  if(cityTrack){
+    if(!city){
+      const root=new THREE.Group(),glows=[];
+      const build=trackId==='vegas'?buildLasVegasMetropolis:buildTokyoMetropolis;
+      city={root,glows,model:build(root,spline,hw,glows)};
+    }
+    city.model.resize(hw);
+    group.add(city.root);
   }
 
   scene.add(group);
@@ -2186,8 +2258,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   function setNightMode(isNight) {
     const on = !!isNight;
     if (cityTrack) trackMat.emissive.setHex(on ? 0x712800 : 0);
-    for (let i = 0; i < nightPitGlows.length; i++) {
-      const g = nightPitGlows[i];
+    for (const g of city ? nightPitGlows.concat(city.glows) : nightPitGlows) {
       if (g.isOpacity) g.mat.opacity = on ? g.nightIntensity : g.dayIntensity;
       else g.mat.emissiveIntensity = on ? g.nightIntensity : g.dayIntensity;
     }
@@ -2203,8 +2274,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   function updateDynamics(dt, carEntities, isNight, director) {
     dynClock += dt;
-    if (vegasCity) vegasCity.updateDynamics(dt, isNight);
-    if (tokyoCity) tokyoCity.updateDynamics(dt, isNight);
+    city?.model.updateDynamics(dt,isNight);
     // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
     if (boostFiberTexRef) {
       boostFiberTexRef.offset.x = (boostFiberTexRef.offset.x - dt * 0.72) % 1.0;
@@ -2267,13 +2337,19 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group,
     fixedBody,
     trackCollider,
-    setNightMode,
+    setNightMode,updateRoster,
+    takeCity(){
+      const retained=city;
+      retained?.root.removeFromParent();
+      city=null;
+      return retained;
+    },
     updatePitCar(car) {
       pitBayControllers.find(bay => bay.carIdx === car.idx)?.setIdentity(car);
     },
     updateDynamics,
     hasIdleAnimation(camera, cars) {
-      if (vegasCity || tokyoCity) return true;
+      if (city) return true;
       if (pitBayControllers.some(b => cars[b.carIdx]?.isPitRequested())) return true;
       if (!pulseBounds.length) return false;
       frustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -2284,20 +2360,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     },
     dispose() {
       scene.remove(group);
-      const resources = new Set();
-      group.traverse(child => {
-        if (!child.isMesh) return;
-        if (child.isInstancedMesh) child.dispose();
-        resources.add(child.geometry);
-        for (const mat of Array.isArray(child.material) ? child.material : [child.material]) {
-          if (!mat || resources.has(mat)) continue;
-          resources.add(mat);
-          for (const map of [mat.map, mat.roughnessMap, mat.bumpMap, mat.emissiveMap]) {
-            if (map && !map._sharedCached) resources.add(map);
-          }
-        }
-      });
-      for (const resource of resources) resource.dispose();
+      disposeMeshes(group);
       try {
         world.removeRigidBody(fixedBody);
       } catch {
@@ -2305,4 +2368,21 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       }
     },
   };
+}
+
+function disposeMeshes(group){
+  const resources = new Set();
+  group.traverse(child => {
+    if (!child.isMesh) return;
+    if (child.isInstancedMesh) child.dispose();
+    resources.add(child.geometry);
+    for (const mat of Array.isArray(child.material) ? child.material : [child.material]) {
+      if (!mat || resources.has(mat)) continue;
+      resources.add(mat);
+      for (const map of [mat.map, mat.roughnessMap, mat.bumpMap, mat.emissiveMap]) {
+        if (map && !map._sharedCached) resources.add(map);
+      }
+    }
+  });
+  for (const resource of resources) resource.dispose();
 }

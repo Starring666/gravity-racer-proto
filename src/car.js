@@ -1861,7 +1861,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
-  const updateDraft = options.enableDraft ? createDraftFlow(rootGroup, profile, options.carIdx) : null;
+  let updateDraft = options.enableDraft ? createDraftFlow(rootGroup, profile, options.carIdx) : null;
   let draftStrength = 0;
   let trackEnd = 0, travelEnd = 1;
 
@@ -3828,6 +3828,19 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   return {
     body,
+    // Garage edits only. Never carry a running car's wear or pit state
+    // into a new race. Align all interpolation samples before the next draw.
+    placeOnGrid(frame,offset,roadHandle,multi){
+      trackColliderHandle=roadHandle;
+      if(multi&&!updateDraft)updateDraft=createDraftFlow(rootGroup,profile,carIdx);
+      startPos.copy(frame.pos).addScaledVector(frame.U,rideH).addScaledVector(frame.R,offset);
+      startQuat.setFromRotationMatrix(rotMat.makeBasis(frame.T,frame.U,frame.R));
+      body.setTranslation(startPos,true);
+      body.setRotation(startQuat,true);
+      for(const pos of [prevPos,currPos,interpPos,visualPos])pos.copy(startPos);
+      for(const quat of [prevQuat,currQuat,interpQuat,visualQuat])quat.copy(startQuat);
+      syncPose(1);
+    },
     rootGroup,paintMat,mechanismRig,
     tunnelDoors,measureAero,
     wheelMeshes,

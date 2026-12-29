@@ -94,6 +94,7 @@ export function createCityBatcher(parent) {
         }
       }
     }
+    batches.clear();
   }
 
   return {
@@ -241,27 +242,18 @@ export function buildDistrict({cityRoot, spline, hw, b, kit:k, glows, landmarks,
 
   // Select piers on pavement, leaving road junctions and the rail viaduct clear.
   const curb = v => Math.abs(v-40*Math.round(v/40)) < 14;
-  const bearings=[];
+  const bearings=[],saddles=[];
   for (let s=8;s<spline.length-3;s+=2) {
     const {pos:p,yaw,T,U,R}=spline.sample(s);
     if (tokyo && ((s>1236&&s<1314) || (s>76 && s<158) || (s>247 && s<313))) continue;
     if (!curb(p.x)||!curb(p.z)||(p.x>26&&p.x<54&&Math.abs(p.z)<12)) continue;
     const h=p.y-1.7;
     b.box(stone,p.x,h/2,p.z,1.7,h,1.45,0xffffff,-yaw);
-    b.boxBasis(metal,p.clone().addScaledVector(U,-.96),2.2,1.32,hw*1.6,T,U,R);
+    saddles.push({p,T,U,R});
     box(k.darkSteelMat,p.x,h/2,p.z,1.05,h,1.52,0xffffff,-yaw);
     box(stone,p.x,.6,p.z,2.8,1.2,2.6);
     bearings.push(p);
     s+=14;
-  }
-  // Reflectors sit below the deck lip so the original race surface stays clear.
-  for(let s=2;s<spline.length;s+=5) {
-    const {pos,T,U,R}=spline.sample(s);
-    for(const side of [-1,1]) {
-      if(side===1 && s>spline.length-90) continue;
-      const p=pos.clone().addScaledVector(R,side*(hw+.18)).addScaledVector(U,-.12);
-      b.boxBasis(tokyo?k.neonCyanMat:gold,p,1.75,.085,.065,T,U,R,0xffffff,false);
-    }
   }
   function street(x,z) {
     // Parked vehicles have no update callbacks, rigid bodies or point lights.
@@ -444,6 +436,20 @@ export function buildDistrict({cityRoot, spline, hw, b, kit:k, glows, landmarks,
       }
     }
   }
+  return function roadDetails(b,hw) {
+    for(const {p,T,U,R} of saddles)
+      b.boxBasis(metal,p.clone().addScaledVector(U,-.96),2.2,1.32,hw*1.6,T,U,R);
+    // Reflectors sit below the deck lip so the original race surface stays clear.
+    for(let s=2;s<spline.length;s+=5) {
+      const {pos,T,U,R}=spline.sample(s);
+      for(const side of [-1,1]) {
+        if(side===1 && s>spline.length-90) continue;
+        const p=pos.clone().addScaledVector(R,side*(hw+.18)).addScaledVector(U,-.12);
+        b.boxBasis(tokyo?k.neonCyanMat:gold,p,1.75,.085,.065,T,U,R,0xffffff,false);
+      }
+    }
+  };
+
 }
 
 // Beam along a world-space segment. Keep an orthogonal basis even for verticals.
@@ -454,4 +460,27 @@ export function beam(b,mat,a,c,width) {
   const up=Math.abs(axis.y)>.98 ? new THREE.Vector3(1,0,0) : new THREE.Vector3(0,1,0);
   const side=axis.clone().cross(up).normalize();
   b.boxBasis(mat,a.clone().lerp(c,.5),length,width,width,axis,side.clone().cross(axis),side,0xffffff,false);
+}
+
+// Only the structures attached to the track depend on its width. Their
+// instance buffers are replaceable, while materials belong to the city.
+export function cityRoadKit(root,build) {
+  const details=new THREE.Group();
+  details.name='Road attachments';
+  root.add(details);
+  let width;
+  return hw=>{
+    if(hw===width)return;
+    const geometries=new Set();
+    for(const mesh of details.children){
+      mesh.dispose();
+      geometries.add(mesh.geometry);
+    }
+    for(const g of geometries)g.dispose();
+    details.clear();
+    const b=createCityBatcher(details);
+    build(b,hw);
+    b.finish();
+    width=hw;
+  };
 }

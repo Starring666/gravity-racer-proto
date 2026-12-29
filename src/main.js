@@ -5,20 +5,20 @@ import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=248';
-import { createTunnel } from './tunnel.js?v=248';
+import { loadGarage } from './garage.js?v=249';
+import { createTunnel } from './tunnel.js?v=249';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=233';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=248';
-import { GhostSystem } from './ghost.js?v=248';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=249';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=249';
+import { GhostSystem } from './ghost.js?v=249';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=248';
+import { LATEST_BUILD } from './changelog.js?v=249';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=204';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=248';
+import { createWorkbench } from './workbench.js?v=249';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=248';
 import {
   attachSpatialInteractions,
@@ -479,14 +479,17 @@ energyRouteButton.addEventListener('click', () => {
   if (mp && mp.isHost) mp.broadcastLobby();
 });
 
-function loadTrack(trackId) {
+function loadTrack(trackId,keepGrid=false) {
+  const sameTrack=currentTrack?.spline.id===trackId&&!worldPoisoned;
+  const city=sameTrack?currentTrack.takeCity():null;
+  const reuse=keepGrid&&sameTrack&&state.mode==='garage';
   state.trackId = trackId;
   if (worldPoisoned) {
     recreatePhysicsWorld();
   }
   if (currentTrack) currentTrack.dispose();
   const pitCars = getActiveCarIndices().map(pitCar);
-  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars);
+  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars, city);
   energyRouteButton.hidden = !currentTrack.lanes;
   energyResults.hidden = !currentTrack.lanes;
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
@@ -527,20 +530,20 @@ function loadTrack(trackId) {
 
   syncPhysics();
   refreshBest();
-  resetToGarage();
+  resetToGarage(false,reuse);
 }
 
-function rebuildCar() {
+function rebuildCar(reuse=false) {
   if (!currentTrack) return;
+  const active=getActiveCarIndices();
   for (let i = 0; i < carEntities.length; i++) {
-    if (carEntities[i]) {
+    if (carEntities[i] && (!reuse || !active.includes(i))) {
       carEntities[i].dispose();
       carEntities[i] = null;
     }
   }
   const startS = currentTrack.spline.startS;
   const startFrame = currentTrack.spline.sample(startS);
-  const active = getActiveCarIndices();
   const baseHW = currentTrack.hw * (startFrame.widthMult || 1.0);
   const sideLaneOff = active.length > 1 ? Math.max(0.92, Math.min(baseHW - 0.86, 1.08)) : 0;
 
@@ -595,7 +598,9 @@ function rebuildCar() {
     carRaceStates[idx].prevS = slot.s;
     carRaceStates[idx].maxDist = slot.s;
     carRaceStates[idx].noProgressTimer = 0;
-    carEntities[idx] = buildRapierCar(
+    if(carEntities[idx]){
+      carEntities[idx].placeOnGrid(fr,slot.lat,currentTrack.trackCollider.handle,active.length>1);
+    }else carEntities[idx] = buildRapierCar(
       { ...state.config, ...state.carConfigs[idx] },
       fr,
       scene,
@@ -880,7 +885,7 @@ if (f1RowsEl) {
   });
 }
 
-function resetToGarage(fromNetwork = false) {
+function resetToGarage(fromNetwork = false,reuseGrid=false) {
   if (mp && mp.isClient && !fromNetwork) {
     showPitBanner('联机中仅房主可重置赛局 · 你可以调校本车或点准备');
     return;
@@ -940,7 +945,7 @@ function resetToGarage(fromNetwork = false) {
   ghost.hide();
   crystalFX.clear();
   f1Strategist.reset(state.carConfigs);
-  rebuildCar();
+  rebuildCar(reuseGrid);
   syncTuningUIFromCar();
   updateEnergyResults();
   invalidateShadows();
@@ -1762,15 +1767,23 @@ function updateWidthLabel(v) {
   valWidth.textContent = `${v.toFixed(2)}× ${tag}`;
 }
 
-slWidth.addEventListener('input', () => {
-  if (isMpTrackLocked()) return;
-  const v = parseFloat(slWidth.value);
-  state.config.trackWidthMult = v;
-  if (!state.car2Enabled) state.prevTrackWidthMult = v;
-  updateWidthLabel(v);
-  loadTrack(state.trackId);
-  if (mp && mp.isHost) mp.broadcastLobby();
-});
+// Input can fire dozens of times per gesture. Commit geometry and network
+// state only once when the range control settles.
+function trackSlider(input,key,label) {
+  input.addEventListener('input',()=>{
+    if(!isMpTrackLocked())label(+input.value);
+  });
+  input.addEventListener('change',()=>{
+    const value=+input.value;
+    if(isMpTrackLocked()||value===state.config[key])return;
+    state.config[key]=value;
+    label(value);
+    if(input===slWidth&&getActiveCarIndices().length===1)state.prevTrackWidthMult=value;
+    loadTrack(state.trackId,true);
+    if(mp?.isHost)mp.broadcastLobby();
+  });
+}
+trackSlider(slWidth,'trackWidthMult',updateWidthLabel);
 
 if (slF1Laps && valF1Laps) {
   slF1Laps.addEventListener('input', () => {
@@ -1790,14 +1803,7 @@ if (slF1Laps && valF1Laps) {
 const slRailH = document.getElementById('slider-rail-h');
 const valRailH = document.getElementById('val-rail-h');
 if (slRailH && valRailH) {
-  slRailH.addEventListener('input', () => {
-    if (isMpTrackLocked()) return;
-    const v = parseFloat(slRailH.value);
-    state.config.railHeight = v;
-    valRailH.textContent = railText(v);
-    loadTrack(state.trackId);
-    if (mp && mp.isHost) mp.broadcastLobby();
-  });
+  trackSlider(slRailH,'railHeight',v=>{valRailH.textContent=railText(v)});
 }
 
 function getActiveCarIndices() {
@@ -2509,9 +2515,16 @@ function bindExtraCarToggle(btn, stateKey, onLabel, offLabel) {
     btn.textContent = state[stateKey] ? onLabel : offLabel;
     if (garage?.get(idx)) btn.textContent = (state[stateKey]?'':'+')+(idx+1)+CAR_META[idx].code;
     btn.classList.toggle('active', state[stateKey]);
+    const width=state.config.trackWidthMult;
     syncMultiCarTrackWidth(wasMulti);
     updateFocusCarBtn();
-    loadTrack(state.trackId);
+    if(worldPoisoned||!currentTrack||(!currentTrack.lanes&&width!==state.config.trackWidthMult)){
+      loadTrack(state.trackId,true);
+    }else{
+      currentTrack.updateRoster(getActiveCarIndices().map(pitCar),state.nightMode);
+      updateBoxBtnUI();
+      resetToGarage(false,state.mode==='garage');
+    }
   });
 }
 bindExtraCarToggle(btnCar2, 'car2Enabled', '2绿:开', '+2绿');

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCityBatcher, buildDistrict, beam } from './diorama.js?v=210';
+import { cityRoadKit, createCityBatcher, buildDistrict, beam } from './diorama.js?v=249';
 
 function makeCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
@@ -1028,26 +1028,30 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     ['-160,80',()=>buildStratosphereTower(-160,80)],
     ['0,120',()=>buildVenetianCampanile(0,120,Math.PI)],
   ]);
-  buildDistrict({cityRoot,spline,hw,b,kit,glows:nightPitGlows,landmarks,rand:makeSeededRand(21036),tree:addPalmTree});
+  const roadDetails=buildDistrict({cityRoot,spline,hw,b,kit,glows:nightPitGlows,landmarks,rand:makeSeededRand(21036),tree:addPalmTree});
 
-  // A sequence of fluted brass fins follows the banking through the low bend.
-  for(let s=324;s<=366;s+=3) {
-    const {pos,T,R,U}=spline.sample(s);
-    const lift=6.9+1.3*Math.cos((s-324)*Math.PI/21);
-    const span=hw+1.35;
-    const sill=pos.clone().addScaledVector(U,-.48);
-    b.boxBasis(kit.brushedBrassMat,sill,.58,.39,2*span+.56,T,U,R);
-    for(const side of [-1,1]) {
-      const center=sill.clone().addScaledVector(U,lift/2).addScaledVector(R,side*span);
-      b.boxBasis(kit.brushedBrassMat,center,.52,lift,.52,T,U,R);
-      center.addScaledVector(R,-side*.26);
-      b.boxBasis(kit.neonGoldMat,center,.19,lift,.13,T,U,R);
+  const resize=cityRoadKit(cityRoot,(b,hw)=>{
+    roadDetails(b,hw);
+    // A sequence of fluted brass fins follows the banking through the low bend.
+    for(let s=324;s<=366;s+=3) {
+      const {pos,T,R,U}=spline.sample(s);
+      const lift=6.9+1.3*Math.cos((s-324)*Math.PI/21);
+      const span=hw+1.35;
+      const sill=pos.clone().addScaledVector(U,-.48);
+      b.boxBasis(kit.brushedBrassMat,sill,.58,.39,2*span+.56,T,U,R);
+      for(const side of [-1,1]) {
+        const center=sill.clone().addScaledVector(U,lift/2).addScaledVector(R,side*span);
+        b.boxBasis(kit.brushedBrassMat,center,.52,lift,.52,T,U,R);
+        center.addScaledVector(R,-side*.26);
+        b.boxBasis(kit.neonGoldMat,center,.19,lift,.13,T,U,R);
+      }
+      const top=sill.clone().addScaledVector(U,lift);
+      b.boxBasis(kit.brushedBrassMat,top,.56,.56,2*span+.56,T,U,R);
+      top.addScaledVector(U,-.32);
+      b.boxBasis(s%2?kit.neonVioletMat:kit.neonGoldMat,top,.29,.14,2*span,T,U,R);
     }
-    const top=sill.clone().addScaledVector(U,lift);
-    b.boxBasis(kit.brushedBrassMat,top,.56,.56,2*span+.56,T,U,R);
-    top.addScaledVector(U,-.32);
-    b.boxBasis(s%2?kit.neonVioletMat:kit.neonGoldMat,top,.29,.14,2*span,T,U,R);
-  }
+  });
+  resize(hw);
   b.finish();
   // Each nozzle describes a parabolic arc. The same mesh is scaled with
   // the water pressure, keeping both ends of every stream at water level.
@@ -1075,5 +1079,5 @@ export function buildLasVegasMetropolis(group, spline, hw, nightPitGlows) {
     kit.kineticVegasTex.offset.x=time*.075%1;
   }
   updateDynamics(.05);
-  return {updateDynamics};
+  return {resize,updateDynamics};
 }
