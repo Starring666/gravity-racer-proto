@@ -22,8 +22,8 @@ export function settings(p){
 export const capacity=960;
 export const wheelTime=.4, panelTime=.24;
 const eff=.72;
-// Fixed load per charging spring, calibrated to 150% of stock ceramic rolling drag.
-const windingDrag=.2016;
+// Fixed load per charging spring, calibrated to 35% of stock ceramic rolling drag.
+const windingDrag=.04704;
 
 // Keep the original actuator limit. Spread this extra velocity over the push stroke.
 export function assistedKick(m,kick,mass,speed){
