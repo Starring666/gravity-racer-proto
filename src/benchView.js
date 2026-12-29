@@ -1,17 +1,17 @@
-import {previewScene} from './actionPreview.js?v=243';
-import {footprint,snapFeatures} from './alignment.js?v=232';
-import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=232';
-import {onSheet,drawing} from './sheetTools.js?v=232';
-import {mechanism} from './mechanism.js?v=243';
-import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=232';
-import {sheetMesh} from './sheetMesh.js?v=243';
+import {previewScene} from './actionPreview.js?v=244';
+import {footprint,snapFeatures} from './alignment.js?v=244';
+import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
+import {onSheet,drawing} from './sheetTools.js?v=244';
+import {mechanism} from './mechanism.js?v=244';
+import {roller,resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=244';
+import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=243';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=243';
+import {buildRapierCar} from './car.js?v=244';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=244';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=243';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=244';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -297,7 +297,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       panels.remove(old);discard(old,car.paintMat);
     }
     ui.fold=null;installed=next;
-    if(ui.build.links?.length||ui.build.sheets?.some(p=>p.action)){
+    if(ui.build.links?.length||ui.build.sheets?.some(p=>p.action||p.mount)){
       rig=mechanism(ui.build,bindings,car.rootGroup);
     }
     redraw();
@@ -364,7 +364,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
           if(tuning&&j.motor){
             const path=[],extent=held?j.q:j.motor.extent;
             for(let k=0;k<=16;k++){
-              const q=extent*k/16,at=node.center.clone();
+              const q=extent*k/16,at=node.center.clone().applyQuaternion(j.parent.rot).add(j.parent.pos);
               if(j.slide)at.addScaledVector(j.axis,q);
               else at.sub(j.pivot).applyAxisAngle(j.axis,q).add(j.pivot);
               path.push(screen(at));
@@ -411,7 +411,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         if(part.mirror)center.z*=-1;
         center.y+=car.rootGroup.position.y;
         const c=project(center);
-        for(const [key,axis,label] of [['length',part.u,'长'],['width',part.v,'宽']]){
+        for(const [key,axis,label] of p.roller?[['length',part.u,'径']]:[['length',part.u,'长'],['width',part.v,'宽']]){
           const direction=new V(...axis);if(part.mirror)direction.z*=-1;
           const a=project(center.clone().add(direction));
           const dx=a[0]-c[0],dy=a[1]-c[1],len=Math.hypot(dx,dy);
@@ -641,6 +641,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     v.addScaledVector(normal,-v.dot(normal));
     if(v.length()<.15)return null;
     const at=new V(...p.at).add(v.setLength(.25/22.1)).toArray();
+    if(p.mount)return {sheet:p.mount.id,n:p.n,at};
     const n=p.n.map(Math.abs);
     return probeShell(at,n.indexOf(Math.max(...n)),p.n,.08);
   }
@@ -708,7 +709,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         if(p.id===ignore)continue;
         boards.push(footprint(p));if(p.mirror)boards.push(footprint(p,true));
       }
-      const raw=ui.copy||ui.build.sheets.find(p=>p.id===ignore)||newSheet('',ui.sheetMat,ui.form,hit);
+      const raw=ui.rolling?roller('',hit):ui.copy||ui.build.sheets.find(p=>p.id===ignore)||newSheet('',ui.sheetMat,ui.form,hit);
       const blank=ui.tab==='make'?footprint({...raw,at,n:hit.n,dx:0,dy:0,dz:0}):null;
       const span=[[-car.halfL,car.halfL],[bounds.min.y-shellY,bounds.max.y-shellY],[-car.halfW,car.halfW]];
       const choices=snapFeatures({at,free,pixel,held:latched,span,axles:basePositions.map(p=>p.toArray()),boards,blank,anchors});
@@ -766,6 +767,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       if(dist<best){best=dist;id=l.conf.id}
     }
     for(const l of rig.links){
+      if(l.conf.seat)continue;
       segment(l,l.conf.kind==='slide'?l.pivot:l.A,l.B);
       if(!l.axis)continue;
       const extent=l.slide?l.max:.095;
@@ -778,7 +780,8 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     preview.visible=!!hit;
     outline.visible=!!(hit&&blank);
     if(outline.visible){
-      const {anchor,u,v,n}=resolveSheet({...blank,at:hit.at,n:hit.n,dx:0,dy:0,dz:0});
+      const [dx,dy,dz]=hit.n.map(t=>blank.roller?t*.16:0);
+      const {anchor,u,v,n}=resolveSheet({...blank,at:hit.at,n:hit.n,dx,dy,dz});
       blank.points.forEach(([x,y],i)=>{
         const pos=new V(...anchor).addScaledVector(new V(...u),blank.length*x)
           .addScaledVector(new V(...v),blank.width*y).addScaledVector(new V(...n),blank.thick);
@@ -820,11 +823,11 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const target=m.j.child.center.clone().add(car.rootGroup.position);
     const side=target.z<0?-1:1;
     const source=m.source?.j.child.center.clone().add(car.rootGroup.position);
-    fx=previewScene(scene,stage,car,panels,trigger,side,target,()=>demo(id),reduce.matches,source);
+    fx=previewScene(scene,stage,car,panels,trigger,side,target,()=>demo(id),reduce.matches,source,cam);
     redraw();
   }
-  function demo(id){
-    if(!rig?.demo(id,true))return;
+  function demo(id,isolated=true){
+    if(!rig?.demo(id,isolated))return;
     if(reduce.matches){
       for(const m of rig.actuators)if(m.elapsed>=0)m.j.q=m.extent;
       rig.receive(rig.snapshot());rig.draw();redraw();

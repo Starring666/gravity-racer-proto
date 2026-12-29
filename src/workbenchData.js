@@ -1,6 +1,6 @@
-import {stores,isStore,settings} from './harvest.js?v=243';
-import {copyLinks} from './jointData.js?v=232';
-import {copySheets,resolveSheet} from './sheetData.js?v=232';
+import {stores,isStore,settings} from './harvest.js?v=244';
+import {copyLinks} from './jointData.js?v=244';
+import {copySheets,resolveSheet} from './sheetData.js?v=244';
 /**
  * Engineering Workbench v2.0 — Complete Physical Chassis Bay, Undercarriage Mechanics & Custom External Fabrication
  * Shared by src/workbench.js, src/car.js, and src/main.js. Zero Three.js or DOM dependencies!
@@ -637,6 +637,7 @@ export function computeBuildPhysics(build, fit={x:1,z:1}) {
   for(const p of build?.sheets||[]){
     for(const mirrored of (p.mirror?[false,true]:[false])){
       const item=resolveSheet(p,mirrored);
+      if(p.roller)totalRollerCount++;
       item.rapierMass=item.grams*GRAMS_TO_RAPIER_MASS;
       externalGrams+=item.grams;
       sumMX+=item.grams*item.x;sumMY+=item.grams*item.y;sumMZ+=item.grams*item.z;

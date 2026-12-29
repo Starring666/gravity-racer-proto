@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {sheets} from './sheetData.js?v=232';
+import {sheets} from './sheetData.js?v=244';
 
 export function sheetMesh(piece,paint,selected=false){
   const {sheet:p,anchor,u,v,n,mirror}=piece;
@@ -19,6 +19,23 @@ export function sheetMesh(piece,paint,selected=false){
   mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis(u),axis(v),axis(n)));
   mesh.userData.sheet=p.id;mesh.userData.mirror=mirror;
   mesh.castShadow=true;root.add(mesh);
+  if(p.roller){
+    const r=p.length*.5;
+    const steel=new THREE.MeshStandardMaterial({color:0xbcc6d0,metalness:.8,roughness:.23});
+    const graphite=new THREE.MeshStandardMaterial({color:0x24282f,metalness:.5,roughness:.36});
+    function bearing(geometry,material,z){
+      const detail=new THREE.Mesh(geometry,material);
+      detail.userData.sheet=p.id;detail.userData.mirror=mirror;
+      detail.position.z=z;mesh.add(detail);return detail;
+    }
+    for(const side of [-1,1]){
+      const z=p.thick*(.48+side*.5);
+      const face=bearing(new THREE.RingGeometry(.22*r,.79*r,24),graphite,z+side*.001);
+      if(side<0)face.rotation.x=Math.PI;
+      bearing(new THREE.TorusGeometry(.39*r,.065*r,6,24),steel,z);
+    }
+    bearing(new THREE.CylinderGeometry(.21*r,.21*r,p.thick+.014,12),steel,p.thick*.48).rotation.x=Math.PI/2;
+  }
   const offset=new THREE.Vector3(p.dx,p.dy,p.dz),height=offset.length();
   if(height>.0001&&!p.action){
     const metal=new THREE.MeshStandardMaterial({color:0x78828c,metalness:.74,roughness:.3});

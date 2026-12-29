@@ -1,24 +1,24 @@
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment,powerScale} from './deployment.js?v=243';
-import {panelRail} from './panelRail.js?v=243';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=244';
+import {panelRail} from './panelRail.js?v=244';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
-import {mountContacts,updatePads,railTips} from './partContact.js?v=234';
-import {harvest,assistedKick,panelTime} from './harvest.js?v=243';
-import {doorDuration,doorFraction,pulse} from './actionRig.js?v=243';
-import {bumper,signalBumper,contactSensors} from './actionContact.js?v=243';
+import {mountContacts,updatePads,railTips} from './partContact.js?v=244';
+import {harvest,assistedKick,panelTime} from './harvest.js?v=244';
+import {doorDuration,doorFraction,pulse} from './actionRig.js?v=244';
+import {bumper,signalBumper,contactSensors} from './actionContact.js?v=244';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
 import { tyreSeverity } from './tyreWear.js?v=222';
-import {mechanism} from './mechanism.js?v=243';
-import {sheetMesh} from './sheetMesh.js?v=243';
+import {mechanism} from './mechanism.js?v=244';
+import {sheetMesh} from './sheetMesh.js?v=244';
 import { compounds } from './compounds.js?v=182';
 import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=243';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=243';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=244';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=244';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1696,7 +1696,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     }
   }
 
-  const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action);
+  const hasRig=config.workbenchBuild?.links?.length||linkedParts.some(e=>e.part.sheet.action||e.part.sheet.mount);
   const mechanismRig=hasRig?mechanism(config.workbenchBuild,linkedParts,rootGroup):null;
   const bumperDoors=mechanismRig?.actuators.filter(m=>{
     const {a}=m;
@@ -2161,6 +2161,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const relW = new THREE.Vector3();
   const relCenter = new THREE.Vector3();
   const cWorld = new THREE.Vector3();
+  const rollerAxis = new THREE.Vector3();
   const cRel = new THREE.Vector3();
   const cForcePt = new THREE.Vector3();
   const tmpCross = new THREE.Vector3();
@@ -2828,9 +2829,22 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
             rubbingWall = wallSign;
             const ct = contactPool[contactCount++];
             ct.pad=tip?.pad;
+            const roller=ct.pad?.part.sheet?.roller;
+            if(events&&roller)events.guide_roller=true;
             ct.normal.copy(cFr.R).multiplyScalar(-wallSign); // 指向赛道内侧的护栏法线
             ct.tangent.copy(cFr.T);
             ct.up.copy(cFr.U);
+            if(roller){
+              const {part,node}=ct.pad;
+              rollerAxis.fromArray(part.n);
+              if(part.mirror)rollerAxis.z*=-1;
+              if(node)rollerAxis.applyQuaternion(node.rot);
+              rollerAxis.applyQuaternion(qThree);
+              // Only the component rolling along the rail earns bearing friction.
+              const vertical=rollerAxis.dot(ct.up);
+              ct.rolling=vertical*vertical;
+              ct.thrust=vertical*rollerAxis.dot(ct.tangent);
+            }else ct.rolling=ct.thrust=0;
 
             // 施力点垂直对齐质心，保留完整水平力臂 r 用于真实偏航冲量 τ = r × J
             cRel.subVectors(cWorld, comVec);
@@ -2878,13 +2892,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
                 const jn = Math.min(mass * 32, ct.mEff * vInto);
                 wallImpulseSum += jn;
                 const vTan = ptVel.dot(ct.tangent);
-                const mu=isSoap ? muWall : (ct.pad?.material.wall ?? muWall);
+                const surface=ct.pad?.material.wall??muWall;
+                const mu=isSoap?muWall:ct.pad?.part.sheet?.roller
+                  ?surface*ct.rolling+wheelSpec.rollDrag*(1-ct.rolling):surface;
                 const jt = Math.abs(vTan) > 0.1 ? -Math.sign(vTan) * Math.min(mu*jn,mass*Math.abs(vTan)) : 0;
 
                 // Phase 3: Genuine Guide Roller Downthrust! Tilted front roller converts wall impact into downward nose press!
-                const jDown = (wbWallRoller && wbWallRoller.downthrustTan > 0)
-                  ? Math.min(mass * 6.0, jn * wbWallRoller.downthrustTan * 0.85)
-                  : 0;
+                const thrust=ct.pad?.part.sheet?.roller
+                  ?Math.max(0,Math.min(.18,ct.thrust*Math.sign(vTan)))
+                  :Math.max(0,wbWallRoller?.downthrustTan||0);
+                const jDown=Math.min(mass*6,jn*thrust*.85);
 
                 // 将护栏冲量精确分解为“平面内线冲量”+“纯偏航回正角冲量 (r × J)·U”：
                 // 100% 保留前轮蹭墙自然回正，同时从数学上彻底消除倾斜弯道护栏产生寄生抬头/滚转把车弹飞的可能！

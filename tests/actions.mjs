@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {action,canFollow,cleanFollowers,hasActionDoor} from '../src/actionData.js';
-import {newSheet,copySheets} from '../src/sheetData.js';
+import {newSheet,copySheets,roller,attach,fitChildren,descendants} from '../src/sheetData.js';
 import {computeBuildPhysics,cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js';
 if(process.argv[2])registerHooks({resolve(id,ctx,next){
   if(id==='three')return {url:pathToFileURL(process.argv[2]).href,shortCircuit:true};
@@ -81,4 +81,41 @@ for(const motion of ['swing','extend']){
     }
   }
   r.dispose();
+}
+
+{
+  const base=plate('p_base'),wing=plate('p_wing');
+  base.mirror=wing.mirror=true;
+  base.action=action();
+  wing.action={...action('follow','extend'),source:base.id};
+  const top={at:[.15,.18,.78234],sheet:base.id,n:[0,0,1]};
+  const wheel=roller('p_roller',top),stack=[base,wing,wheel];
+  wheel.mirror=true;wheel.tilt=21;
+  assert.ok(attach(wing,top,stack,0));
+  assert.ok(attach(wheel,{...top,at:[.15,.18,.81468],sheet:wing.id},stack,.16));
+  assert.equal(attach(base,{...top,sheet:wing.id},stack,0),false);
+  assert.equal(descendants(stack,base.id).size,3);
+  assert.ok(fitChildren(stack));
+  base.length*=2;
+  assert.ok(fitChildren(stack));
+  assert.ok(Math.abs(wheel.at[0]-.30)<1e-6);
+  const roundtrip=decodeBlueprint(encodeBlueprint(make(stack)));
+  assert.equal(roundtrip.sheets.length,3);
+  assert.equal(roundtrip.sheets[2].mount.id,wing.id);
+  assert.equal(computeBuildPhysics(roundtrip).totalRollerCount,2);
+  const r=rigFor(roundtrip);
+  r.demo(base.id);tick(45,r);
+  assert.ok(r.snapshot().every(t=>Math.abs(t)>.1));
+  for(const mirror of [false,true]){
+    const w=r.nodes.get(wheel.id+':'+mirror),p=r.nodes.get(wing.id+':'+mirror);
+    assert.equal(w.path.length,2);
+    assert.ok(w.rot.equals(p.rot)&&w.pos.equals(p.pos));
+    const live=w.center.clone().applyQuaternion(w.rot).add(w.pos);
+    assert.ok(live.distanceTo(w.center)>.2);
+  }
+  const corrupt=structuredClone(stack);
+  corrupt[0].mount=structuredClone(wheel.mount);
+  assert.equal(copySheets(corrupt),null);
+  r.dispose();
+  console.log('Nested panels, mirrored roller, resize, actions, blueprint and cycle checks passed');
 }

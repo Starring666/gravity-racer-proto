@@ -3501,7 +3501,3 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 #wb-overlay .act-options.edge{grid-template-columns:repeat(4,1fr)}
 #wb-overlay .act-options.edge button{justify-content:center}
 #wb-overlay .act-options button>*{pointer-events:none}
-#wb-stage .wb-signal{position:absolute;left:0;top:0;z-index:8;pointer-events:none;color:white}
-.wb-signal b{position:absolute;transform:translate(-50%,-50%);font:600 12px/1.2 var(--font-display);white-space:nowrap;background:#131820ed;border:1px solid #ffae6a;padding:6px 10px;border-radius:15px;box-shadow:0 4px 24px #0006}
-.wb-signal span{position:absolute;inset:-33px;border-radius:50%;background:repeating-conic-gradient(#ffd294 0 3deg,transparent 3deg 30deg);mask:radial-gradient(transparent 42%,black 44% 70%,transparent 71%)}
-.wb-signal:has(span:not([hidden])):after{content:"";position:absolute;inset:-10px;border-radius:50%;background:white;box-shadow:0 0 12px 5px #ffb347,0 0 35px 12px #ff562b}

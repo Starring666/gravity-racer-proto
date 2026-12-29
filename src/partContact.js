@@ -12,6 +12,7 @@ function profile(p){
   const [mu,flex]=materials[p.sheet?.mat||p.material]||materials.alu;
   // Sheets and spring doors share the shell's rail lubrication. Surface
   // friction still applies to the deck and to other cars.
+  if(p.sheet?.roller)return {mu:.08,wall:({alu:.0012,plastic:.0018,rubber:.003})[p.sheet.mat],flex};
   const wall=p.sheet||p.type==='spring_paddle' ? null : p.wallFric;
   return {mu,wall,flex};
 }

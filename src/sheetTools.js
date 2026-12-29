@@ -1,13 +1,17 @@
-import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=232';
+import {sheets,blanks,dimensions,resolveSheet,MAX_POINTS,MAX_SHEETS,validOutline} from './sheetData.js?v=244';
 export const current=ui=>ui.build.sheets?.find(p=>p.id===ui.sheetId);
 const forms={rect:'方板',taper:'梯形',tri:'三角',oval:'圆片'};
 const hex=mat=>'#'+sheets[mat][2].toString(16).padStart(6,'0');
+export function sheetList(ui){
+  const parts=ui.build.sheets,p=current(ui);
+  return parts.length?'<select aria-label="选择板件" id="sheet-list"><option value="">已安装 · '+parts.length+' 件</option>'+
+    parts.map((v,i)=>'<option value="'+v.id+'" '+(p===v&&!ui.placing?'selected':'')+'> '+(i+1)+'　'+(v.roller?'导轮 · ':'')+sheets[v.mat][0]+(v.mount?' ↳ '+(parts.findIndex(t=>t.id===v.mount.id)+1):'')+(v.mirror?'　× 2':'')+'</option>').join('')+'</select>':'';
+}
 export function makePanel(ui,{button,toggles,range}){
   const parts=ui.build.sheets||[],p=current(ui);
   const palette=mat=>'<div class="sheet-materials">'+Object.entries(sheets).map(([key,[name]])=>
     button('fabMat:'+key,'<i style="--metal:'+hex(key)+'"></i>'+name,mat===key?'active':'')).join('')+'</div>';
-  const list=parts.length?'<select aria-label="选择板件" id="sheet-list"><option value="">已安装 · '+parts.length+' 件</option>'+
-    parts.map((v,i)=>'<option value="'+v.id+'" '+(p===v&&!ui.placing?'selected':'')+'> '+(i+1)+'　'+sheets[v.mat][0]+(v.mirror?'　× 2':'')+'</option>').join('')+'</select>':'';
+  const list=sheetList(ui);
   if(ui.placing||!p){
     return '<small>FABRICATION　 /　 '+parts.length+' OF '+MAX_SHEETS+'</small><h2>自由制造</h2>'+
       (ui.copy?'<p>在车上点一下，放置所选板件的副本。</p>':
@@ -20,7 +24,7 @@ export function makePanel(ui,{button,toggles,range}){
   return '<small>FABRICATION　 /　 '+(parts.indexOf(p)+1)+'</small>'+
     '<div class="wb-line"><h2>'+sheets[p.mat][0]+'</h2><b id="sheet-mass"></b></div>'+
     '<div class="wb-row">'+button('fabMirror','左右镜像',p.mirror?'active':'')+button('fabCopy','复制')+'</div>'+
-    '<div class="wb-row">'+button('fabCenter','车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+'</div>'+
+    '<div class="wb-row">'+button('fabCenter',p.mount?'底板居中':'车身居中')+button('fabLock',p.locked?'位置已锁定':'锁定位置',p.locked?'active':'')+'</div>'+
     '<div id="sheet-compass"><span>随视角裁切</span><b></b></div>'+
     '<svg id="sheet-drawing" viewBox="0 0 280 154" aria-label="自由裁切轮廓"></svg>'+
     '<p>青点与车上同角对应。拖白环换安装点，点边线加点。</p>'+
@@ -91,14 +95,4 @@ export function addVertex(p,i){
 }
 
 // Closest point on the outline if the finger goes outside, including concave cutouts.
-export function onSheet(points,[x,y]){
-  let inside=false,best=Infinity,result;
-  points.forEach(([a,b],i)=>{
-    const [c,d]=points[(i+1)%points.length];
-    if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))inside=!inside;
-    const t=Math.max(0,Math.min(1,((x-a)*(c-a)+(y-b)*(d-b))/((c-a)**2+(d-b)**2)));
-    const u=a+(c-a)*t,v=b+(d-b)*t,dist=(u-x)**2+(v-y)**2;
-    if(dist<best){best=dist;result=[u,v]}
-  });
-  return inside?[x,y]:result;
-}
+export {onSheet} from './sheetData.js?v=244';

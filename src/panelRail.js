@@ -1,7 +1,7 @@
-import {effectivePower} from './deployment.js?v=243';
+import {effectivePower} from './deployment.js?v=244';
 import {Vector3} from 'three';
 import {probes} from './undertray.js?v=233';
-import {pulse} from './actionRig.js?v=243';
+import {pulse} from './actionRig.js?v=244';
 
 // Guardrails are analytical, not part of the road collision mesh. Follow
 // the cut outline and the joint transform rather than the original chassis.
@@ -9,7 +9,7 @@ export function panelRail(parts,rig,body,scratch){
   const pads=[];
   for(const {part} of parts){
     const node=rig?.nodes.get(part.sheet.id+':'+part.mirror);
-    const m=node?.joint?.motor;
+    const m=node?.joint?.motor||node?.path?.at(-1)?.motor;
     if(m)pads.push({m,node,points:probes(part),touch:0,was:0});
   }
   if(!pads.length)return null;

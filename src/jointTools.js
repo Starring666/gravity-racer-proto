@@ -1,6 +1,6 @@
-import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=232';
-import {assembly} from './alignment.js?v=232';
-import {newSheet} from './sheetData.js?v=232';
+import {jointNames,newLink,sheetKey,primary} from './jointData.js?v=244';
+import {assembly} from './alignment.js?v=244';
+import {newSheet} from './sheetData.js?v=244';
 
 export const activeLink=ui=>ui.build.links?.find(l=>l.id===ui.linkId);
 const tools={

@@ -1,4 +1,4 @@
-import {resolveSheet} from './sheetData.js?v=232';
+import {resolveSheet} from './sheetData.js?v=244';
 
 export const MAX_LINKS=24;
 export const jointNames={hinge:'转轴',slide:'滑轨',spring:'弹簧',rod:'连杆',bearing:'轴承',fixed:'固接'};
@@ -43,14 +43,20 @@ export function copyLinks(links,sheets){
   if(!Array.isArray(links)||links.length>MAX_LINKS)return null;
   if(!links.length)return [];
   const frames=framesFor(sheets),out=[],ids=new Set();
+  const seats=[];
+  for(const p of sheets)if(p.mount){
+    const base=sheets.find(t=>t.id===p.mount.id);
+    for(const side of p.mirror?[false,true]:[false])
+      seats.push({kind:'fixed',a:{key:sheetKey(p.id,side)},b:{key:sheetKey(base.id,side&&base.mirror)}});
+  }
   const valid=e=>e&&(e.key==='body'||frames.has(e.key))&&Array.isArray(e.point)&&e.point.length===3&&
     e.point.every(x=>Number.isFinite(x)&&Math.abs(x)<=(e.key==='body'?5:1.1));
   const copy=e=>({key:e.key,point:e.point.slice()});
   for(const l of links){
     if(!l||typeof l.id!=='string'||!/^p_[a-z0-9_]{1,48}$/.test(l.id)||ids.has(l.id)||
        typeof l.kind!=='string'||!Object.hasOwn(jointNames,l.kind)||!valid(l.a)||!valid(l.b)||
-       !['x','y','z','line','normal'].includes(l.axis)||connectionError(out,l))return null;
-    if(primary(l.kind)&&sheets.some(p=>p.action&&l.a.key.startsWith(p.id+':')))return null;
+       !['x','y','z','line','normal'].includes(l.axis)||connectionError([...seats,...out],l))return null;
+    if(primary(l.kind)&&sheets.some(p=>(p.action||p.mount)&&l.a.key.startsWith(p.id+':')))return null;
     const row=newLink(l.id,l.kind,copy(l.a),copy(l.b));
     row.axis=l.axis;
     if(l.twin&&l.twin!==l.id&&links.some(t=>t?.id===l.twin&&t.twin===l.id&&t.kind===l.kind))row.twin=l.twin;

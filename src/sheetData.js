@@ -63,7 +63,7 @@ export function copySheets(list){
   const ids=new Set(),out=[];
   for(const p of list){
     if(!p||typeof p.id!=='string'||!/^p_[a-z0-9_]{1,48}$/.test(p.id)||ids.has(p.id)||
-      !Object.hasOwn(sheets,p.mat)||typeof p.mat!=='string'||!vector(p.at,3,5)||!vector(p.n,3,1.001)||
+      !Object.hasOwn(sheets,p.mat)||typeof p.mat!=='string'||!vector(p.at,3,p.mount?128:5)||!vector(p.n,3,1.001)||
       Math.abs(Math.hypot(...p.n)-1)>.001||!validOutline(p.points)||!vector(p.pivot,2,.50001)||typeof p.mirror!=='boolean'||
       !['body','raw','color'].includes(p.finish)||typeof p.color!=='string'||!/^#[a-f0-9]{6}$/i.test(p.color)||
       !dimensions.every(([key,,lo,hi])=>Number.isFinite(p[key])&&p[key]>=lo&&p[key]<=hi))return null;
@@ -74,23 +74,35 @@ export function copySheets(list){
       item.action=copyAction(p.action);
       if(!item.action)return null;
     }
+    if(p.roller){
+      if(item.action||p.length<.1||p.thick<.018||p.length!==p.width||p.length>.85||p.thick>.22||!['alu','plastic','rubber'].includes(p.mat))return null;
+      item.roller=true;item.points=rim();
+    }
+    if(p.mount){
+      const {id,point,normal,forward,up}=p.mount;
+      if(typeof id!=='string'||!vector(point,3,1.1)||![normal,forward,up].every(v=>vector(v,3,1.001)&&Math.abs(Math.hypot(...v)-1)<.001))return null;
+      item.mount={id,point:point.slice(),normal:normal.slice(),forward:forward.slice(),up:up.slice()};
+    }
     if(p.locked)item.locked=true;
     out.push(item);
   }
   if(out.some(p=>p.action?.trigger==="follow"&&!canFollow(out,p.id,p.action.source)))return null;
-  return out;
+  return fitChildren(out)?out:null;
 }
 export function resolveSheet(p,mirror=false){
-  let n=unit(p.n),v=unit(cross(n,Math.abs(n[0])>.96?[0,0,1]:[1,0,0])),u=cross(v,n);
+  let n=unit(p.roller?(p.axle||[0,1,0]):p.n);
+  let ref=p.forward||[1,0,0];
+  if(Math.abs(dot(n,ref))>.96)ref=Math.abs(n[2])<.95?[0,0,1]:[1,0,0];
+  let v=unit(cross(n,ref)),u=cross(v,n);
   [u,v]=turn(u,v,p.spin);
   [v,n]=turn(v,n,p.bend);
   [n,u]=turn(n,u,p.tilt);
   const origin=add(p.at,[p.dx,p.dy,p.dz],1);
-  const anchor=add(add(origin,u,-p.length*p.pivot[0]),v,-p.width*p.pivot[1]);
+  const anchor=add(add(add(origin,u,-p.length*p.pivot[0]),v,-p.width*p.pivot[1]),n,p.roller?-.48*p.thick:0);
   const [fraction,x,y]=polygon(p.points);
   const center=add(add(add(anchor,u,p.length*x),v,p.width*y),n,p.thick*.48);
   const area=fraction*p.length*p.width;
-  const plateGrams=area*p.thick*(MM/10)**3*sheets[p.mat][1];
+  const plateGrams=area*p.thick*(MM/10)**3*sheets[p.mat][1]*(p.roller?.62:1)+(p.roller?.18:0);
   // Tapered aluminium spacer, with its wider end on the mounting surface.
   const postRadius=Math.min(.024,p.width*.22,p.length*.22);
   const r=1.35,height=Math.hypot(p.dx,p.dy,p.dz);
@@ -101,4 +113,68 @@ export function resolveSheet(p,mirror=false){
     for(let i=0;i<3;i++)center[i]+=(postCenter[i]-center[i])*(1-plateGrams/grams);
   }
   return {type:'sheet',sheet:p,mirror,u,v,n,anchor,area,grams,postRadius,x:center[0],y:center[1],z:center[2]*(mirror?-1:1)};
+}
+
+export function onSheet(points,[x,y]){
+  let inside=false,best=Infinity,result;
+  points.forEach(([a,b],i)=>{
+    const [c,d]=points[(i+1)%points.length];
+    if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))inside=!inside;
+    const t=Math.max(0,Math.min(1,((x-a)*(c-a)+(y-b)*(d-b))/((c-a)**2+(d-b)**2)));
+    const u=a+(c-a)*t,v=b+(d-b)*t,dist=(u-x)**2+(v-y)**2;
+    if(dist<best){best=dist;result=[u,v]}
+  });
+  return inside?[x,y]:result;
+}
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const rim=()=>Array.from({length:16},(_,i)=>[.5*Math.cos(i*Math.PI/8),.5*Math.sin(i*Math.PI/8)]);
+export function roller(id,hit){
+  return {...newSheet(id,'alu','oval',hit),roller:true,points:rim(),length:.28,width:.28,thick:.066,finish:'raw'};
+}
+export function descendants(list,id){
+  const ids=new Set([id]);
+  for(const key of ids)for(const p of list)if(p.mount?.id===key)ids.add(p.id);
+  return ids;
+}
+function basis(p){
+  const {anchor,u,v,n}=resolveSheet(p);
+  const axes=[u,v,n],sizes=[p.length,p.width,p.thick];
+  return {anchor,axes,sizes,local:v=>axes.map(a=>dot(v,a)),world:v=>axes.reduce((s,a,i)=>add(s,a,v[i]),[0,0,0])};
+}
+// Store normalized contact coordinates and the rest orientation relative to
+// the parent. Mirrored instances share one canonical joint description.
+export function attach(p,hit,list,height){
+  const parent=list.find(t=>t.id===hit.sheet);
+  if(parent&&(parent.roller||descendants(list,p.id).has(parent.id)))return false;
+  const flip=v=>[v[0],v[1],hit.mirror?-v[2]:v[2]];
+  p.at=flip(hit.at);p.n=flip(hit.n);
+  delete p.mount;delete p.forward;delete p.axle;
+  if(parent){
+    const f=basis(parent);
+    const point=f.local(add(p.at,f.anchor,-1)).map((x,i)=>x/f.sizes[i]);
+    point.splice(0,2,...onSheet(parent.points,point));
+    point[2]=Math.max(-.02,Math.min(.98,point[2]));
+    p.mount={id:parent.id,point,normal:f.local(p.n),forward:f.local(!p.roller&&Math.abs(p.n[0])>.96?[0,0,1]:[1,0,0]),up:f.local([0,1,0])};
+    if(hit.mirror)p.mirror=true;
+  }
+  [p.dx,p.dy,p.dz]=p.n.map(t=>t*height);
+  return true;
+}
+export function fitChildren(list){
+  const byId=new Map(list.map(p=>[p.id,p])),seen=new Set(),done=new Set();
+  function visit(p){
+    if(!p.mount||done.has(p))return true;
+    if(seen.has(p))return false;
+    seen.add(p);
+    const {id,point,normal,forward,up}=p.mount,parent=byId.get(id);
+    if(!parent||parent.roller||!visit(parent))return false;
+    const f=basis(parent),uv=onSheet(parent.points,point);
+    const offset=f.world([uv[0]*parent.length,uv[1]*parent.width,point[2]*parent.thick]);
+    const h=Math.round(Math.hypot(p.dx,p.dy,p.dz)*1e9)/1e9;
+    p.at=add(f.anchor,offset,1);p.n=unit(f.world(normal));p.forward=unit(f.world(forward));
+    if(p.roller)p.axle=unit(f.world(up));
+    [p.dx,p.dy,p.dz]=p.n.map(t=>t*h);
+    done.add(p);return true;
+  }
+  return list.every(visit);
 }

@@ -1,16 +1,16 @@
-import {settings,releases,isStore,signals} from './harvest.js?v=243';
+import {settings,releases,isStore,signals} from './harvest.js?v=244';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
 import {action,canFollow,cleanFollowers,hasActionDoor} from './actionData.js?v=225';
 import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
-import {framesFor} from './jointData.js?v=232';
-import {makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=232';
-import {newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=232';
-import {benchView} from './benchView.js?v=243';
+import {framesFor} from './jointData.js?v=244';
+import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
+import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
+import {benchView} from './benchView.js?v=244';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=243';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=244';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -65,6 +65,7 @@ export function createWorkbench(options) {
     revision++;
     state().build=ui.build;
     ui.build.links??=[];
+    fitChildren(ui.build.sheets);
     cleanFollowers(ui.build.sheets);
     if(ui.actionEdit==='edit'&&!current(ui)?.action)ui.actionEdit=null;
     if(ui.build.links.length){
@@ -83,6 +84,7 @@ export function createWorkbench(options) {
     if(redraw){viewer.clearSnap();inspect()}
   }
   function setSlot(idx) {
+    ui.rolling=false;
     if(gesture)gesture=null;
     if(!drafts.has(idx)){
       const build=clone(configs[idx].workbenchBuild)||blank();
@@ -101,7 +103,7 @@ export function createWorkbench(options) {
     ui.partial=null;ui.shell=shell;viewer.resetView(name);refresh();
   }
   function tab(name) {
-    ui.actionEdit=null;ui.tab=name;
+    ui.rolling=false;ui.actionEdit=null;ui.tab=name;
     if(name==='make'&&!current(ui))ui.placing=true;
     if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
     else if(name==='mass')view('top','off');
@@ -142,6 +144,7 @@ export function createWorkbench(options) {
       const panels=ui.build.sheets.flatMap((s,i)=>s.action?[[s.id,'板件 '+(i+1)+' · '+sensors[s.action.trigger]+' → '+motions[s.action.motion]+(s.mirror?' ×2':'')]]:[]);
       const installed=new Set([...(configs[ui.slot].mods||[]),...ui.build.parts.map(x=>x.type),
         ...ui.build.externals.map(x=>x.type==='under_magnet'?'magnet':x.type)]);
+      if(ui.build.sheets.some(p=>p.roller))installed.add('guide_roller');
       if(hasActionDoor(ui.build)){
         installed.add('doors');installed.delete('spring_paddle');
       }else if(installed.has('spring_paddle'))installed.delete('doors');
@@ -171,7 +174,7 @@ export function createWorkbench(options) {
     const e=activeExt();
     const points=Object.keys(names).filter(k=>k.startsWith('roller_')).map(k=>
       button('site:'+k,names[k]+(ui.build.externals.some(v=>v.mountId===k)?' ✓':''),ui.mount===k?'active':'')).join('');
-    return '<small>制造　/　导轮</small><h2>导轮</h2><div class="wb-grid">'+points+'</div>'+
+    return '<small>制造　/　导轮</small><h2>导轮</h2>'+button('freeRoller','＋ 自由安装导轮','hot')+'<p>点选车身或板件，安装后可调整直径、厚度和角度。</p><b>四角快装</b><div class="wb-grid">'+points+'</div>'+
       '<p>点车上的安装位选择位置。接触护栏时，导轮会减少擦墙损耗。</p>'+
       (e?'<h3>轮面材料</h3>'+toggles('mat',Object.fromEntries(choices.guide_roller.map(m=>[m,materials[m].name])),e.material)+
       fields.guide_roller.map(f=>range(f,e[f[0]])).join(''):'');
@@ -216,7 +219,8 @@ export function createWorkbench(options) {
     if(ui.tab==='make'&&current(ui)&&!ui.placing){
       if(ui.actionEdit==='edit')html=item('actMore','替换动作','swap')+item('actRemove','删除动作','danger');
       else if(!ui.actionEdit)html=item('fabNew','加装','hot')+
-        item('actOpen',current(ui).action?'编辑动作':'加动作','swap')+item('fabDelete','删除','danger');
+        (current(ui).roller?item('freeRoller','加导轮','swap'):item('actOpen',current(ui).action?'编辑动作':'加动作','swap'))+
+        item('fabDelete',descendants(ui.build.sheets,current(ui).id).size>1?'整组删除':'删除','danger');
     }
     if(ui.tab==='roller'){
       if(activeExt()){
@@ -237,8 +241,19 @@ export function createWorkbench(options) {
     const scroll=$('aside').scrollTop;
     const detailsOpen=$('details')?.open;
     const sheet=current(ui);
-    const make=()=>ui.actionEdit&&sheet&&!ui.placing?actionPanel(ui,sheet,{button,range,resetTime:fmt(4,' s')}):
-      ((!sheet||ui.placing)?starter(button):'')+makePanel(ui,{button,toggles,range})+
+    const free=button('freeRoller','＋ 自由安装导轮','hot');
+    const parent=ui.build.sheets.find(s=>s.id===sheet?.mount?.id);
+    const mounted=parent&&!ui.placing?'<div class="wb-row">'+button('parent','装在板件 '+(ui.build.sheets.indexOf(parent)+1)+' ↗')+
+      (driver(parent)?button('tryMount','试联动'):'')+'</div>':'';
+    const make=()=>ui.rolling&&ui.placing?'<h2>放置导轮</h2><p>点车身或板件表面。装在活动板上会随它运动。</p>'+button('fabPick','取消放置'):
+      sheet?.roller&&!ui.placing?mounted+'<h2>自由导轮</h2>'+sheetList(ui)+
+      '<div class="wb-row">'+button('fabMirror','左右镜像',sheet.mirror?'active':'')+button('fabLock',sheet.locked?'解锁位置':'锁定位置',sheet.locked?'active':'')+'</div>'+
+      toggles('fabMat',{alu:'铝合金',plastic:'工程塑料',rubber:'包胶'},sheet.mat)+
+      [['length','直径',.1,.85,.005,'mm'],['thick','厚度',.018,.22,.001,'mm'],['bend','左右倾角',-90,90,1,'°'],
+       ['tilt','前后倾角',-90,90,1,'°'],['spin','旋转方向',-180,180,1,'°']].map(f=>range(f,sheet[f[0]])).join('')+
+      range(['standoff','轴座高度',0,.75,.005,'mm'],Math.hypot(sheet.dx,sheet.dy,sheet.dz)):
+      ui.actionEdit&&sheet&&!ui.placing?actionPanel(ui,sheet,{button,range,resetTime:fmt(4,' s')}):
+      mounted+free+((!sheet||ui.placing)?starter(button):'')+makePanel(ui,{button,toggles,range})+
       (sheet&&!ui.placing?button('actDoor','试做超车门'):'');
     panel.innerHTML=((ui.tab==='make'&&!ui.actionEdit)||ui.tab==='roller'?fabricationTabs():'')+toolBar()+
       ({make,wheel:wheelPanel,mass:massPanel,roller:rollerPanel,test:testPanel})[ui.tab]()+details();
@@ -262,7 +277,7 @@ export function createWorkbench(options) {
       ui.tab==='home'?(ui.shell==='on'?((ui.build.links.length||ui.build.sheets.length)?'点板件编辑 · 上拉车壳拆开':'上拉车壳拆开 · 点轮胎调校 · 拖背景旋转'):'点底盘装内件，点轮胎调校'):
       ui.actionEdit==='edit'?'拖橙点设行程 · 点一下试动作 · 拖背景旋转':
       ui.tab==='make'&&current(ui)?.locked&&!ui.placing?'位置已锁定 · 解锁后可移动和裁切':
-      ui.tab==='make'?(ui.placing?'点车身放板材 · 拖空白处旋转':'拖板件移位 · 拖长宽手柄缩放') :
+      ui.tab==='make'?(ui.placing?'点车身或板件放置 · 拖空白处旋转':current(ui)?.roller?'拖动移位 · 拖径向手柄缩放':'拖板件移位 · 拖长宽手柄缩放') :
       ui.tab==='mass'?(activePart()&&activePart().type!=='damper'&&!isStore(activePart().type)&&viewer.view==='top'?'拖右下角裁切 · 拖配重移动 · 橙点为重心':'点空格安装 · 拖内件移位 · 橙点为重心'):ui.tab==='roller'?'点安装位选导轮 · 可镜像到对侧':
       ui.tab==='wheel'&&['front','rear','top'].includes(viewer.view)?'拖橙色圆点调角度 · 点轮胎单独调整':'拖动旋转 · 滚轮缩放';
   }
@@ -290,22 +305,31 @@ export function createWorkbench(options) {
   }
   function selectSheet(id,mirror=false){
     ui.actionEdit=null;ui.mirrorSide=!!mirror;
-    ui.sheetId=id;ui.placing=!id;ui.copy=null;ui.vertex=null;
+    ui.rolling=false;ui.sheetId=id;ui.placing=!id;ui.copy=null;ui.vertex=null;
     $('aside').scrollTop=0;
   }
+  function driver(p){
+    while(p&&!p.action)p=ui.build.sheets.find(s=>s.id===p.mount?.id);
+    return p;
+  }
   function previewSheet(hit){
+    if(ui.rolling)return viewer.hover(hit,hit&&roller('',hit));
     viewer.hover(hit,hit&&(ui.copy||newSheet('',ui.sheetMat,ui.form,hit)));
   }
   function install(hit,mat=ui.sheetMat){
     if(!hit)return toast('请点车身或已安装板件的表面');
     if((ui.build.sheets?.length||0)>=MAX_SHEETS)return toast('每车最多 '+MAX_SHEETS+' 块原件');
     const id=nextPartId();
-    const piece=ui.copy?{...structuredClone(ui.copy),locked:false,id,at:hit.at,n:hit.n,dx:0,dy:0,dz:0}:newSheet(id,mat,ui.form,hit);
-    change(()=>{(ui.build.sheets??=[]).push(piece);selectSheet(id)});
+    const piece=ui.rolling?roller(id,hit):ui.copy?{...structuredClone(ui.copy),locked:false,id,at:hit.at,n:hit.n,dx:0,dy:0,dz:0}:newSheet(id,mat,ui.form,hit);
+    const parent=ui.build.sheets.find(s=>s.id===hit.sheet);
+    if(!attach(piece,hit,ui.build.sheets,piece.roller?.16:0))return toast('请选择板件或车身，导轮不能作为底座');
+    if(parent?.mirror)piece.mirror=true;
+    change(()=>{ui.build.sheets.push(piece);selectSheet(id,hit.mirror)});
   }
   function fabrication(cmd,key){
     const p=current(ui);
     if(cmd==='fabPick'||cmd==='fabNew'||cmd==='fabCopy'){
+      viewer.resetRig();ui.rolling=false;
       if(cmd==='fabPick')selectSheet(p?.id||ui.build.sheets?.[0]?.id);
       else {ui.placing=true;ui.copy=cmd==='fabCopy'?p:null;ui.sheetMat=p?.mat||ui.sheetMat}
       $('aside').scrollTop=0;refresh();return;
@@ -315,6 +339,7 @@ export function createWorkbench(options) {
     if(!p)return;
     if(cmd==='fabLock')return change(()=>p.locked=!p.locked);
     if(cmd==='fabCenter'){
+      if(p.mount)return change(()=>{p.mount.point[0]=p.mount.point[1]=0});
       if(p.mirror)return toast('先关闭左右镜像，避免两块板重叠');
       if(p.locked)return;
       if(Math.abs(p.n[2])>.75)return toast('侧面板件请用左右镜像，居中会埋进车身');
@@ -332,7 +357,12 @@ export function createWorkbench(options) {
       return change(()=>{p.points=next;p.pivot=onSheet(next,p.pivot);ui.vertex=null});
     }
     change(()=>{
-      if(cmd==='fabMirror'){p.mirror=!p.mirror;if(!p.mirror)ui.mirrorSide=false}
+      if(cmd==='fabMirror'){
+        const enable=!p.mirror,ids=descendants(ui.build.sheets,p.id);
+        for(const s of ui.build.sheets)if(ids.has(s.id))s.mirror=enable;
+        if(!enable)ui.mirrorSide=false;
+        else mirrorBase(p);
+      }
       if(cmd==='fabFinish')p.finish=key;
       if(cmd==='fabMat')p.mat=key;
       if(cmd==='fabStand'||cmd==='fabReset')ui.fold=p.id;
@@ -345,7 +375,8 @@ export function createWorkbench(options) {
       }
       if(cmd==='fabReset')Object.assign(p,{pivot:onSheet(p.points,[0,0]),spin:0,bend:0,tilt:0,dx:0,dy:0,dz:0});
       if(cmd==='fabDelete'){
-        ui.build.sheets=ui.build.sheets.filter(a=>a!==p);
+        const ids=descendants(ui.build.sheets,p.id);
+        ui.build.sheets=ui.build.sheets.filter(a=>!ids.has(a.id));
         selectSheet(ui.build.sheets.at(-1)?.id);
       }
     });
@@ -370,9 +401,14 @@ export function createWorkbench(options) {
   function setHeight(p,height){
     [p.dx,p.dy,p.dz]=p.n.map(v=>v*height);
   }
+  function mirrorBase(p){
+    const base=ui.build.sheets.find(s=>s.id===p.mount?.id);
+    if(base&&!base.mirror&&Math.abs(base.at[2]+base.dz)>.03){base.mirror=true;mirrorBase(base)}
+  }
   function reseat(p,hit){
     const height=Math.min(.75,Math.hypot(p.dx,p.dy,p.dz));
-    p.at=hit.at;p.n=hit.n;setHeight(p,height);
+    if(ui.build.links.some(l=>l.a.key.startsWith(p.id+':')||l.b.key.startsWith(p.id+':'))&&hit.sheet)return;
+    if(attach(p,hit,ui.build.sheets,height)&&p.mirror)mirrorBase(p);
   }
   function nudge(key){
     const p=current(ui);
@@ -444,6 +480,12 @@ export function createWorkbench(options) {
     if(cmd==='axle')return axle(key);
     if(cmd==='aim')return view(key==='toe'?'top':ui.targets[0]<2?'front':'rear','off');
     if(ui.readOnly)return;
+    if(cmd==='freeRoller'){
+      viewer.resetRig();ui.tab='make';ui.placing=ui.rolling=true;ui.copy=ui.actionEdit=ui.partial=null;ui.shell='on';
+      refresh();$('aside').scrollTop=0;return;
+    }
+    if(cmd==='parent'){const id=current(ui).mount.id;selectSheet(id,ui.mirrorSide&&ui.build.sheets.find(s=>s.id===id).mirror);return refresh()}
+    if(cmd==='tryMount')return viewer.demo(driver(current(ui)).id,false);
     if(cmd.startsWith('act'))return actionCommand(cmd,key);
     if(cmd==='nudge')return nudge(key);
     if(cmd==='site')return selectMount(key);
@@ -510,6 +552,17 @@ export function createWorkbench(options) {
       const p=current(ui);
       if(key.startsWith('act_'))p.action[key.slice(4)]=value;
       else if(key==='standoff')setHeight(p,value);
+      else if(p.roller&&key==='length'){
+        const height=Math.hypot(p.dx,p.dy,p.dz);
+        const next=clamp(height+(value-p.length)*.5*Math.hypot(p.n[0],p.n[2]),0,.75);
+        p.width=p.length=value;
+        setHeight(p,next);
+        const slider=$('[data-key=standoff]');
+        if(slider){
+          slider.value=next;
+          slider.parentNode.querySelector('b').textContent=fmt(next,'mm');
+        }
+      }
       else p[key]=value;
     }
     else if(ui.tab==='wheel'){
@@ -626,8 +679,7 @@ export function createWorkbench(options) {
     const hit=(ui.tab==='make'&&ui.placing)?viewer.aligned(e,ui):
       ui.tab==='make'?viewer.surface(e):viewer.pick(e,ui.level);
     drag={id:e.pointerId,pin,hit,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY};
-    if(!pin&&!ui.readOnly&&['home','make'].includes(ui.tab))
-      drag.link=viewer.jointAt(e,ui.tab==='make'&&ui.placing);
+    if(!pin&&!ui.readOnly&&(ui.tab==='home'||ui.tab==='make'&&!ui.placing&&!hit?.sheet))drag.link=viewer.jointAt(e);
     if(ui.tab==='make'&&!ui.readOnly){
       if(ui.actionEdit==='edit'&&(pin?.startsWith('joint-')||hit?.sheet===ui.sheetId)){
         drag.handle=viewer.grab(hit,pin);
@@ -703,7 +755,7 @@ export function createWorkbench(options) {
     if(d.movePiece){
       const hit=viewer.aligned(e,ui,d.movePiece.id,d.offset);
       if(hit){
-        if(d.hit.mirror){hit.at[2]*=-1;hit.n[2]*=-1}
+        if(d.hit.mirror&&!hit.sheet){hit.at[2]*=-1;hit.n[2]*=-1}
         if(hit.at.every((x,i)=>Math.abs(x-d.movePiece.at[i])<1e-7))return;
         mutate(()=>reseat(d.movePiece,hit));
       }
@@ -820,7 +872,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=243');
+      const {trial}=await import('./benchTrial.js?v=244');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

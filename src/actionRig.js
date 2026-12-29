@@ -1,14 +1,22 @@
 import {actionId,sliding,continuous} from './actionData.js?v=225';
-import {framesFor,sheetKey} from './jointData.js?v=232';
+import {framesFor,sheetKey,endpoint} from './jointData.js?v=244';
 
 // Derive a mount from the actual cut outline, including on a reflected blank.
 export function withActions(build){
   const links=[...(build.links||[])],frames=framesFor(build.sheets);
   for(const p of build.sheets||[]){
     const a=p.action;
-    if(!a)continue;
+    if(!a&&!p.mount)continue;
     for(const mirror of p.mirror?[false,true]:[false]){
       const key=sheetKey(p.id,mirror),f=frames.get(key);
+      const parent=p.mount&&build.sheets.find(t=>t.id===p.mount.id);
+      const parentKey=parent?sheetKey(parent.id,mirror&&parent.mirror):'body';
+      const at=[p.at[0],p.at[1],p.at[2]*(mirror?-1:1)];
+      const base=parent?endpoint({sheet:parent.id,mirror:mirror&&parent.mirror,at},frames):{key:parentKey,point:at};
+      if(!a){
+        links.push({id:'seat/'+key,kind:'fixed',seat:true,a:{key,point:[...p.pivot,0]},b:base});
+        continue;
+      }
       const slide=sliding(a),side=['front','rear'].includes(a.edge),i=side?0:1;
       const sign=['front','top'].includes(a.edge)?1:-1;
       // The fixed end stays on the shell. For concave cuts never average
@@ -26,9 +34,9 @@ export function withActions(build){
           if(length)point[1-i]=(v[1-i]+w[1-i])/2;
         });
       }
-      const from={key,point},at=[p.at[0],p.at[1],p.at[2]*(mirror?-1:1)];
+      const from={key,point};
       const axis=slide?f.axes[2]:f.axes[1-i].map(x=>x*sign*(side?1:-1)*(mirror?-1:1));
-      links.push({id:actionId(p.id,mirror),kind:slide?'slide':'hinge',a:from,b:{key:'body',point:at},
+      links.push({id:actionId(p.id,mirror),kind:slide?'slide':'hinge',a:from,b:base,
         action:a,axisVector:axis,limit:150,travel:1.2,damping:30});
     }
   }

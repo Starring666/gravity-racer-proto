@@ -1,6 +1,6 @@
-import {withActions,actuator,pulse,drive} from './actionRig.js?v=243';
+import {withActions,actuator,pulse,drive} from './actionRig.js?v=244';
 import {Vector3 as V,Quaternion as Q} from 'three';
-import {framesFor,location,primary} from './jointData.js?v=232';
+import {framesFor,location,primary} from './jointData.js?v=244';
 
 const clamp=(x,m)=>Math.max(-m,Math.min(m,x));
 const identity={rot:new Q(),pos:new V()};

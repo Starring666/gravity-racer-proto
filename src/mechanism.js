@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=243';
-import {sheets} from './sheetData.js?v=232';
-import {sheetKey} from './jointData.js?v=232';
+import {linkage} from './linkage.js?v=244';
+import {sheets} from './sheetData.js?v=244';
+import {sheetKey} from './jointData.js?v=244';
 
 const V=THREE.Vector3,up=new V(0,1,0);
 
@@ -39,7 +39,7 @@ export function mechanism(build,parts,root,activeId){
     obj.position.copy(center);obj.scale.set(r,h,r);
     obj.quaternion.setFromUnitVectors(up,dir);
   }
-  const update=rig.links.map(l=>{
+  const update=rig.links.filter(l=>!l.conf.seat).map(l=>{
     linkId=l.conf.id;
     const {kind}=l.conf,spring=kind==='spring',rail=kind==='slide',rotary=kind==='hinge'||kind==='bearing';
     const selected=l.conf.id===activeId,metal=selected?highlight:steel;
