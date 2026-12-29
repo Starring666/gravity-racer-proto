@@ -56,3 +56,29 @@ assert.ok(drive(40,60)>.3);
 assert.equal(drive(15,180),0);
 live.dispose();
 console.log('Action triggers, deployment, return, mirroring, linkage, mass and persistence passed');
+
+// A cut with two separated front tabs used to put the hinge in empty space.
+for(const motion of ['swing','extend']){
+  const piece=plate('p_slot');
+  piece.action=action('front',motion);
+  Object.assign(piece,{length:1.6,width:.72,at:[.55,.22,.71],dz:.25,spin:28,tilt:-18,mirror:true,
+    pivot:[-.25,.18],points:[[-.5,-.5],[.5,-.5],[.5,-.23],[0,-.23],[0,.23],[.5,.23],[.5,.5],[-.5,.5]]});
+  const r=rigFor(make([piece]));
+  r.demo(piece.id);
+  for(const t of [0,17,36,120]){
+    tick(t,r);r.draw();
+    for(const l of r.joints){
+      const side=l.child.part.mirror?-1:1;
+      assert.deepEqual(l.B.toArray(),[.55,.22,.71*side]);
+      if(motion==='swing'){
+        assert.equal(l.conf.a.point[0],.5);
+        assert.ok(Math.abs(l.conf.a.point[1])>=.23);
+        assert.ok(l.A.distanceTo(l.pivot)<1e-6);
+      }else{
+        assert.ok(l.pivot.distanceTo(new Vector3(.55,.22,.96*side))<1e-6);
+        assert.ok(Math.abs(l.A.distanceTo(l.pivot)-Math.abs(l.q))<1e-6);
+      }
+    }
+  }
+  r.dispose();
+}

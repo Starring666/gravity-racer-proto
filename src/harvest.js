@@ -1,4 +1,4 @@
-import {pulse} from './actionRig.js?v=238';
+import {pulse} from './actionRig.js?v=243';
 
 export const stores={
   winder:{name:'轮轴发条',grams:2.8,colorHex:0xc38a4c},

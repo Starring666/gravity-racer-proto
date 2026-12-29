@@ -20,7 +20,7 @@ export function sheetMesh(piece,paint,selected=false){
   mesh.userData.sheet=p.id;mesh.userData.mirror=mirror;
   mesh.castShadow=true;root.add(mesh);
   const offset=new THREE.Vector3(p.dx,p.dy,p.dz),height=offset.length();
-  if(height>.0001){
+  if(height>.0001&&!p.action){
     const metal=new THREE.MeshStandardMaterial({color:0x78828c,metalness:.74,roughness:.3});
     const radius=piece.postRadius;
     const post=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius*1.35,height,10),metal);

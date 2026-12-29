@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {linkage} from './linkage.js?v=238';
+import {linkage} from './linkage.js?v=243';
 import {sheets} from './sheetData.js?v=232';
 import {sheetKey} from './jointData.js?v=232';
 
@@ -50,7 +50,7 @@ export function mechanism(build,parts,root,activeId){
     const sleeve=rail||rotary?piece(cylinder,selected?highlight:graphite):null;
     return ()=>{
       capA.position.copy(l.A);capB.position.copy(l.B);
-      const end=rail?l.pivot:l.A;
+      const end=rail||l.conf.action?l.pivot:l.A;
       line.subVectors(end,l.B);
       const length=line.length();
       bridge.visible=length>.002;

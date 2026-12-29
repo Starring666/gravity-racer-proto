@@ -1,4 +1,4 @@
-import {withActions,actuator,pulse,drive} from './actionRig.js?v=238';
+import {withActions,actuator,pulse,drive} from './actionRig.js?v=243';
 import {Vector3 as V,Quaternion as Q} from 'three';
 import {framesFor,location,primary} from './jointData.js?v=232';
 
@@ -212,13 +212,13 @@ export function linkage(build,bindings){
   }
   pose();
   return {nodes,joints,links,step,draw,reset,race,actuators,samplePose:pose,
-    demo(id){
+    demo(id,isolated=false){
       const selected=actuators.find(m=>m.id===id);
       if(!selected)return false;
       reset();
       let start=selected;
       for(let i=0;start.source&&i<actuators.length;i++)start=start.source;
-      for(const m of actuators)if(m.id===start.id||(!m.source&&m.a.trigger===start.a.trigger))pulse(m,1,true);
+      for(const m of actuators)if(m.id===start.id||(!isolated&&!m.source&&m.a.trigger===start.a.trigger))pulse(m,1,true);
       return true;
     },
     setPose(){pose();constrain(null)},

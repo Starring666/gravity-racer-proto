@@ -1,5 +1,5 @@
 import {actionId,sliding,continuous} from './actionData.js?v=225';
-import {framesFor,location,sheetKey} from './jointData.js?v=232';
+import {framesFor,sheetKey} from './jointData.js?v=232';
 
 // Derive a mount from the actual cut outline, including on a reflected blank.
 export function withActions(build){
@@ -11,14 +11,22 @@ export function withActions(build){
       const key=sheetKey(p.id,mirror),f=frames.get(key);
       const slide=sliding(a),side=['front','rear'].includes(a.edge),i=side?0:1;
       const sign=['front','top'].includes(a.edge)?1:-1;
-      const point=[0,0,0];
+      // The fixed end stays on the shell. For concave cuts never average
+      // disconnected extrema across a notch: use an actual boundary segment.
+      let point=[...p.pivot,0];
       if(!slide){
-        const edge=Math.max(...p.points.map(v=>sign*v[i]));
-        const ends=p.points.filter(v=>sign*v[i]===edge);
-        point[i]=sign*edge;
-        point[1-i]=ends.reduce((s,v)=>s+v[1-i],0)/ends.length;
+        const limit=Math.max(...p.points.map(v=>sign*v[i]));
+        let longest=-1;
+        p.points.forEach((v,k)=>{
+          if(sign*v[i]!==limit)return;
+          const w=p.points[(k+1)%p.points.length];
+          const length=sign*w[i]===limit?Math.abs(w[1-i]-v[1-i]):0;
+          if(length<=longest)return;
+          longest=length;point=[...v,0];
+          if(length)point[1-i]=(v[1-i]+w[1-i])/2;
+        });
       }
-      const from={key,point},at=location(from,frames);
+      const from={key,point},at=[p.at[0],p.at[1],p.at[2]*(mirror?-1:1)];
       const axis=slide?f.axes[2]:f.axes[1-i].map(x=>x*sign*(side?1:-1)*(mirror?-1:1));
       links.push({id:actionId(p.id,mirror),kind:slide?'slide':'hinge',a:from,b:{key:'body',point:at},
         action:a,axisVector:axis,limit:150,travel:1.2,damping:30});

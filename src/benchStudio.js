@@ -54,7 +54,7 @@ export function makeStudio(scene) {
 const ease=t=>t*t*t*(10+t*(-15+6*t));
 export function motion(redraw){
   const still=matchMedia('(prefers-reduced-motion: reduce)');
-  const pose={yaw:0,pitch:0,zoom:1,lift:0,spread:0,drawer:0,door:0};
+  const pose={inspect:0,yaw:0,pitch:0,zoom:1,lift:0,spread:0,drawer:0,door:0};
   let start,finish,time,ms;
   function sample(){
     if(!finish)return false;

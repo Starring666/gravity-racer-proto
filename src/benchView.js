@@ -1,16 +1,17 @@
+import {previewScene} from './actionPreview.js?v=243';
 import {footprint,snapFeatures} from './alignment.js?v=232';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=232';
 import {onSheet,drawing} from './sheetTools.js?v=232';
-import {mechanism} from './mechanism.js?v=238';
+import {mechanism} from './mechanism.js?v=243';
 import {resolveSheet,newSheet,MAX_POINTS} from './sheetData.js?v=232';
-import {sheetMesh} from './sheetMesh.js?v=232';
-import {makeStudio,motion} from './benchStudio.js?v=213';
+import {sheetMesh} from './sheetMesh.js?v=243';
+import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=242';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=242';
+import {buildRapierCar} from './car.js?v=243';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=243';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=242';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=243';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -63,13 +64,19 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   const slider=stage.querySelector('.wb-lift input');
   const aside=stage.parentNode.querySelector('aside');
   let rig=null,awake=0,tick=0,quiet=0,held=false,pointer=null,handleRig=null;
+  let fx=null;
+  function clearEffects(){
+    fx?.dispose();fx=null;
+  }
   function clearRig(){
+    clearEffects();
     rig?.dispose();rig=null;awake=0;held=false;pointer=null;
   }
   function wake(){
     awake=performance.now()+5000;tick=performance.now();quiet=0;redraw();
   }
   function resetRig(){
+    clearEffects();
     rig?.reset();awake=0;held=false;redraw();
   }
   function advance(){
@@ -87,25 +94,6 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     quiet=moving?0:quiet+1;
     if(quiet>12||now>awake)awake=0;
     else redraw();
-  }
-  function play(id){
-    if(!rig)return false;
-    const l=rig.links.find(l=>l.conf.id===id);
-    const j=l?.child.path.at(-1)||l?.parent.path?.at(-1)||rig.joints[0];
-    if(!j)return false;
-    if(j.motor){demo(j.motor.id);return true}
-    const twin=rig.joints.find(t=>t.conf.id===j.conf.twin);
-    const sign=(j.conf.axis==='z')===j.slide?-1:1;
-    if(reduce.matches){
-      j.q=Math.abs(j.q)>0?0:Math.min(j.max,.4);
-      if(twin)twin.q=j.q*sign;
-      rig.receive(rig.snapshot());rig.draw();redraw();
-    }else{
-      j.speed=(j.q>0?-1:1)*(j.slide?2.7:6.8);
-      if(twin)twin.speed=j.speed*sign;
-      wake();
-    }
-    return true;
   }
   const resize=new ResizeObserver(redraw);
   const local=(x,y,z)=>new V(x*fit.x,shellY+y,z*fit.z);
@@ -254,7 +242,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     clearRig();const bindings=[];
     const shell=ui.shell;
     const lift=ui.partial??{on:0,lift:1,off:2}[shell];
-    const goal={lift,spread:lift<=1&&car.detachable?lift:0,drawer:ui.tab==='home'?0:1,door:ui.expanded&&ui.tab==='ext'&&phys.resolvedExternals.some(e=>e.type==='spring_paddle')?1:0};
+    const goal={lift,spread:lift<=1&&car.detachable?lift:0,drawer:ui.tab==='home'?0:1,door:0,inspect:ui.tab==='make'&&ui.actionEdit?1:0};
     if(!desired||Object.keys(goal).some(k=>goal[k]!==desired[k])){
       tween.to(goal,desired&&desired.lift!==lift?lift===2||desired.lift===2?920:740:480);
       desired=goal;
@@ -277,9 +265,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       if(part.type==='sheet'){
         const key=part.sheet.id+':'+part.mirror;
         next.add(key);
-        const connected=ui.tab==='joint'&&ui.build.links.find(l=>l.id===ui.linkId);
-        const selected=(ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing)||
-          !!(connected&&connected.a.key===key&&!ui.kind);
+        const selected=ui.tab==='make'&&part.sheet.id===ui.sheetId&&!ui.placing;
         let node=panels.children.find(n=>n.name===key);
         const outline=selected?true:ui.tab==='make'?'reference':false;
         const stamp=JSON.stringify(part.sheet)+outline;
@@ -312,7 +298,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     }
     ui.fold=null;installed=next;
     if(ui.build.links?.length||ui.build.sheets?.some(p=>p.action)){
-      rig=mechanism(ui.build,bindings,car.rootGroup,ui.tab==='joint'&&!ui.kind?ui.linkId:null);
+      rig=mechanism(ui.build,bindings,car.rootGroup);
     }
     redraw();
   }
@@ -353,13 +339,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+color+'" stroke-width="2"/>';
     }
     const tuning=ui.tab==='make'&&ui.actionEdit==='edit'&&!ui.placing;
-    if(ui.tab==='joint'||tuning){
+    if(tuning){
       const screen=v=>project(v.clone().add(car.rootGroup.position));
-      if(ui.start){
-        const p=screen(new V(...ui.start.at));
-        lines+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="7" stroke="white" fill="#ff9b33" stroke-width="2"/>';
-        if(pointer)line(p,pointer,'#ffbe79');
-      }else if(rig&&!ui.kind){
+      if(rig){
         // Keep pointer targets stable through the whole gesture.
         if(handleRig!==rig){
           pins.replaceChildren();handleRig=rig;
@@ -499,9 +481,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       const p=project(new V(phys.com.x,shellY+.32,phys.com.z));
       lines+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="8" stroke="white" fill="#ff932e" stroke-width="2"/>';
     }
-    if(ui.tab==='ext') {
+    if(ui.tab==='roller') {
       for(const [id,hp] of Object.entries(mounts)) {
-        if(id.startsWith("under") && view!=="bottom")continue;
+        if(!id.startsWith('roller_'))continue;
         if(!id.startsWith("under") && view==="bottom")continue;
         const pt=project(local(...hp.pos));
         pt[0]=THREE.MathUtils.clamp(pt[0],45,safeW-45);
@@ -564,7 +546,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const depth=2*(Math.abs(Math.sin(yaw))*(car.halfW+spread*.22)+Math.abs(Math.cos(yaw))*car.halfL);
     const along=2*(Math.abs(Math.cos(yaw))*(car.halfW+spread*.22)+Math.abs(Math.sin(yaw))*car.halfL);
     const scaledH=Math.abs(Math.cos(pitch))*tall+Math.abs(Math.sin(pitch))*along;
-    const pixel=Math.max((depth+.75)/safeW,(scaledH+.42)/Math.max(80,safeH-(safeH>440?164:112)))/zoom;
+    const pixel=Math.max((depth+.75)/safeW,(scaledH+.42)/Math.max(80,safeH-(safeH>440?164:112)))*(1+.92*pose.inspect)/zoom;
     cam.left=-pixel*w/2;cam.right=-cam.left;cam.top=pixel*h/2;cam.bottom=-cam.top;
     cam.left+=(w-safeW)*pixel/2;cam.right+=(w-safeW)*pixel/2;
     cam.top-=((h-safeH)/2+12)*pixel;cam.bottom-=((h-safeH)/2+12)*pixel;
@@ -591,6 +573,10 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         if(t===1)delete data.arrival;
         else {arrival=true;redraw()}
       }
+    }
+    if(fx){
+      if(fx.update(project,safeW,safeH))redraw();
+      else if(!reduce.matches)clearEffects();
     }
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
@@ -725,7 +711,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       const raw=ui.copy||ui.build.sheets.find(p=>p.id===ignore)||newSheet('',ui.sheetMat,ui.form,hit);
       const blank=ui.tab==='make'?footprint({...raw,at,n:hit.n,dx:0,dy:0,dz:0}):null;
       const span=[[-car.halfL,car.halfL],[bounds.min.y-shellY,bounds.max.y-shellY],[-car.halfW,car.halfW]];
-      const choices=snapFeatures({at,free,pixel,held:latched,span,axles:basePositions.map(p=>p.toArray()),boards,blank,start:ui.start?.at,anchors});
+      const choices=snapFeatures({at,free,pixel,held:latched,span,axles:basePositions.map(p=>p.toArray()),boards,blank,anchors});
       for(const [i,c] of choices){
         at[i]=c.value;next.set(key+i,c.value);
         const axis=new V();axis.setComponent(3-i-free,1);
@@ -826,8 +812,19 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     }
     return null;
   }
+  function simulate(id,trigger,mirror){
+    resetRig();
+    if(!trigger)return demo(id);
+    const m=rig?.actuators.find(t=>t.id===id&&t.mirror===!!mirror)||rig?.actuators.find(t=>t.id===id);
+    if(!m)return;
+    const target=m.j.child.center.clone().add(car.rootGroup.position);
+    const side=target.z<0?-1:1;
+    const source=m.source?.j.child.center.clone().add(car.rootGroup.position);
+    fx=previewScene(scene,stage,car,panels,trigger,side,target,()=>demo(id),reduce.matches,source);
+    redraw();
+  }
   function demo(id){
-    if(!rig?.demo(id))return;
+    if(!rig?.demo(id,true))return;
     if(reduce.matches){
       for(const m of rig.actuators)if(m.elapsed>=0)m.j.q=m.extent;
       rig.receive(rig.snapshot());rig.draw();redraw();
@@ -877,7 +874,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,doorSite,demo,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,play,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;
