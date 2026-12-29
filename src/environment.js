@@ -1,4 +1,5 @@
-import {cityReflections} from './cityReflections.js?v=251';
+import {cityReflections} from './cityReflections.js?v=252';
+import {createCitySky} from './citySky.js?v=252';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
@@ -68,7 +69,7 @@ const SKY_FRAG = /* glsl */`
 `;
 
 export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice = false, redraw=()=>{}) {
-  const city=cityReflections(scene,renderer,redraw);
+
   let outdoor=null;
   const envGroup = new THREE.Group();
   envGroup.name = 'SunlitGalleryEnvironment';
@@ -179,6 +180,8 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   );
   skyDome.renderOrder = -10;
   envGroup.add(skyDome);
+  const sky=createCitySky(envGroup,renderer,isMobileDevice,redraw,skyDome);
+  const city=cityReflections(scene,renderer,redraw,sky.uniforms);
 
   // 4. Load CC0 Poly Haven PBR Textures (Satin Oak Wood Floor + Warm Architectural Plaster Wall)
   const texLoader = new THREE.TextureLoader();
@@ -466,6 +469,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     isNightState = !!isNight;
     skyUniforms.uNight.value = isNightState ? 1.0 : 0.0;
     sunbeamMat.visible = !isNightState;
+    sky.select(outdoor,isNightState);
     city.select(outdoor,isNightState);
     if(!outdoor){
       scene.environment=(isNightState?nightEnvRT:dayEnvRT)?.texture??null;
@@ -481,7 +485,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   }
 
   return {
-    sunDir,city,
+    sunDir,city,sky,
     fitToTrack,
     setNightMode,
   };

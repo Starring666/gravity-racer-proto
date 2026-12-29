@@ -1,3 +1,4 @@
+import {skyShader} from './citySky.js?v=252';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
@@ -5,10 +6,36 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 // No cars, pit boxes or road deck in the capture.
 const stops=4;
 const sample='textureCubeUV( envMap, envMapRotation * reflectVec, roughness )';
+// Four visibility masks, captured with the same cube cameras as the
+// reflection probes. Replace only sky pixels, before blending districts.
 const radiance=THREE.ShaderChunk.envmap_physical_pars_fragment.replace(sample,
-  'mix(textureCubeUV(cityA, reflectVec, roughness),textureCubeUV(cityB, reflectVec, roughness),cityBlend)');
+  'districtRadiance(reflectVec,roughness)');
+const skyPatch=skyShader+`
+uniform sampler2D skyMask,cityA,cityB;
+uniform float cityBlend;
+uniform vec4 maskCells;
+#ifdef ENVMAP_TYPE_CUBE_UV
+vec4 districtRadiance(vec3 ray,float rough){
+  vec3 a=textureCubeUV(cityA,ray,rough).rgb;
+  vec3 b=textureCubeUV(cityB,ray,rough).rgb;
+  vec3 c=mix(a,b,cityBlend);
+  if(skyReady>.5&&ray.y>0.&&rough<.38){
+    vec2 uv=skyUV(ray);
+    vec2 local=clamp(vec2(uv.x,.5+.5*uv.y),vec2(.005),vec2(.995))*.5;
+    float ma=texture2D(skyMask,local+maskCells.xy).r;
+    float mb=texture2D(skyMask,local+maskCells.zw).r;
+    float visibility=mix(ma,mb,cityBlend)*smoothstep(0.,.045,ray.y)*(1.-smoothstep(.15,.38,rough));
+    if(visibility>.005){
+      vec3 sky=citySkyColor(uv,1.+rough*12.);
+      c+=visibility*sky-mix(ma*a,mb*b,cityBlend)*smoothstep(0.,.045,ray.y)*(1.-smoothstep(.15,.38,rough));
+    }
+  }
+  return vec4(c,1.);
+}
+#endif
+`;
 
-export function cityReflections(scene,renderer,redraw){
+export function cityReflections(scene,renderer,redraw,sky){
   const loader=new RGBELoader(),cache=new Map(),cars=new WeakMap();
   let current=null;
   function environment(){
@@ -62,7 +89,7 @@ export function cityReflections(scene,renderer,redraw){
 
   function bind(car,shared){
     if(!current||cars.has(car))return;
-    const uniforms={cityA:{value:null},cityB:{value:null},cityBlend:{value:0}};
+    const uniforms={...sky,maskCells:{value:new THREE.Vector4()},cityA:{value:null},cityB:{value:null},cityBlend:{value:0}};
     cars.set(car,uniforms);
     const materials=new Map();
     function paint(material){
@@ -73,10 +100,9 @@ export function cityReflections(scene,renderer,redraw){
       const local=shared?material.clone():material;
       local.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,uniforms);
-        shader.fragmentShader='uniform sampler2D cityA,cityB;\nuniform float cityBlend;\n'+
-          shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',radiance);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',skyPatch+radiance);
       };
-      local.customProgramCacheKey=()=> 'city-road-reflections-v1';
+      local.customProgramCacheKey=()=> 'city-road-reflections-v2';
       materials.set(material,local);
       return local;
     }
@@ -92,8 +118,10 @@ export function cityReflections(scene,renderer,redraw){
       if(!u)continue;
       const x=(distances[i]/length-.015)*stops,base=Math.floor(x),t=x-base;
       const j=(base%stops+stops)%stops;
+      const next=(j+1)%stops;
+      u.maskCells.value.set((j%2)*.5,j<2?.5:0,(next%2)*.5,next<2?.5:0);
       u.cityA.value=current.maps[j]?.texture??scene.environment;
-      u.cityB.value=current.maps[(j+1)%stops]?.texture??scene.environment;
+      u.cityB.value=current.maps[next]?.texture??scene.environment;
       u.cityBlend.value=t*t*(3-2*t);
     }
   }
