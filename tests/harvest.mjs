@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=246';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=246';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=247';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=247';
 import {newSheet} from '../src/sheetData.js?v=244';
 import {action} from '../src/actionData.js?v=238';
 
@@ -13,17 +13,19 @@ tick(spring,true,0,0);
 assert.equal(spring.cells[0].energy,0);
 tick(spring);
 assert.ok(Math.abs((2500-v.x*v.x)*60/50-.04704)<1e-9);
+const credit=.2016/.04704;
+assert.ok(Math.abs(spring.cells[0].energy-mass*.2016*50*.72/120)<1e-9);
 let ticks=1;
-while(spring.cells[0].energy<capacity&&ticks<13000){tick(spring);ticks++}
-const fillSeconds=(50-Math.sqrt(2500-2*capacity/(mass*.72)))/.04704;
+while(spring.cells[0].energy<capacity&&ticks<3000){tick(spring);ticks++}
+const fillSeconds=(50-Math.sqrt(2500-2*capacity/(mass*.72*credit)))/.04704;
 assert.ok(Math.abs(ticks/120-fillSeconds)<1/120);
 assert.equal(spring.cells[0].energy,capacity);
 const full=v.x;
-assert.ok(Math.abs((2500-full**2)*mass*.5*.72-capacity)<1e-6);
+assert.ok(Math.abs((2500-full**2)*mass*.5*.72*credit-capacity)<1e-6);
 tick(spring);
 assert.equal(v.x,full);
 tick(spring,true,.2);
-assert.ok(v.x>full&&v.x<50);
+assert.ok(v.x>full);
 assert.ok(spring.cells[0].remaining>0);
 for(let i=1;i<48;i++)tick(spring);
 assert.equal(spring.cells[0].energy,0);
