@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=247';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=247';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=248';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=248';
 import {newSheet} from '../src/sheetData.js?v=244';
 import {action} from '../src/actionData.js?v=238';
 
@@ -37,7 +37,7 @@ for(const key of ['x','y','z']){
   v[key]=10;tick(rotor);
   assert.ok(v[key]<10&&v[key]>9);
   const cell=rotor.cells[0],saved=cell.energy;
-  assert.ok(saved>0);
+  assert.ok(Math.abs(saved-2*.72*mass*100*.062)<1e-8);
   v[key]=90;tick(rotor,false);
   v[key]=-80;tick(rotor,false);
   v[key]=50;tick(rotor);
@@ -117,17 +117,25 @@ for(const release of ['doors','spring','slope_brake','p_switch']){
   for(let i=1;i<48;i++)signal(true);
   assert.equal(c.energy,0);
 }
-function gain(type,kmh,classic,hz){
+function gain(type,kmh,classic,hz,load=mass){
   const b=harvest([{type,release:'full'}],null,classic);
   b.cells[0].energy=capacity;
   v={x:kmh/3.6,y:0,z:0};
-  for(let i=0;i<hz*.4;i++)b.step(1/hz,true,body,mass,axis,4,null);
+  for(let i=0;i<hz*.4;i++)b.step(1/hz,true,body,load,axis,4,null);
   assert.equal(b.cells[0].energy,0);
   return Math.abs(v.x*3.6-kmh);
 }
-for(const type of ['rotor','winder'])for(const speed of [80,100,130,160,220,-180]){
-  const ratio=Math.abs(speed)<=100?1:speed===130?1.5:2;
-  const base=gain(type,speed,false,120);
-  for(const hz of [60,120,240])assert.ok(Math.abs(gain(type,speed,true,hz)/base-ratio)<1e-8);
+for(const type of ['rotor','winder'])for(const [grams,target] of [[40.8,30],[80,22],[115,17]]){
+  const load=4.4+(grams-38)*.14;
+  const high=target/gain(type,160,false,120,load);
+  for(const speed of [80,100,130,160,220,-180]){
+    const ratio=Math.abs(speed)<=100?1:speed===130?(1+high)/2:high;
+    const base=gain(type,speed,false,120,load);
+    for(const hz of [60,120,240]){
+      const delta=gain(type,speed,true,hz,load);
+      assert.ok(Math.abs(delta/base-ratio)<1e-8);
+      if(speed===160)assert.ok(Math.abs(delta-target)<1e-8);
+    }
+  }
 }
 console.log('harvest passed');

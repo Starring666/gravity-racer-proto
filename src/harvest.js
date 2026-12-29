@@ -22,6 +22,7 @@ export function settings(p){
 export const capacity=960;
 export const wheelTime=.4, panelTime=.24;
 const eff=.72;
+const rotorCredit=2;
 // Fixed load per charging spring, calibrated to 35% of stock ceramic rolling drag.
 const windingDrag=.04704;
 // Gameplay credit keeps v2.45 charge per metre despite the lower mechanical load.
@@ -39,7 +40,14 @@ export function assistedKick(m,kick,mass,speed){
 function classicWheelScale(speed,mass){
   const t=Math.min(1,Math.max(0,(speed*3.6-100)/60));
   if(!t)return 1;
-  const ratio=1+t*t*(3-2*t);
+  // Interpolate the desired gain at 160 km/h in classic chassis mass units.
+  // Bound the multiplier outside the three reference builds.
+  const grams=Math.max(40.8,Math.min(115,38+(mass-4.4)/.14));
+  const target=grams<=80?30-8*(grams-40.8)/39.2:22-5*(grams-80)/35;
+  const refMass=4.4+(grams-38)*.14;
+  const refSpeed=160/3.6;
+  const baseGain=Math.sqrt(refSpeed**2+2*.85*capacity/refMass)-refSpeed;
+  const ratio=1+t*t*(3-2*t)*(target/(3.6*baseGain)-1);
   const delta=Math.sqrt(speed*speed+2*.85*capacity/mass)-speed;
   return ratio*(2*speed+ratio*delta)/(2*speed+delta);
 }
@@ -103,8 +111,10 @@ export function harvest(parts,rig,classic=false){
       let room=0;
       for(const c of cells)if(c.type==='rotor'&&!c.remaining)room+=capacity-c.energy;
       if(room>0){
-        const k=1-Math.sqrt(1-2*Math.min(.062,room/(eff*mass*d2)));
-        const work=eff*mass*d2*k*(1-.5*k);
+        // Increase credited energy without increasing reaction on the chassis.
+        const budget=rotorCredit*eff*mass*d2;
+        const k=1-Math.sqrt(1-2*Math.min(.062,room/budget));
+        const work=budget*k*(1-.5*k);
         v.x-=k*dx;v.y-=k*dy;v.z-=k*dz;
         for(const c of cells)if(c.type==='rotor'&&!c.remaining){
           c.energy=Math.min(capacity,c.energy+work*(capacity-c.energy)/room);

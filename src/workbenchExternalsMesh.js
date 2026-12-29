@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EXTERNAL_HARDPOINTS, EXTERNAL_MATERIALS, springCells, cellToLocalCenter } from './workbenchData.js?v=247';
+import { EXTERNAL_HARDPOINTS, EXTERNAL_MATERIALS, springCells, cellToLocalCenter } from './workbenchData.js?v=248';
 
 /**
  * Builds an authentic 3D mesh for any Phase 3 custom fabricated external part.
