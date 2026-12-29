@@ -13,10 +13,10 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=250';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
 import { GhostSystem } from './ghost.js?v=250';
 import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=250';
+import { LATEST_BUILD } from './changelog.js?v=251';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
-import { createSunlitGalleryEnvironment } from './environment.js?v=204';
+import { createSunlitGalleryEnvironment } from './environment.js?v=251';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
 import { createWorkbench } from './workbench.js?v=250';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=248';
@@ -156,7 +156,7 @@ if (typeof ResizeObserver !== 'undefined') {
 }
 
 // --- Photorealistic Sunlit Modern Architectural Collector's Hall (CC0 Poly Haven HDRI + PBR Oak/Plaster!) ---
-const sunlitGallery = createSunlitGalleryEnvironment(scene, renderer, isMobileDevice);
+const sunlitGallery = createSunlitGalleryEnvironment(scene, renderer, isMobileDevice,requestFrame);
 
 // --- Warm Sun + Cool Sky + Warm Oak Floor Bounce Lighting ---
 const hemiLight = new THREE.HemisphereLight(0xe4f1ff, 0xb8966e, 0.58);
@@ -655,6 +655,7 @@ function rebuildCar(reuse=false) {
       currentTrack.trackCollider.handle,
       { carIdx: idx, enableDraft: active.length > 1, facetCar: garage.get(idx), paintColor: meta.paintColor, livery: meta.livery, model: meta.model, lateralOffset: slot.lat }
     );
+    sunlitGallery.city.bind(carEntities[idx],!!garage.get(idx));
     refreshPitDraft(idx);
     if (state.carConfigs[idx]?.pitSetup?.enabled) {
       pushPitSetupToLiveCar(idx);
@@ -1761,6 +1762,7 @@ function animate(now) {
   try {
     const visualDt = moving ? dt : Math.min(0.25, elapsed);
     currentTrack.updateDynamics(visualDt, carEntities, state.nightMode, pitDirector);
+    sunlitGallery.city.update(carEntities,carS,currentTrack.spline.length);
     const activeCam = pitDirector.camera(camera);
     renderer.render(scene, activeCam);
     if (state.paddockOpen) {

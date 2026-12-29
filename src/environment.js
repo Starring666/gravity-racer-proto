@@ -1,3 +1,4 @@
+import {cityReflections} from './cityReflections.js?v=251';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
@@ -66,7 +67,9 @@ const SKY_FRAG = /* glsl */`
   }
 `;
 
-export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice = false) {
+export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice = false, redraw=()=>{}) {
+  const city=cityReflections(scene,renderer,redraw);
+  let outdoor=null;
   const envGroup = new THREE.Group();
   envGroup.name = 'SunlitGalleryEnvironment';
   scene.add(envGroup);
@@ -146,7 +149,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
       const rt = pmrem.fromEquirectangular(hdrTex);
       if (dayEnvRT) dayEnvRT.dispose();
       dayEnvRT = rt;
-      if (!isNightState) {
+      if (!isNightState&&!outdoor) {
         scene.environment = dayEnvRT.texture;
         if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
       }
@@ -285,6 +288,8 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
    */
   function fitToTrack(spline, floorY, options = {}) {
     clearHall();
+    outdoor=options.outdoor?spline.id:null;
+    setNightMode(isNightState);
 
     // Sample track bounding box
     let minX = Infinity, maxX = -Infinity;
@@ -461,21 +466,22 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     isNightState = !!isNight;
     skyUniforms.uNight.value = isNightState ? 1.0 : 0.0;
     sunbeamMat.visible = !isNightState;
+    city.select(outdoor,isNightState);
+    if(!outdoor){
+      scene.environment=(isNightState?nightEnvRT:dayEnvRT)?.texture??null;
+      scene.environmentIntensity=isNightState ? .56 : .74;
+    }
     if (isNightState) {
-      if (nightEnvRT) scene.environment = nightEnvRT.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.56;
       scene.background = new THREE.Color(0x0b101b);
       scene.fog = new THREE.Fog(0x0c1220, 190, 780);
     } else {
-      if (dayEnvRT) scene.environment = dayEnvRT.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
       scene.background = new THREE.Color(0xede9e0);
       scene.fog = new THREE.Fog(0xede9e0, 210, 860);
     }
   }
 
   return {
-    sunDir,
+    sunDir,city,
     fitToTrack,
     setNightMode,
   };
