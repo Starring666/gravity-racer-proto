@@ -19,15 +19,15 @@ vec3 citySkyColor(vec2 uv,float blur){
     return mix(vec3(.72,.79,.87)*(.67+.33*smoothstep(-.55,0.,uv.y)),c,smoothstep(.0,.12,h));
   }
   // Scattered city light catches low cloud bases, fading toward the zenith.
-  float haze=exp(-abs(uv.y)*6.);
+  float haze=exp(-abs(uv.y)*10.);
   float cover=smoothstep(.18,.84,c.r)*smoothstep(.0,.09,h);
-  vec3 glow=mix(vec3(.079,.048,.032),vec3(.041,.052,.064),skyTokyo);
-  vec3 air=vec3(.0025,.005,.012)+vec3(.005,.009,.015)*exp(-h*3.);
-  vec3 sky=air+glow*(haze+.42*cover*exp(-h*1.7));
+  vec3 glow=mix(vec3(.041,.022,.009),vec3(.009,.022,.056),skyTokyo);
+  vec3 air=vec3(.0012,.004,.021)+vec3(.002,.006,.022)*exp(-h*3.);
+  vec3 sky=air+glow*haze+vec3(.005,.011,.026)*cover*exp(-h*1.7);
   // Keep the star map's luminance detail without the baked magenta tint.
   vec2 stars=vec2(uv.x+mix(.006,.06,skyTokyo),h);
   float light=dot(texture2D(starMap,stars,blur).rgb,vec3(.213,.715,.072));
-  vec3 distant=vec3(.92,.97,1.)*light*(.32+.46*light);
+  vec3 distant=mix(vec3(.14,.34,.86),vec3(.78,.88,1.),smoothstep(.24,.82,light))*light*(.31+.46*light);
   if(skyTokyo>.5){
     float a=uv.x*6.2831853;
     float wave=sin(3.*a+skyTime*.105);
