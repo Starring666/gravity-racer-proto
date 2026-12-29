@@ -1,11 +1,11 @@
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
-import {strokeLimiter,deployment,powerScale} from './deployment.js?v=244';
-import {panelRail} from './panelRail.js?v=244';
+import {strokeLimiter,deployment,powerScale} from './deployment.js?v=245';
+import {panelRail} from './panelRail.js?v=245';
 import {makeUndertray} from './undertray.js?v=233';
 import {hasActionDoor} from './actionData.js?v=225';
 import {mountContacts,updatePads,railTips} from './partContact.js?v=244';
-import {harvest,assistedKick,panelTime} from './harvest.js?v=244';
+import {harvest,assistedKick,panelTime} from './harvest.js?v=245';
 import {doorDuration,doorFraction,pulse} from './actionRig.js?v=244';
 import {bumper,signalBumper,contactSensors} from './actionContact.js?v=244';
 import { wakeAtDistance, maxDragReduction, padSpeedBonus, towAcceleration } from './slipstream.js?v=224';
@@ -17,8 +17,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=244';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=244';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=245';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=245';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays

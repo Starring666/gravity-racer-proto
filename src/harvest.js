@@ -22,6 +22,8 @@ export function settings(p){
 export const capacity=960;
 export const wheelTime=.4, panelTime=.24;
 const eff=.72;
+// Fixed load per charging spring, calibrated to 150% of stock ceramic rolling drag.
+const windingDrag=.2016;
 
 // Keep the original actuator limit. Spread this extra velocity over the push stroke.
 export function assistedKick(m,kick,mass,speed){
@@ -114,7 +116,7 @@ export function harvest(parts,rig,classic=false){
     for(const c of cells){
       if(c.type==='winder'&&on&&!c.remaining&&c.energy<capacity){
         const u=along(),s=Math.abs(u);
-        const work=Math.min((capacity-c.energy)/eff,.5*mass*s*s,mass*.36*dt*s);
+        const work=Math.min((capacity-c.energy)/eff,.5*mass*s*s,mass*windingDrag*dt*s);
         if(work>0){
           shift(Math.sign(u)*(Math.sqrt(Math.max(0,s*s-2*work/mass))-s));
           c.energy=Math.min(capacity,c.energy+work*eff);

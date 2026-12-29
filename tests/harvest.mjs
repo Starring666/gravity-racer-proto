@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {harvest,capacity,assistedKick} from '../src/harvest.js?v=244';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=244';
+import {harvest,capacity,assistedKick} from '../src/harvest.js?v=245';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=245';
 import {newSheet} from '../src/sheetData.js?v=244';
 import {action} from '../src/actionData.js?v=238';
 
@@ -11,7 +11,12 @@ const tick=(bank,on=true,y=0,n=4)=>bank.step(1/120,on,body,mass,axis,n,{T:{x:1,y
 const spring=harvest([{type:'winder',release:'rise'}]);
 tick(spring,true,0,0);
 assert.equal(spring.cells[0].energy,0);
-for(let i=0;i<2000;i++)tick(spring);
+tick(spring);
+assert.ok(Math.abs((2500-v.x*v.x)*60/50-.2016)<1e-9);
+let ticks=1;
+while(spring.cells[0].energy<capacity&&ticks<3000){tick(spring);ticks++}
+const fillSeconds=(50-Math.sqrt(2500-2*capacity/(mass*.72)))/.2016;
+assert.ok(Math.abs(ticks/120-fillSeconds)<1/120);
 assert.equal(spring.cells[0].energy,capacity);
 const full=v.x;
 assert.ok(Math.abs((2500-full**2)*mass*.5*.72-capacity)<1e-6);
