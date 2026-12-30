@@ -1,4 +1,5 @@
-import { createTrackIntro } from './trackIntro.js?v=258';
+import {warmTrack} from './trackWarmup.js?v=259';
+import { createTrackIntro } from './trackIntro.js?v=259';
 import { installSunCache } from './shadowCache.js?v=257';
 import * as scale from './scale.js?v=237';
 import {hasActionDoor} from './actionData.js?v=225';
@@ -15,7 +16,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=258';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
 import { GhostSystem } from './ghost.js?v=250';
 import { drawAttitudeHUD } from './hud.js?v=257';
-import { LATEST_BUILD } from './changelog.js?v=258';
+import { LATEST_BUILD } from './changelog.js?v=259';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=258';
@@ -1842,7 +1843,7 @@ async function switchTrack(id) {
   if(id===previous && currentTrack && state.mode==='garage' && !currentTrack.resizing)return;
   selectTrackButton(id);
   // Network snapshots and launch events rely on synchronous track changes.
-  if(!trackIntro.supports(id) || mp?.isOnline || id===previous){
+  if(!trackIntro.supports(id) || mp?.isOnline || (id===previous && currentTrack)){
     loadTrack(id);
     if(mp?.isHost)mp.broadcastLobby();
     return;
@@ -1856,10 +1857,17 @@ async function switchTrack(id) {
     loadTrack(id,false,city);
     const loaded=currentTrack;
     if(city){
-      await trackIntro.stage('搭建城市');
+      await trackIntro.stage('搭建城市',16);
       loaded.finishCity(state.nightMode);
     }
-    await trackIntro.stage('准备发车区');
+    sunlitGallery.city.update(carEntities,carS,loaded.spline.length);
+    try {
+      await warmTrack(renderer,scene,loaded,trackIntro.stage);
+    } catch(error) {
+      // Warm-up is optional. Let the regular render path finish the track.
+      console.warn('Track preloading skipped',error);
+    }
+    await trackIntro.stage('绘制发车区',92);
     if(!recovering){
       lastTime=performance.now();
       animate(lastTime);
@@ -4063,15 +4071,12 @@ async function boot() {
     world.integrationParameters.numAdditionalFrictionIterations = 4;
   }
   garage = await loadGarage(CAR_META, carLabels);
-  loadingOverlay.classList.add('hidden');
   const params = new URLSearchParams(location.search);
   state.config.realPhysics=params.get('physics')==='real';
   playback=params.get('slow')==='1'?1/3:1;
   const requestedTrack = params.get('track');
-  if (Object.hasOwn(TRACK_META,requestedTrack)) {
-    selectTrackButton(requestedTrack);
-    loadTrack(requestedTrack);
-  } else loadTrack('hotwheels');
+  await switchTrack(Object.hasOwn(TRACK_META,requestedTrack)?requestedTrack:'hotwheels');
+  loadingOverlay.classList.add('hidden');
 
   syncTuningUIFromCar();
   const inviteCode = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);

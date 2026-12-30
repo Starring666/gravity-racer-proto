@@ -3532,16 +3532,17 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 .ci-title {align-items:baseline;gap:.6em}
 #circuit-heading {font-size:clamp(16px,min(5.4vw,5.2vh),38px);font-weight:650;line-height:1.35;letter-spacing:.018em}
 .ci-distance {font:italic 600 clamp(15px,min(4.6vw,4.7vh),32px)/1 ui-monospace,monospace;white-space:nowrap}
-.ci-line {overflow:hidden;height:2px;background:#ffffff21;margin:clamp(9px,2vh,20px) 0}
-.ci-line i {display:block;height:100%;width:36%;background:linear-gradient(90deg,transparent,#ff4735 85%,#ffb3a8)}
-@keyframes ci-sweep {from{transform:translateX(-100%)}to{transform:translateX(280%)}}
+.ci-line {overflow:hidden;height:4px;border-radius:4px;background:#ffffff24;margin:clamp(9px,2vh,20px) 0}
+.ci-line i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ec3123,#ff5a40 94%,#ffac95);transform:scaleX(0);transform-origin:left}
+.ci-readout {display:flex;align-items:baseline;gap:1em}
+.ci-readout b {color:#fff;letter-spacing:0;font:700 1.23em ui-monospace,monospace;text-align:right;min-width:4ch}
 @keyframes ci-lap {to{stroke-dashoffset:-100}}
 @keyframes ci-lift {from{transform:translateY(14px) scale(.935);opacity:.28}to{transform:none;opacity:1}}
 @keyframes ci-light {from{opacity:.35}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference) {
   .circuit-intro[open] .ci-map svg {animation:ci-lift .66s cubic-bezier(.19,1,.22,1) both}
   .circuit-intro[open] .ci-pulse {animation:ci-lap 2.5s linear infinite}
-  .circuit-intro[open] .ci-line i {animation:ci-sweep 1.05s ease-in-out infinite}
+  .circuit-intro[open] .ci-line i {transition:transform .13s ease-out}
   .circuit-intro[open] .ci-start {animation:ci-light .68s ease-in-out infinite alternate}
 }
 @media(max-aspect-ratio:1/1) {.ci-content{width:88vw}.ci-map{margin:6vh 0}}

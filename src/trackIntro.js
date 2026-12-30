@@ -1,6 +1,26 @@
 // Simplified projections of buildTrackSpline samples. No geometry build or
 // WebGL readback is needed to show the incoming circuit before the switch.
 const layouts = {
+  "energy": [
+    200,
+    "M25,178 46,174 67,174 108,180 126,179 167,169 230,159 316,139 397,133 434,128 615,84"
+  ],
+  "hotwheels": [
+    274,
+    "M256,22 284,34 318,43 340,47 370,46 395,52 414,67 418,76 418,87 413,99 393,116 259,170 237,182 223,199 222,214 226,223 235,232 245,237 266,242 298,241 388,226"
+  ],
+  "coaster": [
+    424,
+    "M139,22 253,77 262,79 279,78 303,66 315,51 315,42 309,36 298,36 289,40 278,52 276,65 279,73 284,77 294,81 306,81 345,74 368,74 389,79 408,92 414,107 413,116 408,127 388,143 330,170 312,188 310,204 314,213 326,223 349,227 361,223 366,218 368,213 367,205 351,181 349,172 355,162 369,156 387,157 408,168 416,178 439,225 450,235 465,241 486,241 497,235 500,231 501,221 499,215 489,199"
+  ],
+  "spiral": [
+    274,
+    "M342,23 380,37 389,35 395,30 395,26 391,23 373,23 357,31 348,42 343,54 334,97 319,207 315,219 309,228 302,234 287,241 268,242 261,240 252,235 245,224 245,213 259,152"
+  ],
+  "serpent": [
+    274,
+    "M276,22 315,37 340,43 358,46 388,44 409,48 418,52 430,63 435,76 433,87 422,101 403,113 263,165 223,184 207,201 205,210 207,220 216,231 224,236 246,242 290,241 299,238 373,232"
+  ],
   "mega2k": [
     2000,
     "M313,22 352,40 369,38 377,29 376,27 372,26 366,31 366,38 373,41 395,36 409,37 421,41 426,47 426,51 423,57 416,62 399,62 390,56 375,35 363,32 351,36 332,60 324,64 315,65 307,62 304,57 304,51 316,33 314,28 307,24 285,27 268,33 257,40 254,46 255,50 264,57 277,56 280,54 281,48 277,44 269,42 260,44 254,53 260,62 269,65 300,61 317,62 326,72 325,80 317,91 285,116 272,121 264,120 261,118 261,114 266,107 272,108 273,111 267,117 241,125 230,131 224,136 221,143 224,153 234,160 252,160 263,155 282,133 300,125 318,128 324,134 326,140 324,147 316,156 300,163 274,170 265,168 260,163 262,158 268,154 329,144 341,141 350,135 347,130 336,132 304,157 284,166 276,165 274,162 276,155 283,152 285,157 275,164 231,176 222,176 215,172 215,164 222,161 231,161 241,168 241,175 235,181 222,183 215,179 215,171 225,166 247,162 260,161 269,163 273,165 278,175 276,182 244,232 230,241 218,242 215,240 233,233 241,220 242,211 240,217 240,225 242,226 253,213 267,207 280,210 290,222"
@@ -27,6 +47,7 @@ const layouts = {
   ]
 };
 const names = {
+  hotwheels:'SWITCHBACK', coaster:'LOOP', spiral:'SPIRAL', serpent:'SERPENT', energy:'DUAL LINE',
   tokyo:'TOKYO', vegas:'LAS VEGAS', silverstone:'SILVERSTONE',
   mega2k:'MEGA 2000', f1circuit:'GRAND PRIX', f1gravity:'GRAVITY GP',
 };
@@ -49,15 +70,24 @@ export function createTrackIntro(){
         </svg>
       </div>
       <div class="ci-title"><h2 id="circuit-heading"></h2><span class="ci-distance"></span></div>
-      <div class="ci-line"><i></i></div>
-      <footer><span role="status"></span><span class="ci-mode"></span></footer>
+      <div class="ci-line" role="progressbar" aria-label="赛道加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      <footer><span role="status"></span><span class="ci-readout"><span class="ci-mode"></span><b></b></span></footer>
     </div>`;
   panel.addEventListener('cancel',event=>event.preventDefault());
   document.body.appendChild(panel);
   const find=selector=>panel.querySelector(selector);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const status=find('[role=status]');
+  const bar=find('.ci-line'),fill=find('.ci-line i'),number=find('.ci-readout b');
   let exit;
+  // Weighted milestones, not a timer. The final segment stays reserved
+  // for the first visible frame, even if uploads take longer than expected.
+  function progress(label,value){
+    if(status.textContent!==label)status.textContent=label;
+    bar.setAttribute('aria-valuenow',String(value));
+    fill.style.transform='scaleX('+value/100+')';
+    number.textContent=value+'%';
+  }
   async function enter(id,title,metres,night){
     exit?.cancel();
     const [,route]=layouts[id];
@@ -68,7 +98,7 @@ export function createTrackIntro(){
     find('#circuit-heading').textContent=title.replace(/\s*[(（].*$/,'');
     find('.ci-distance').textContent=metres;
     find('.ci-mode').textContent=night?'NIGHT':'DAY';
-    status.textContent='铺设赛道';
+    progress('铺设赛道',0);
     if(!panel.open)panel.showModal();
     if(!reduced.matches){
       // Opacity and transform keep running on the compositor during builds.
@@ -78,24 +108,34 @@ export function createTrackIntro(){
     if(reduced.matches)await frame();
     await frame();
   }
-  async function stage(label){
-    status.textContent=label;
+  async function stage(label,value){
+    progress(label,value);
     await frame();
   }
   async function present(gl){
     // Poll without blocking the main thread. Never hold the UI indefinitely
     // on devices that throttle WebGL or lose the context during a switch.
+    progress('准备发车区',96);
     const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-    if(!fence)return;
-    gl.flush();
-    const deadline=performance.now()+1800;
-    try {
-      do {
-        await frame();
-        if(gl.isContextLost() || gl.clientWaitSync(fence,0,0)!==gl.TIMEOUT_EXPIRED)break;
-      }while(performance.now()<deadline);
-    } finally {
-      gl.deleteSync(fence);
+    let ready=false;
+    if(fence){
+      gl.flush();
+      const deadline=performance.now()+1800;
+      try {
+        do {
+          await frame();
+          if(gl.isContextLost())return;
+          const result=gl.clientWaitSync(fence,0,0);
+          if(result===gl.WAIT_FAILED)break;
+          ready=result!==gl.TIMEOUT_EXPIRED;
+        }while(!ready && performance.now()<deadline);
+      } finally {
+        gl.deleteSync(fence);
+      }
+    }
+    if(!gl.isContextLost()){
+      progress(ready?'赛道就绪':'首帧已提交',100);
+      await frame();
     }
   }
   function leave(){
