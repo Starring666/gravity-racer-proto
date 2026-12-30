@@ -1,4 +1,4 @@
-import {cutSides,readShellCut} from './shellCutData.js?v=261';
+import {readShellCut} from './shellCutData.js?v=262';
 import {settings,releases,isStore,signals} from './harvest.js?v=248';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
@@ -7,11 +7,11 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=261';
+import {benchView} from './benchView.js?v=262';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=261';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=262';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -45,61 +45,180 @@ export function createWorkbench(options) {
   const cutControls=document.createElement('div');
   cutControls.className='wb-cut';
   cutControls.hidden=true;
-  cutControls.innerHTML='<button class="wb-cut-handle" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></button><div class="wb-cut-dock"><div class="wb-cut-sides"></div><div class="wb-cut-action" role="status"></div><div class="wb-cut-buttons"></div></div>';
+  cutControls.innerHTML=`<svg class="wb-ink"><path class="ghost"/><path class="line"/><path class="twin"/><g/></svg>
+
+    <div class="wb-cut-dock"><div class="wb-cut-action" role="status"></div>
+    <div class="wb-cut-sides"></div><div class="wb-cut-buttons"></div></div>`;
   stage.append(cutControls);
-  const cutHandle=cutControls.querySelector('.wb-cut-handle');
   const cutButtons=cutControls.querySelector('.wb-cut-buttons');
   const viewer=benchView({...options,stage});
-  let cutDrag;
+  const ink=cutControls.querySelector('svg');
+  let cutDrag,frame,points=[],gaps,turned=false,through=false,mirror=false;
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  function paintStroke(){
+    const px=p=>viewer.cutPixel(frame.anchor(p));
+    const reproject=twin=>points.map((p,i)=>{
+      const v=frame.anchor(p);if(twin)v.z*=-1;
+      return (i?'L':'M')+viewer.cutPixel(v).join(' ');
+    }).join('');
+    ink.querySelector('.line').setAttribute('d',points.length?(turned?reproject(false):frame.trace(points)):'');
+    ink.querySelector('.twin').setAttribute('d',points.length&&mirror?(turned?reproject(true):frame.trace(points,true)):'');
+    ink.querySelector('.ghost').setAttribute('d',cutDrag&&points.length?'M'+points.join('L'):'');
+    ink.querySelector('g').innerHTML=(gaps||[]).map((gap,i)=>{
+      if(!gap)return '';
+      const project=turned?px:p=>p;
+      const [x,y]=project(i?points.at(-1):points[0]),other=project(i?points.at(-2):points[1]);
+      const k=23/(distance([x,y],other)||1);
+      return '<path d="M'+x+' '+y+'l'+(x-other[0])*k+' '+(y-other[1])*k+'"/><circle cx="'+x+'" cy="'+y+'" r="7"/>';
+    }).join('');
+  }
+  function resetStroke(){
+    points=[];turned=false;frame=null;cutDrag=gaps=null;
+    paintStroke();
+  }
+  function loadCut(){
+    resetStroke();
+    ui.cutDraft=ui.build.shellCut;
+    ui.cutChosen=!!ui.cutDraft;
+    through=!!ui.cutDraft?.through;mirror=!!ui.cutDraft?.mirror;
+    ui.cutHidden=false;ui.refreshInk=()=>{if(turned&&points.length)paintStroke()};
+  }
   function cutUI(){
-    const plan=ui.cutDraft;
-    const arrow={rear:'→',front:'←',left:'↓',right:'↑'}[plan.side];
-    cutHandle.textContent=ui.readOnly?'切线':plan.depth?arrow:'往里拖 '+arrow;
-    cutHandle.setAttribute('aria-label','从'+cutSides[plan.side].label+'往里拖');
-    cutHandle.disabled=ui.readOnly;
-    cutHandle.classList.toggle('wb-cut-grip',plan.depth>0||ui.readOnly);
-    cutControls.querySelector('.wb-cut-sides').innerHTML=Object.entries(cutSides).map(([side,info])=>
-      button('cutSide:'+side,info.label,side===plan.side?'active':'')).join('');
-    const saved=ui.build.shellCut;
-    const pending=!saved||plan.side!==saved.side||plan.depth!==saved.depth;
-    cutButtons.innerHTML=ui.readOnly?(saved?'已安装 · '+(saved.mode==='remove'?'赛前取下':'比赛脱离'):'原车车壳'):
-      '<div class="wb-cut-mode">'+button('cutCommit:remove','赛前取下',!pending&&saved?.mode==='remove'?'active':'')+
-      button('cutCommit:release','比赛中脱离',!pending&&saved?.mode==='release'?'active':'')+
-      (saved?button('cutReset','恢复原车'):'')+'</div>'+
-      (!pending&&saved?.mode==='release'?'<label>触发 <select aria-label="脱离触发条件" data-cut-trigger><option value="time">发车后</option><option value="speed">达到车速</option></select><input aria-label="触发阈值" data-cut-threshold type="number" value="'+saved.threshold+'" step="'+(saved.trigger==='time'?.5:5)+'" min="'+(saved.trigger==='time'?.5:5)+'" max="'+(saved.trigger==='time'?120:300)+'">'+(saved.trigger==='time'?'秒':'km/h')+'</label>':'');
+    const saved=ui.build.shellCut,selected=ui.cutChosen,ready=!!ui.cutDraft;
+    const toggle=(action,label,on)=>button(action,label,on?'active':'');
+    $('.wb-cut-action').textContent=ui.readOnly?'拖动旋转查看':
+      selected?'拖动旋转检查切口'+(saved?.path?' · 点剩余车壳换边':''):
+      gaps?'还连着 · 从橙点补到边缘，或画回起点':
+      ready?'点一下想取下的那块车壳':'拖车壳下刀 · 拖空白转车 · 双指缩放';
+    $('.wb-cut-sides').innerHTML=ui.readOnly?'':
+      (selected?button('cutHide',ui.cutHidden?'显示切块':'只看剩余'):
+        toggle('cutThrough',through?'✓ 贯穿':'贯穿',through)+toggle('cutMirror',mirror?'✓ 镜像':'镜像',mirror))+
+      (points.length||selected?button('cutAgain','重画'):'')+
+      (saved?button('cutReset','恢复原车'):'');
+    cutButtons.innerHTML=!selected||ui.readOnly?'':
+      '<div class="wb-cut-mode">'+toggle('cutCommit:remove','赛前取下',saved.mode==='remove')+
+      toggle('cutCommit:release','比赛中脱离',saved.mode==='release')+'</div>'+
+      (saved.mode==='release'?'<label>触发 <select aria-label="脱离触发条件" data-cut-trigger><option value="time">发车后</option><option value="speed">达到车速</option></select><input aria-label="触发阈值" data-cut-threshold type="number" value="'+saved.threshold+'" step="'+(saved.trigger==='time'?.5:5)+'" min="'+(saved.trigger==='time'?.5:5)+'" max="'+(saved.trigger==='time'?120:300)+'">'+(saved.trigger==='time'?'秒':'km/h')+'</label>':'');
     const trigger=cutButtons.querySelector('[data-cut-trigger]');
     if(trigger)trigger.value=saved.trigger;
-    for(const btn of cutButtons.querySelectorAll('[data-do^="cutCommit:"]'))btn.disabled=plan.depth<.015;
+    cutControls.classList.toggle('orbit',selected||ui.readOnly);
   }
-  function cutView(side){
-    viewer.resetView(cutSides[side].axis===0?'cutSide':'cutTop');
-    viewer.redraw();
-  }
-  cutHandle.addEventListener('pointerdown',event=>{
-    if(ui.readOnly||!viewer.cutScreen)return;
-    const {dx,dy}=viewer.cutScreen, square=dx*dx+dy*dy;
-    if(square<4)return;
-    event.preventDefault();
-    event.stopPropagation();
-    cutDrag={pointer:event.pointerId,x:event.clientX,y:event.clientY,depth:ui.cutDraft.depth,dx,dy,square};
-    cutHandle.setPointerCapture(event.pointerId);
-  });
-  cutHandle.addEventListener('pointermove',event=>{
-    if(cutDrag?.pointer!==event.pointerId)return;
-    const {x,y,depth,dx,dy,square}=cutDrag;
-    ui.cutDraft.depth=Math.round(200*clamp(depth+((event.clientX-x)*dx+(event.clientY-y)*dy)/square,0,1))/200;
-    viewer.redraw();
-  });
-  cutHandle.addEventListener('lostpointercapture',()=>{
-    cutDrag=null;
-    if(ui.tab==='cut')cutUI();
-  });
-  cutHandle.addEventListener('keydown',event=>{
-    if(!event.key.startsWith('Arrow'))return;
-    event.preventDefault();
-    event.stopPropagation();
-    ui.cutDraft.depth=clamp(ui.cutDraft.depth+(['ArrowUp','ArrowRight'].includes(event.key)?.05:-.05),0,1);
+  function cutCommand(cmd,key){
+    if(ui.readOnly)return;
+    if(cmd==='cutReset'){
+      return change(()=>{ui.build.shellCut=null;loadCut()});
+    }else if(cmd==='cutAgain'){
+      resetStroke();ui.cutDraft=null;ui.cutChosen=ui.cutHidden=false;
+    }else if(cmd==='cutCommit'){
+      return change(()=>ui.build.shellCut=readShellCut({...ui.build.shellCut,mode:key}));
+    }else if(cmd==='cutHide')ui.cutHidden=!ui.cutHidden;
+    else{
+      if(cmd==='cutThrough')through=!through;
+      if(cmd==='cutMirror')mirror=!mirror;
+      if(ui.cutDraft)Object.assign(ui.cutDraft,{through,mirror});
+      paintStroke();
+    }
     cutUI();viewer.redraw();
+  }
+  function point(e){
+    const rect=stage.getBoundingClientRect();
+    return [e.clientX-rect.left,e.clientY-rect.top];
+  }
+  stage.addEventListener('pointerdown',e=>{
+    if(ui.tab!=='cut'||e.target.closest('.wb-cut,button,input,select')||e.button!==0)return;
+    if(cutDrag){
+      if(!cutDrag.pinch&&e.pointerType==='touch'){
+        const stagePointer=cutDrag.id,lastPoint=cutDrag.last;stage.setPointerCapture(e.pointerId);
+        if(!cutDrag.orbit&&cutDrag.moved){resetStroke();cutDrag={id:stagePointer,p:lastPoint,last:lastPoint,orbit:true}}
+        cutDrag.pinch={id:e.pointerId,p:point(e)};
+      }
+      return;
+    }
+    const p=point(e),world=viewer.shellPoint(e);
+    const nearGap=gaps?.some((gap,i)=>{
+      if(!gap)return false;
+      const end=i?points.at(-1):points[0];
+      return distance(p,turned?viewer.cutPixel(frame.anchor(end)):end)<22;
+    });
+    const orbit=ui.cutChosen||ui.readOnly||(!world&&!nearGap)||e.shiftKey;
+    const fromView=()=>turned&&frame&&world?frame.projectLocal(world):p;
+    if(!orbit){
+      if(!points.length){frame=viewer.cutFrame();turned=false}
+      if(!frame)return toast('此车型需要独立轮组才能切割');
+    }
+    e.preventDefault();stage.setPointerCapture(e.pointerId);
+    cutDrag={id:e.pointerId,p,last:p,inkStart:fromView(),orbit};
+  });
+  stage.addEventListener('pointermove',e=>{
+    const d=cutDrag;
+    if(!d||ui.tab!=='cut')return;
+    if(d.pinch){
+      const before=distance(d.last,d.pinch.p),old=e.pointerId===d.id?d.last:d.pinch.p;
+      if(e.pointerId===d.id)d.last=point(e);
+      else if(e.pointerId===d.pinch.id)d.pinch.p=point(e);
+      const pos=point(e);turned=true;viewer.orbit((pos[0]-old[0])/2,(pos[1]-old[1])/2);
+      if(before>5)viewer.zoom(distance(d.last,d.pinch.p)/before);
+      return;
+    }
+    if(e.pointerId!==d.id)return;
+    let p=point(e);
+    if(!d.moved&&distance(p,d.p)<5)return;
+    if(d.orbit){
+      turned=true;viewer.orbit(p[0]-d.last[0],p[1]-d.last[1]);
+      if(!d.moved)cutUI();
+    }else{
+      if(turned&&!points.length){frame=viewer.cutFrame();turned=false}
+      if(turned){
+        const world=viewer.shellPoint(e);
+        if(world)p=frame.projectLocal(world);
+        else if(points.length>1){
+          const a=points.at(-1),b=points.at(-2),len=distance(a,b)||1;
+          p=a.map((n,i)=>n+4*(n-b[i])/len);
+        }
+      }
+      if(!d.moved){
+        if(gaps&&gaps[0]&&distance(points[0],d.inkStart)<30)points.reverse();
+        else if(!gaps||!gaps[1]||distance(points.at(-1),d.inkStart)>30)points=[frame.snap(d.inkStart)];
+        gaps=null;ui.cutDraft=null;viewer.redraw();
+      }
+      if(distance(p,points.at(-1))>2)points.push(frame.snap(p));
+      paintStroke();
+    }
+    d.last=point(e);d.moved=true;
+  });
+  stage.addEventListener('pointercancel',e=>{
+    if(cutDrag?.id!==e.pointerId&&cutDrag?.pinch?.id!==e.pointerId)return;
+    resetStroke();if(ui.tab==='cut')cutUI();
+  });
+  stage.addEventListener('pointerup',e=>{
+    const d=cutDrag;
+    if(d?.pinch&&(d.id===e.pointerId||d.pinch.id===e.pointerId)){cutDrag=null;return}
+    if(!d||e.pointerId!==d.id)return;
+    cutDrag=null;
+    if(ui.tab!=='cut'||ui.readOnly)return;
+    if(d.moved&&!d.orbit){
+      const p=turned?points.at(-1):frame.snap(point(e));
+      if(distance(points.at(-1),p)>1)points.push(p);
+      const result=frame.finish(points);
+      if(result.miss){resetStroke();toast('请划过车壳')}
+      else if(result.gaps)gaps=result.gaps;
+      else {points=result.stroke;ui.cutDraft={...result.plan,through,mirror,flip:false}}
+      paintStroke();cutUI();viewer.redraw();return;
+    }
+    if(d.moved||!ui.cutDraft?.path)return;
+    const world=viewer.shellPoint(e);
+    const hit=ui.cutChosen?viewer.cutPick(e):world?frame.pick(frame.projectLocal(world),ui.cutDraft.path):null;
+    if(hit===null)return toast('点一下车壳选块');
+    if(ui.cutChosen&&hit)return;
+    const next=readShellCut({mode:'remove',...ui.cutDraft,...(ui.cutChosen?ui.build.shellCut:{
+      mode:ui.build.shellCut?.mode??'remove',trigger:ui.build.shellCut?.trigger,threshold:ui.build.shellCut?.threshold
+    }),flip:hit?ui.cutDraft.flip:!ui.cutDraft.flip});
+    if(!next||!viewer.acceptCut(next))return toast('没有留下车壳，请换边或关闭镜像');
+    resetStroke();
+    change(()=>{
+      ui.cutChosen=true;ui.cutHidden=false;
+      ui.build.shellCut=ui.cutDraft=next;
+    });
   });
   cutButtons.addEventListener('change',event=>{
     const saved=ui.build.shellCut;
@@ -177,11 +296,11 @@ export function createWorkbench(options) {
   }
   function tab(name) {
     ui.rolling=false;ui.actionEdit=null;ui.tab=name;
+    if(name!=='cut')resetStroke();
     if(name==='make'&&!current(ui))ui.placing=true;
     if(name==='cut'){
-      ui.cutDraft={side:ui.build.shellCut?.side??'rear',depth:ui.build.shellCut?.depth??0};
+      loadCut();
       ui.shell='on';ui.partial=null;
-      cutView(ui.cutDraft.side);
       refresh();
     }
     else if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
@@ -548,19 +667,10 @@ export function createWorkbench(options) {
   }
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
+    if(cmd==='apply'&&ui.tab==='cut'&&!ui.cutChosen&&points.length)
+      return toast(gaps?'从橙点补完切线，或重画':'先点选要取走的车壳');
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
-    if(cmd==='cutSide'){
-      ui.cutDraft={side:key,depth:ui.build.shellCut?.side===key?ui.build.shellCut.depth:0};
-      cutView(key);cutUI();return;
-    }
-    if(cmd==='cutCommit'){
-      if(ui.readOnly||ui.cutDraft.depth<.015||!viewer.cutScreen)return;
-      return change(()=>ui.build.shellCut=readShellCut({trigger:'time',threshold:5,...ui.build.shellCut,...ui.cutDraft,mode:key}));
-    }
-    if(cmd==='cutReset'){
-      ui.cutDraft={...ui.cutDraft,depth:0};
-      return change(()=>ui.build.shellCut=null);
-    }
+    if(cmd.startsWith('cut'))return cutCommand(cmd,key);
     if(cmd==='snap'){ui.snap=!ui.snap;viewer.clearSnap();viewer.hover(null);inspect();return}
     if(cmd==='fold')return tab('home');
     if(cmd==='tab') {tab(key);$('aside').scrollTop=0;return}
@@ -588,10 +698,7 @@ export function createWorkbench(options) {
     if(cmd==='undo'||cmd==='redo') {
       if(!s[cmd].length)return;
       s[cmd==='undo'?'redo':'undo'].push(clone(ui.build));ui.build=s[cmd].pop();ui.selected=null;
-      if(ui.tab==='cut'){
-        ui.cutDraft={side:ui.build.shellCut?.side??'rear',depth:ui.build.shellCut?.depth??0};
-        cutView(ui.cutDraft.side);
-      }
+      if(ui.tab==='cut')loadCut();
 
       if(ui.tab==='make')selectSheet(current(ui)?.id||ui.build.sheets.at(-1)?.id);
       refresh();return;
@@ -946,7 +1053,7 @@ export function createWorkbench(options) {
     place(p);
   });
   stage.addEventListener('pointerleave',()=>{viewer.clearSnap();viewer.hover(null)});
-  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut')return;viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
+  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut'){if(cutDrag)return;turned=!!points.length}viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
     if(ui.tab==='make'&&!drag&&e.key.startsWith('Arrow')&&!e.target.closest('input,textarea,select')){
@@ -969,7 +1076,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=261');
+      const {trial}=await import('./benchTrial.js?v=262');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
@@ -1007,7 +1114,7 @@ export function createWorkbench(options) {
         configs[idx].workbenchBuild=clone(s.build);changed=true;
       }
     }
-    hovering=null;opened=false;revision++;gesture=false;drag=null;
+    resetStroke();hovering=null;opened=false;revision++;gesture=false;drag=null;
     viewer.close();root.hidden=true;$('output').hidden=true;document.body.classList.remove('workbench-open');
     onApplyAndClose(apply?ui.slot:ui.initial,changed);
   }

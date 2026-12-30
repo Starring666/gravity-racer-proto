@@ -1,4 +1,6 @@
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=261';
+import {drawingFrame} from './cutDrawing.js?v=262';
+import {fillTray} from './shellTray.js?v=262';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=262';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -9,14 +11,13 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=261';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=261';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=261';
+import {buildRapierCar} from './car.js?v=262';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=262';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=262';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
-const views={orbit:[.68,.31],top:[0,Math.PI/2],front:[Math.PI/2,.015],rear:[-Math.PI/2,.015],side:[0,.04],cutSide:[0,.13],cutTop:[0,1.48],bottom:[0,-Math.PI/2]};
+const views={orbit:[.68,.31],top:[0,Math.PI/2],front:[Math.PI/2,.015],rear:[-Math.PI/2,.015],side:[0,.04],bottom:[0,-Math.PI/2]};
 function discard(group,keep) {
   const assets=new Set();
   group.traverse(n=>{
@@ -51,14 +52,12 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   const panels=new THREE.Group();
   let installed=null,arrival=null;
   let cutShell=null,cutPreview=null,cutKey='';
-  const cutFinish=new THREE.MeshStandardMaterial({color:0x30363d,metalness:.6,roughness:.38});
   const cutControls=stage.querySelector('.wb-cut');
-  const cutHandle=cutControls.querySelector('.wb-cut-handle');
-  let cutScreen=null;
+  let spreadAt=0;
   function clearCut(){
     if(cutPreview)disposeCutGeometry(cutPreview.keep,cutPreview.piece);
     if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=true;
-    cutPreview=null;cutKey='';cutScreen=null;
+    cutPreview=null;cutKey='';
   }
   const wire=new THREE.BufferGeometry();
   const corners=new THREE.BufferAttribute(new Float32Array(MAX_POINTS*3),3);
@@ -158,97 +157,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   }
   function buildTray(ui,phys) {
     discard(tray);
-    const cube=new THREE.BoxGeometry(), mats=new Map();
-    function box(pos,w,h,d,col) {
-      if(!mats.has(col))mats.set(col,new THREE.MeshStandardMaterial({color:col,metalness:.32,roughness:.43,envMapIntensity:.08}));
-      const mesh=new THREE.Mesh(cube,mats.get(col));
-      mesh.position.copy(pos);mesh.scale.set(w,h,d);
-      tray.add(mesh);return mesh;
-    }
-    const deck=ui.level;
-    // Recess the wheel wells and carry the spindle ends on collars. The
-    // mounting rails follow the model's measured wheelbase and track width.
-    box(local(0,-.035,0),2.56*fit.x,.073,.82*fit.z,0x20262e);
-    const axleGeo=new THREE.CylinderGeometry(1,1,1,24);
-    for(const side of [-1,1]) {
-      box(local(0,-.035,side*.54),1.41*fit.x,.073,.26*fit.z,0x20262e);
-      box(local(0,.012,side*.66),1.42*fit.x,.06,.035,0x48505b);
-      box(local(side*1.265,.012,0),.04,.064,.80*fit.z,0x48505b);
-    }
-    for(const [i,p] of basePositions.entries()) {
-      const sign=i%2?1:-1;
-      const start=.35*fit.z, span=Math.max(.08,Math.abs(p.z)-start);
-      for(const [r,length,z,col] of [[.032,span,start+span/2,0xa1abb7],[.075,.094,start+.068,0x282e36],[.058,.023,start+.122,0xc49851]]) {
-        const mesh=box(new V(p.x,p.y*phys.wheelCraft[i].diameterScale+phys.wheelCraft[i].liftUnits,sign*z),r,length,r,col);
-        mesh.geometry=axleGeo;mesh.rotation.x=Math.PI/2;
-      }
-    }
-    // Machined side rails with brass inserts and recessed hex fasteners.
-    if(ui.tab!=='mass'){
-      const socket=new THREE.CylinderGeometry(1,1,1,6);
-      for(const side of [-1,1]){
-        box(local(0,.008,.49*side),1.36*fit.x,.019,.22*fit.z,0x12161a);
-        for(let i=-3;i<=3;i++)
-          box(local(.133*i,.019,.49*side),.077*fit.x,.009,.13*fit.z,0x303a44).rotation.y=.35*side;
-        box(local(0,.015,.326*side),2.32*fit.x,.035,.025*fit.z,0x8d9398);
-        for(const end of [-1,1]){
-          const x=end*1.135,z=side*.204;
-          box(local(x,.009,z),.17*fit.x,.016,.17*fit.z,0x12161a);
-          box(local(x,.021,z),.06,.018,.06,0xb79c69).geometry=axleGeo;
-          box(local(x,.032,z),.03,.006,.03,0x171b20).geometry=socket;
-        }
-      }
-      for(let i=-3;i<=3;i++){
-        box(local(i*.268,.005,0),.247*fit.x,.007,.55*fit.z,0x10151b);
-        box(local(i*.268,.010,0),.218*fit.x,.005,.516*fit.z,0x28303a);
-        for(const side of [-1,1])
-          box(local(i*.268,.015,.142*side),.026,.008,.026,0x0b0d11).geometry=socket;
-      }
-    }
-    const reserved=getReservedBayCellsFromExternals(ui.build.externals);
-    if(ui.tab==='mass') for(let x=0;x<G.nx;x++) for(let z=0;z<G.nz;z++) {
-      if(!isBayCellValid(x,deck,z))continue;
-      const c=cellToLocalCenter(x,deck,z);
-      const blocked=reserved.has(cellKey(x,deck,z));
-      box(local(c.x,c.y-.071,c.z),.253*fit.x,.015,.235*fit.z,blocked?0xb33c28:0x515d69);
-      if(!blocked)box(local(c.x,c.y-.061,c.z),.024,.005,.024,0xbdc7ce);
-    }
-    for(const p of phys.resolvedParts) {
-      const source=ui.build.parts.find(a=>a.id===p.id);
-      if(ui.tab==='mass' && p.type!=='damper' && source.iy!==deck)continue;
-      const pos=new V(p.x,shellY+p.y,p.z);
-      const m=box(pos,p.wx,p.wy,p.wz,stock[p.type].colorHex);
-      m.userData.part=p.id;
-      const top=pos.y+p.wy/2;
-      box(new V(pos.x,top+.002,pos.z),p.wx*.85,.006,p.wz*.85,ui.selected===p.id?0xee5536:0xa7afb9).userData.part=p.id;
-      box(new V(pos.x,top+.006,pos.z),p.wx*.71,.005,p.wz*.71,stock[p.type].colorHex).userData.part=p.id;
-      if(stock[p.type].device){
-        const r=Math.min(p.wx,p.wz)*.42;
-        const disc=(radius,h,col)=>{
-          const d=box(new V(pos.x,top+h,pos.z),radius,.006,radius,col);
-          d.geometry=axleGeo;d.userData.part=p.id;
-        };
-        disc(r,.012,0x19222a);
-        if(p.type==='winder'){
-          for(let i=0;i<3;i++){
-            disc(r*(.88-i*.22),.017+i*.006,0xe6b475);
-            disc(r*(.77-i*.22),.020+i*.006,0x28201a);
-          }
-        }else{
-          for(let i=0;i<3;i++){
-            const a=i*Math.PI*2/3;
-            const spoke=box(new V(pos.x+r*.45*Math.cos(a),top+.018,pos.z+r*.45*Math.sin(a)),r*.85,.01,r*.36,0x88c5e0);
-            spoke.rotation.y=-a;spoke.userData.part=p.id;
-          }
-        }
-        disc(r*.2,.032,0xe3e9ed);
-      }
-      if(p.type==='damper')box(pos.clone().add(new V(0,p.wy/2,0)),.08,.048,.08,0xdde2ec).userData.part=p.id;
-      if(ui.selected===p.id) {
-        const edges=new THREE.LineSegments(new THREE.EdgesGeometry(cube),new THREE.LineBasicMaterial({color:0xff583f}));
-        edges.scale.copy(m.scale).multiplyScalar(1.02);edges.position.copy(pos);tray.add(edges);
-      }
-    }
+    fillTray(tray,ui,phys,fit,basePositions,shellY);
   }
   function refresh(ui,phys) {
     clearRig();const bindings=[];
@@ -263,7 +172,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(placed&&ui.selected&&ids.has(ui.selected)&&!placed.has(ui.selected)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       drop={id:ui.selected,time:performance.now()};
     placed=ids;
-    if(lift>0||pose.lift>0||ui.tab!=='make')buildTray(ui,phys);
+    if(lift>0||pose.lift>0||ui.tab!=='make'||ui.build.shellCut)buildTray(ui,phys);
     car.wheelMeshes.forEach((m,i)=>{
       const c=phys.wheelCraft[i];
       m.position.copy(basePositions[i]);
@@ -565,6 +474,10 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     cam.left=-pixel*w/2;cam.right=-cam.left;cam.top=pixel*h/2;cam.bottom=-cam.top;
     cam.left+=(w-safeW)*pixel/2;cam.right+=(w-safeW)*pixel/2;
     cam.top-=((h-safeH)/2+12)*pixel;cam.bottom-=((h-safeH)/2+12)*pixel;
+    if(ui.tab==='cut'){
+      const offset=Math.min(45,h*.055)*pixel;
+      cam.top-=offset;cam.bottom-=offset;
+    }
     const target=new V(0,tall*.48,0);
     cam.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(12).add(target);
     cam.up.set(0,Math.cos(pitch),-Math.sin(pitch)*Math.cos(yaw));
@@ -594,6 +507,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       else if(!reduce.matches)clearEffects();
     }
     drawCut(ui);
+    if(ui.tab==='cut')ui.refreshInk?.();
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
@@ -603,51 +517,75 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(!pins.hidden && ui.tab!=='cut')markers(ui,phys);
     if(ui.tab==='cut')pins.replaceChildren();
   }
+  const cutStamp=(plan,editing)=>JSON.stringify([plan.path,plan.q,plan.flip,plan.mirror,plan.through,plan.side,plan.depth,editing]);
   function drawCut(ui){
     const editing=ui.tab==='cut';
-    const plan=editing?ui.cutDraft:(ui.build.shellCut?.mode==='remove'?ui.build.shellCut:null);
     cutControls.hidden=!editing;
+    const plan=editing?(ui.cutChosen?ui.cutDraft:null):(ui.build.shellCut?.mode==='remove'?ui.build.shellCut:null);
+    if(editing)cutShell??=car.prepareCut();
     if(!plan){
       if(cutPreview)clearCut();
       return;
     }
     cutShell??=car.prepareCut();
-    cutHandle.hidden=!cutShell;
-    const action=cutControls.querySelector('.wb-cut-action');
-    if(!cutShell){
-      action.textContent='此车型需有独立轮组才能切割';
-      return;
-    }
-    const {axis,sign,edge,distance}=cutShell.limits(plan.side);
-    cutHandle.hidden=distance<=.005;
-    const limit=distance<=.005?'轮轴太靠外，换一边试试':'';
-    if(action.textContent!==limit)action.textContent=limit;
-    const stamp=plan.side+':'+plan.depth+':'+editing;
+    if(!cutShell)return;
+    const stamp=cutStamp(plan,editing);
     if(stamp!==cutKey){
       clearCut();
       cutKey=stamp;
-      cutPreview=splitShell(cutShell,plan.side,plan.depth,cutFinish);
+      cutPreview=splitShell(cutShell,plan);
       if(cutPreview){
         cutShell.meshes.forEach(mesh=>mesh.visible=false);
         car.rootGroup.add(cutPreview.keep,cutPreview.piece);
-        cutPreview.piece.visible=editing;
-        cutPreview.piece.position.setComponent(axis,sign*.17);
-        if(editing)cutPreview.piece.position.y+=.075;
+        spreadAt=performance.now();
       }
     }
-    if(!editing)return;
-    const center=cutShell.bounds.getCenter(new V());
-    // Project the allowed cut axis to the same screen plane as the handle.
-    const outer=center.clone().setComponent(axis,edge).add(car.rootGroup.position);
-    const inner=outer.clone().setComponent(axis,outer.getComponent(axis)-sign*distance);
-    const a=project(outer), b=project(inner);
-    cutScreen={dx:b[0]-a[0],dy:b[1]-a[1]};
-    const x=a[0]+cutScreen.dx*plan.depth;
-    const y=a[1]+cutScreen.dy*plan.depth;
-    const half=cutHandle.offsetWidth*.5+3;
-    cutHandle.style.left=Math.max(half,Math.min(stage.clientWidth-half,x))+'px';
-    cutHandle.style.top=(y-45)+'px';
-    cutHandle.setAttribute('aria-valuenow',String(Math.round(plan.depth*100)));
+    if(!cutPreview)return;
+    tray.visible=true;
+    const {piece,direction}=cutPreview;
+    piece.visible=editing&&!ui.cutHidden;
+    if(editing&&ui.cutChosen){
+      const t=reduce.matches?1:Math.min(1,(performance.now()-spreadAt)/330);
+      const k=1-(1-t)**3;
+      piece.position.copy(direction).multiplyScalar(.31*k);
+      piece.position.y+=.09*k;
+      // Explode towards screen-up when the cut normal points at the camera.
+      const normal=new V(0,0,1).applyQuaternion(cam.quaternion);
+      const facing=Math.abs(normal.dot(direction));
+      const room=Math.max(0,(stage.clientHeight*.41-70)*(cam.right-cam.left)/stage.clientWidth);
+      piece.position.addScaledVector(new V(0,1,0).applyQuaternion(cam.quaternion),
+        k*Math.min(room,1.18)*facing*facing);
+      if(t<1)redraw();
+    }
+  }
+  function cutPick(e){
+    if(!cutPreview)return null;
+    cast(e);
+    const {keep,piece}=cutPreview;
+    const hit=ray.intersectObjects(piece.visible?[keep,piece]:[keep],true)[0];
+    return hit?hit.object.parent===piece:null;
+  }
+  function acceptCut(plan){
+
+    const split=splitShell(cutShell,plan);
+    if(!split)return false;
+    clearCut();
+    cutKey=cutStamp(plan,true);
+    cutPreview=split;
+    cutShell.meshes.forEach(mesh=>mesh.visible=false);
+    car.rootGroup.add(split.keep,split.piece);
+    spreadAt=performance.now();
+    return true;
+  }
+  function shellPoint(e){
+    if(!cutShell)return null;
+    cast(e);
+    const hit=ray.intersectObjects(cutShell.meshes,false)[0];
+    return hit?car.rootGroup.worldToLocal(hit.point.clone()):null;
+  }
+  function cutFrame(){
+    cutShell??=car.prepareCut();
+    return cutShell&&drawingFrame(cutShell,car.rootGroup,cam,stage);
   }
   function cast(e,offset){
     const r=stage.getBoundingClientRect();
@@ -933,7 +871,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     rig.release(rate);held=false;wake();
   }
   function close() {
-    clearCut();cutShell=null;cutFinish.dispose();
+    clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
@@ -941,7 +879,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,redraw,get cutScreen(){return cutScreen},doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,cutFrame,shellPoint,cutPixel:v=>project(v.clone().add(car.rootGroup.position)),cutPick,acceptCut,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

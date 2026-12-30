@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {cutSides} from './shellCutData.js?v=261';
+import {cutSides} from './shellCutData.js?v=262';
 
 // Use the stock shell's actual triangles. All output geometry is in chassis
 // coordinates, including the normals, UVs and vertex colors.
@@ -66,74 +66,145 @@ function addGeometry(group,data,material,source){
   group.add(mesh);
 }
 
-function outline(points,axis){
-  const cross=(a,b,c)=>(b[1]-a[1])*(c[2-axis]-a[2-axis])-(b[2-axis]-a[2-axis])*(c[1]-a[1]);
-  points.sort((a,b)=>a[1]-b[1]||a[2-axis]-b[2-axis]);
-  function half(order){
-    const out=[];
-    for(const point of order){
-      while(out.length>1 && cross(out.at(-2),out.at(-1),point)<=1e-9)out.pop();
-      out.push(point);
-    }
-    return out.slice(0,-1);
+// A freehand loop becomes a prism in the drawing camera's coordinate frame.
+// Split only faces touched by each finite edge, then classify the resulting
+// convex cells. This also handles concave loops and interpolates paint/UVs.
+function partition(cells,plane){
+  const {x,y,z,w,span}=plane;
+  const next=[];
+  for(const cell of cells){
+    if(span&&!span(cell)){next.push(cell);continue}
+    const dist=cell.map(v=>x*v[0]+y*v[1]+z*v[2]+w);
+    if(Math.min(...dist)>=-1e-8||Math.max(...dist)<=1e-8){next.push(cell);continue}
+    const a=[],b=[];
+    cell.forEach((v,i)=>{
+      const j=(i+1)%cell.length;
+      if(dist[i]>=0)a.push(v);
+      if(dist[i]<=0)b.push(v);
+      if(dist[i]*dist[j]<0){
+        const t=dist[i]/(dist[i]-dist[j]);
+        const h=v.map((n,k)=>n+t*(cell[j][k]-n));
+        a.push(h);b.push(h);
+      }
+    });
+    next.push(a,b);
   }
-  return half(points).concat(half(points.slice().reverse()));
+  return next;
 }
 
-export function splitShell(shell,side,depth,capMaterial) {
-  const {axis,sign,edge,distance}=shell.limits(side);
-  if(distance<=0.005 || depth<=0)return null;
-  const plane=edge-sign*distance*depth;
-  const keep=new THREE.Group(), piece=new THREE.Group();
-  const seam=[];
-  let cutArea=0,totalArea=0;
-  for(const source of shell.sources){
-    const kept=[], cut=[];
-    for(let i=source.start;i+2<source.end;i+=3){
-      const v=[0,1,2].map(j=>source.vertices[source.indices?.[i+j]??i+j]);
-      const d=v.map(p=>sign*(p[axis]-plane));
-      const area=triangleArea(...v);
-      totalArea+=area;
-      if(d.every(x=>x<=0)){kept.push(...v);continue}
-      if(d.every(x=>x>=0)){cut.push(...v);cutArea+=area;continue}
-      const inner=[],outer=[];
-      for(let j=0;j<3;j++){
-        const k=(j+1)%3;
-        if(d[j]<=0)inner.push(v[j]);
-        if(d[j]>=0)outer.push(v[j]);
-        if(d[j]*d[k]<0){
-          const t=d[j]/(d[j]-d[k]);
-          const at=v[j].map((a,index)=>a+(v[k][index]-a)*t);
-          inner.push(at);outer.push(at);seam.push(at);
+const dot=(v,p)=>v.x*p[0]+v.y*p[1]+v.z*p[2];
+// Bin projected faces once per view. A cut cell belongs to the visible skin
+// if no other face covers its centre from the drawing direction.
+function exposure(shell,u,v,front){
+  const bins=new Map(),cache=new Map();
+  const size=24/shell.bounds.getSize(new THREE.Vector3()).length();
+  const grid=x=>Math.floor(x*size);
+  for(const src of shell.sources){
+    if(!cache.has(src.vertices))cache.set(src.vertices,src.vertices.map(p=>[dot(u,p),dot(v,p),dot(front,p)]));
+    const verts=cache.get(src.vertices);
+    for(let i=src.start;i+2<src.end;i+=3){
+      const [a,b,c]=[0,1,2].map(j=>verts[src.indices?.[i+j]??i+j]);
+      const dx=b[0]-a[0],dy=b[1]-a[1],ex=c[0]-a[0],ey=c[1]-a[1],det=dx*ey-dy*ex;
+      if(Math.abs(det)<1e-10)continue;
+      const face={a,dx,dy,ex,ey,det,z1:b[2]-a[2],z2:c[2]-a[2]};
+      for(let x=grid(Math.min(a[0],b[0],c[0]));x<=grid(Math.max(a[0],b[0],c[0]));x++){
+        for(let y=grid(Math.min(a[1],b[1],c[1]));y<=grid(Math.max(a[1],b[1],c[1]));y++){
+          const key=64*x+y;
+          if(!bins.has(key))bins.set(key,[]);
+          bins.get(key).push(face);
         }
       }
-      for(let j=1;j+1<inner.length;j++)kept.push(inner[0],inner[j],inner[j+1]);
-      for(let j=1;j+1<outer.length;j++){
-        cut.push(outer[0],outer[j],outer[j+1]);
-        cutArea+=triangleArea(outer[0],outer[j],outer[j+1]);
+    }
+  }
+  return (x,y,z)=>{
+    const faces=bins.get(64*grid(x)+grid(y));
+    if(!faces)return false;
+    for(const f of faces){
+      const X=x-f.a[0],Y=y-f.a[1];
+      const i=(X*f.ey-Y*f.ex)/f.det,j=(Y*f.dx-X*f.dy)/f.det;
+      if(i>=-1e-6&&j>=-1e-6&&i+j<=1.000001&&f.a[2]+i*f.z1+j*f.z2>z+.016)return false;
+    }
+    return true;
+  };
+}
+
+export function inLoop(path,x,y){
+  let hit=false;
+  for(let i=0,j=path.length-1;i<path.length;j=i++){
+    const [a,b]=path[i],[c,d]=path[j];
+    if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)hit=!hit;
+  }
+  return hit;
+}
+
+function stencil(shell,plan,mirror){
+  if(!plan.path){
+    const {axis,sign,edge,distance}=shell.limits(plan.side);
+    const plane=new THREE.Vector3().setComponent(axis,sign);
+    plane.w=distance*plan.depth-sign*edge;
+    return {planes:[plane],inside:p=>dot(plane,p)+plane.w>0};
+  }
+  const q=new THREE.Quaternion(...plan.q).normalize();
+  const basis=(...xyz)=>{
+    const v=new THREE.Vector3(...xyz).applyQuaternion(q);
+    if(mirror)v.z*=-1;
+    return v;
+  };
+  const u=basis(1,0,0),v=basis(0,1,0),front=basis(0,0,1);
+  const visible=plan.through?null:exposure(shell,u,v,front);
+  const planes=[],path=plan.path;
+  path.forEach(([x,y],i)=>{
+    const [a,b]=path[(i+1)%path.length],dx=a-x,dy=b-y;
+    const len=Math.hypot(dx,dy);
+    if(len<1e-7)return;
+    const n=u.clone().multiplyScalar(-dy/len).addScaledVector(v,dx/len);
+    n.w=(dy*x-dx*y)/len;
+    const along=u.clone().multiplyScalar(dx/len).addScaledVector(v,dy/len);
+    const start=(dx*x+dy*y)/len;
+    n.span=cell=>cell.some(p=>dot(along,p)>=start-1e-7)&&cell.some(p=>dot(along,p)<=start+len+1e-7);
+    planes.push(n);
+  });
+  function inside(p){
+    const x=dot(u,p),y=dot(v,p);
+    return inLoop(path,x,y)!==!!plan.flip&&(!visible||visible(x,y,dot(front,p)));
+  }
+  return {planes,inside};
+}
+
+export function splitShell(shell,plan){
+  const keep=new THREE.Group(),piece=new THREE.Group();
+  const masks=[stencil(shell,plan,false)];
+  if(plan.mirror)masks.push(stencil(shell,plan,true));
+  const planes=masks.flatMap(m=>m.planes);
+  let cutArea=0,totalArea=0;
+  for(const source of shell.sources){
+    const kept=[],cut=[];
+    for(let i=source.start;i+2<source.end;i+=3){
+      const triangle=[0,1,2].map(j=>source.vertices[source.indices?.[i+j]??i+j]);
+      totalArea+=triangleArea(...triangle);
+      let cells=[triangle];
+      for(const plane of planes)cells=partition(cells,plane);
+      for(const cell of cells){
+        const center=[0,1,2].map(k=>cell.reduce((n,v)=>n+v[k],0)/cell.length);
+        const removed=masks.some(m=>m.inside(center));
+        for(let j=1;j+1<cell.length;j++){
+          (removed?cut:kept).push(cell[0],cell[j],cell[j+1]);
+          if(removed)cutArea+=triangleArea(cell[0],cell[j],cell[j+1]);
+        }
       }
     }
     addGeometry(keep,kept,source.material,source.mesh);
     addGeometry(piece,cut,source.material,source.mesh);
   }
-  if(!keep.children.length||!piece.children.length){
+  if(cutArea<1e-6||totalArea-cutArea<1e-6){
     disposeCutGeometry(keep,piece);
     return null;
   }
-  // A planar bulkhead closes the outer cross-section of this first version.
-  const loop=outline(seam,axis);
-  function cap(group,direction){
-    const verts=direction*(axis===0?1:-1)>0?loop:loop.slice().reverse();
-    const flat=verts.map(v=>{
-      const n=[0,0,0];n[axis]=direction;
-      return [v[0],v[1],v[2],...n,0,0,1,1,1];
-    });
-    const data=[];
-    for(let i=1;i+1<flat.length;i++)data.push(flat[0],flat[i],flat[i+1]);
-    addGeometry(group,data,capMaterial);
-  }
-  cap(keep,sign);cap(piece,-sign);
-  return {keep,piece,plane,axis,sign,ratio:cutArea/Math.max(totalArea,1e-6)};
+  const center=group=>new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3());
+  const direction=center(piece).sub(shell.bounds.getCenter(new THREE.Vector3()));
+  if(direction.lengthSq()<.001)direction.set(0,1,0);
+  direction.normalize();
+  return {keep,piece,direction,ratio:cutArea/totalArea};
 }
 
 export function disposeCutGeometry(...groups){

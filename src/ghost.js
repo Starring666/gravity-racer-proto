@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createFerrariF40Visual } from './car.js?v=261';
+import { createFerrariF40Visual } from './car.js?v=262';
 
 const STORAGE_PREFIX = 'gravity_lab_rapier_best_v2_';
 // City layouts changed in 2.10. Keep pre-rebuild replays in their own slots.
