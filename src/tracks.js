@@ -1119,7 +1119,7 @@ function addInstances(group, geometry, material, transforms, cast, receive, batc
  * Builds the thick 3D solid Hot Wheels orange-red U-channel mesh (matte metal material, NO white stripes)
  * AND returns the exact matching Rapier3D Trimesh collider!
  */
-export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null, retainedCity = null) {
+export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, world, RAPIER, pitCars = null, retainedCity = null, deferCity = false) {
   const group = new THREE.Group();
 
   const isEnergy = trackId === 'energy';
@@ -2297,7 +2297,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   // Build Dense Architectural Metropolis around the `vegas` / `tokyo` circuits!
   let city=retainedCity;
-  if(cityTrack){
+  function mountCity(){
     if(!city){
       const root=new THREE.Group(),glows=[];
       const build=trackId==='vegas'?buildLasVegasMetropolis:buildTokyoMetropolis;
@@ -2306,6 +2306,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     city.model.resize(hw);
     group.add(city.root);
   }
+
+  if(cityTrack && !deferCity)mountCity();
 
   // Track scenery stays in world space. Only the two trains change their
   // object transforms. Fountain/tooling animations update instance buffers.
@@ -2368,7 +2370,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     }
   }
   scene.add(group);
-  setFixed(true);
+  if(!deferCity)setFixed(true);
 
   let dynClock = 0;
 
@@ -2452,6 +2454,13 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     lanes,
     get hw(){return hw},
     prepareWidth,resize,
+    finishCity(night){
+      if(!deferCity)return;
+      if(cityTrack)mountCity();
+      deferCity=false;
+      setNightMode(night);
+      setFixed(true);
+    },
     get shadowLayout(){return shadowLayout},
     get servicing(){return servicing},
     get resizing(){return !!transition},

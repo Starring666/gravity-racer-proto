@@ -6,7 +6,7 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=250';
+import {benchView} from './benchView.js?v=258';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,

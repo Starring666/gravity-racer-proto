@@ -1,3 +1,4 @@
+import {preview} from './cityPreview.js?v=258';
 import {skyShader} from './citySky.js?v=256';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -35,59 +36,142 @@ vec4 districtRadiance(vec3 ray,float rough){
 #endif
 `;
 
+// Expand to the native 128px-face CubeUV layout. The first frame and full
+// probes use the same shader defines, including during a network failure.
+function bootProbe(key) {
+  const encoded=atob(preview[key]);
+  const pixels=new Uint16Array(384*512*4);
+  const linear=Uint16Array.from({length:256},(_,i)=>THREE.DataUtils.toHalfFloat((i/104)**2));
+  for(let y=0;y<512;y++)for(let x=0;x<384;x++){
+    const i=4*(y*384+x), p=3*((y>>3)*48+(x>>3));
+    pixels[i]=linear[encoded.charCodeAt(p)];
+    pixels[i+1]=linear[encoded.charCodeAt(p+1)];
+    pixels[i+2]=linear[encoded.charCodeAt(p+2)];
+    pixels[i+3]=0x3c00;
+  }
+  const map=new THREE.DataTexture(pixels,384,512,THREE.RGBAFormat,THREE.HalfFloatType);
+  map.name=key+'-preview';
+  map.mapping=THREE.CubeUVReflectionMapping;
+  map.minFilter=map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  return map;
+}
+
 export function cityReflections(scene,renderer,redraw,sky){
   const loader=new RGBELoader(),cache=new Map(),cars=new WeakMap();
   let current=null;
   function environment(){
-    scene.environment=current.maps.find(Boolean)?.texture??null;
+    const full=current.maps.find(Boolean);
+    if(full){
+      current.preview?.dispose();
+      current.preview=null;
+    }else current.preview??=bootProbe(current.key);
+    scene.environment=full?.texture??current.preview;
     scene.environmentIntensity=current.night ? .86 : .92;
   }
-  function load(set,index){
+
+  // Keep the embedded probe until at least one full district is usable.
+  // Re-read on retry, including when a stale HTTP cache returned a bad body.
+  async function load(set,index,attempt=0){
+    if(cache.get(set.key)!==set || renderer.getContext().isContextLost())return;
     const url='./assets/env/city/'+set.key+'-'+index+'.hdr';
-    loader.load(url,texture=>{
-      if(cache.get(set.key)!==set){texture.dispose();return}
-      // Spread convolution work across frames, outside the render pass.
-      set.queue.push({index,texture});
+    const controller=new AbortController();
+    set.requests.add(controller);
+    const timer=setTimeout(()=>controller.abort(),8000);
+    try {
+      const response=await fetch(url,{cache:attempt?'reload':'default',signal:controller.signal});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const bytes=await response.arrayBuffer();
+      if(cache.get(set.key)!==set)return;
+      set.queue.push({index,bytes,attempt});
       if(set.queue.length===1)set.frame=requestAnimationFrame(()=>filter(set));
-    },undefined,()=>console.warn('City reflection unavailable',url));
+    }catch(error){
+      retry(set,index,attempt,error);
+    }finally{
+      clearTimeout(timer);
+      set.requests.delete(controller);
+    }
+  }
+  function retry(set,index,attempt,error){
+    if(cache.get(set.key)!==set)return;
+    if(attempt<2){
+      set.retry[index]=setTimeout(()=>load(set,index,attempt+1),attempt?3500:450);
+    }else{
+      set.failed.add(index);
+      console.warn('City reflection unavailable',set.key,index,error);
+    }
   }
   function filter(set){
-    const {index,texture}=set.queue[0];
-    if(cache.get(set.key)===set){
-      const generator=new THREE.PMREMGenerator(renderer);
-      try{
-        const rt=generator.fromEquirectangular(texture);
-        rt.texture.name=set.key+'-'+index;
-        set.maps[index]=rt;
-      }finally{generator.dispose()}
+    if(cache.get(set.key)!==set)return;
+    const {index,bytes,attempt}=set.queue.shift();
+    let texture;
+    try{
+      // All shipped city probes have the same resolution and shader layout.
+      const data=loader.parse(bytes);
+      if(data.width!==512 || data.height!==256 || !data.data.some(v=>v!==0&&v!==0x3c00))
+        throw Error('Invalid city probe');
+      texture=new THREE.DataTexture(data.data,data.width,data.height,THREE.RGBAFormat,data.type);
+      texture.colorSpace=THREE.LinearSRGBColorSpace;
+      texture.minFilter=texture.magFilter=THREE.LinearFilter;
+      texture.flipY=true;
+      texture.needsUpdate=true;
+      set.generator??=new THREE.PMREMGenerator(renderer);
+      const rt=set.generator.fromEquirectangular(texture);
+      rt.texture.name=set.key+'-'+index;
+      set.maps[index]=rt;
       if(current===set){environment();redraw()}
+    }catch(error){
+      retry(set,index,attempt,error);
+    }finally{
+      texture?.dispose();
+      if(set.queue.length)set.frame=requestAnimationFrame(()=>filter(set));
+      else {set.generator?.dispose();set.generator=null}
     }
-    texture.dispose();
-    set.queue.shift();
-    if(set.queue.length)set.frame=requestAnimationFrame(()=>filter(set));
   }
 
-  function select(id,night){
-    // Keep both lighting states for the current city. Other cities can
-    // reload from the HTTP cache without retaining their GPU targets.
-    for(const [k,set] of cache)if(set.id!==id){
-      cancelAnimationFrame(set.frame);
-      for(const {texture} of set.queue)texture.dispose();
-      set.queue.length=0;
-      for(const rt of set.maps)rt?.dispose();
-      cache.delete(k);
+  function release(set){
+    cache.delete(set.key);
+    cancelAnimationFrame(set.frame);
+    for(const controller of set.requests)controller.abort();
+    for(const timer of set.retry)clearTimeout(timer);
+    set.queue.length=0;
+    set.generator?.dispose();
+    set.preview?.dispose();
+    for(const rt of set.maps)rt?.dispose();
+  }
+  function reset(){
+    current=null;
+    for(const set of cache.values())release(set);
+  }
+  // Fetch the start straight while the transition enters. The remaining
+  // districts wait for selection so old and new cities do not peak together.
+  function prepare(id,night){
+    const key=id+(night?'-night':'-day');
+    if(!cache.has(key)){
+      const set={key,id,night,maps:Array(stops).fill(null),queue:[],requests:new Set(),retry:[],failed:new Set()};
+      cache.set(key,set);
+      load(set,0);
     }
+    return cache.get(key);
+  }
+  function recoverMissing(){
+    if(!current)return;
+    for(const index of current.failed)load(current,index);
+    current.failed.clear();
+  }
+  window.addEventListener('online',recoverMissing);
+  function select(id,night){
+    for(const set of cache.values())if(set.id!==id)release(set);
     if(id!=='tokyo'&&id!=='vegas'){
       current=null;
       return;
     }
-    const key=id+(night?'-night':'-day');
-    if(!cache.has(key)){
-      const set={key,id,night,maps:Array(stops).fill(null),queue:[]};
-      cache.set(key,set);
-      for(let i=0;i<stops;i++)load(set,i);
+    current=prepare(id,night);
+    recoverMissing();
+    if(!current.started){
+      current.started=true;
+      for(let i=1;i<stops;i++)load(current,i);
     }
-    current=cache.get(key);
     environment();
   }
 
@@ -142,5 +226,5 @@ export function cityReflections(scene,renderer,redraw,sky){
       u.cityBlend.value=t*t*(3-2*t);
     }
   }
-  return {select,bind,unbind,update};
+  return {reset,prepare,select,bind,unbind,update};
 }

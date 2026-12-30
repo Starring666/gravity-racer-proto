@@ -1,4 +1,4 @@
-import {cityReflections} from './cityReflections.js?v=257';
+import {cityReflections} from './cityReflections.js?v=258';
 import {createCitySky} from './citySky.js?v=256';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -154,27 +154,41 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   buildFallbackEnv();
 
   // 2. Load authentic Poly Haven CC0 32-bit HDRI (lebombo_1k.hdr) for photorealistic daytime window & oak reflections!
-  const rgbeLoader = new RGBELoader();
-  rgbeLoader.load(
-    './assets/env/lebombo_1k.hdr',
-    (hdrTex) => {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      const rt = pmrem.fromEquirectangular(hdrTex);
-      if (dayEnvRT) dayEnvRT.dispose();
-      dayEnvRT = rt;
-      if (!isNightState&&!outdoor) {
-        scene.environment = dayEnvRT.texture;
-        if ('environmentIntensity' in scene) scene.environmentIntensity = 0.74;
+  let generation=0;
+  function loadGalleryHDR() {
+    const ticket=++generation;
+    new RGBELoader().load('./assets/env/lebombo_1k.hdr', hdrTex=>{
+      let pmrem;
+      try {
+        if(ticket!==generation || renderer.getContext().isContextLost())return;
+        pmrem=new THREE.PMREMGenerator(renderer);
+        const rt=pmrem.fromEquirectangular(hdrTex);
+        dayEnvRT?.dispose();
+        dayEnvRT=rt;
+        if(!isNightState&&!outdoor){
+          scene.environment=rt.texture;
+          scene.environmentIntensity=.74;
+          redraw();
+        }
+      } finally {
+        hdrTex.dispose();
+        pmrem?.dispose();
       }
-      hdrTex.dispose();
-      pmrem.dispose();
-    },
-    undefined,
-    (err) => {
-      console.warn('[env] HDRI load failed, keeping fallback PMREM:', err);
-    }
-  );
+    },undefined,err=>console.warn('[env] Using gallery lighting fallback',err));
+  }
+  loadGalleryHDR();
+
+  // Render targets have no CPU backing. Rebuild them when the browser
+  // returns a fresh context, even if the active track did not change.
+  function restore() {
+    city.reset();
+    nightEnvRT?.dispose();
+    dayEnvRT?.dispose();
+    buildNightEnv();
+    buildFallbackEnv();
+    setNightMode(isNightState);
+    loadGalleryHDR();
+  }
 
   // 3. Outdoor Atmospheric Daylight / Night Sky Dome (seen through the panoramic floor-to-ceiling windows)
   const skyUniforms = {
@@ -502,7 +516,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   }
 
   return {
-    sunDir,city,sky,
+    sunDir,city,sky,restore,
     fitToTrack,
     setNightMode,
   };

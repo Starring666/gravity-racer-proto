@@ -496,6 +496,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     pins.innerHTML='<svg>'+lines+'</svg>'+html;
   }
   function render(ui,phys) {
+    // A probe may finish loading or be recreated while the workshop is open.
+    const environment=getScene().environment;
+    if(scene.environment!==environment){scene.environment=environment;dirty=true}
     if(!dirty || !car)return;
     dirty=false;
     const w=stage.clientWidth,h=stage.clientHeight;

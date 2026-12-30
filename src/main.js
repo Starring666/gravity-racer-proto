@@ -1,3 +1,4 @@
+import { createTrackIntro } from './trackIntro.js?v=258';
 import { installSunCache } from './shadowCache.js?v=257';
 import * as scale from './scale.js?v=237';
 import {hasActionDoor} from './actionData.js?v=225';
@@ -10,16 +11,16 @@ import { loadGarage } from './garage.js?v=250';
 import { createTunnel } from './tunnel.js?v=250';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=257';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=258';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
 import { GhostSystem } from './ghost.js?v=250';
 import { drawAttitudeHUD } from './hud.js?v=257';
-import { LATEST_BUILD } from './changelog.js?v=257';
+import { LATEST_BUILD } from './changelog.js?v=258';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
-import { createSunlitGalleryEnvironment } from './environment.js?v=257';
+import { createSunlitGalleryEnvironment } from './environment.js?v=258';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=250';
+import { createWorkbench } from './workbench.js?v=258';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=248';
 import {
   attachSpatialInteractions,
@@ -110,10 +111,15 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
 container.appendChild(renderer.domElement);
 
+let recovering = false;
+const recoveryMessage = '正在恢复画面与车身反射…';
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
+  recovering = true;
+  suspendFrames();
+  sunlitGallery.city.reset();
   if (raceBanner) {
-    raceBanner.textContent = '⚠️ 浏览器显存被系统回收，请刷新页面继续';
+    raceBanner.textContent = recoveryMessage;
     raceBanner.classList.remove('hidden');
   }
 });
@@ -527,7 +533,7 @@ function resizeGarage(){
   invalidateShadows();
   return true;
 }
-function loadTrack(trackId,keepGrid=false) {
+function loadTrack(trackId,keepGrid=false,deferCity=false) {
   gridMotion=null;
   const sameTrack=currentTrack?.spline.id===trackId&&!worldPoisoned;
   const city=sameTrack?currentTrack.takeCity():null;
@@ -538,7 +544,7 @@ function loadTrack(trackId,keepGrid=false) {
   }
   if (currentTrack) currentTrack.dispose();
   const pitCars = getActiveCarIndices().map(pitCar);
-  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars, city);
+  currentTrack = buildTrackEntities(trackId, state.config.trackWidthMult, state.config.railHeight, scene, world, RAPIER, pitCars, city, deferCity);
   energyRouteButton.hidden = !currentTrack.lanes;
   energyResults.hidden = !currentTrack.lanes;
   if (currentTrack.setNightMode) currentTrack.setNightMode(state.nightMode);
@@ -1346,13 +1352,14 @@ function updateAttitude(rotation) {
 // Coalesce inputs and late texture loads. A parked, settled scene needs no
 // frame loop. On GP tracks only the animated boost rail needs a slow tick.
 let pendingFrame = null;
+let switchingTrack = false;
 let pulseTimer = null;
 let hadShadowMotion = false;
 renderer.shadowMap.autoUpdate = false;
 installSunCache(renderer, scene, dirLight, () => currentTrack);
 
 function requestFrame() {
-  if (!currentTrack || tunnel.open || document.hidden || pendingFrame !== null) return;
+  if (switchingTrack || recovering || !currentTrack || tunnel.open || document.hidden || pendingFrame !== null) return;
   clearTimeout(pulseTimer);
   pulseTimer = null;
   pendingFrame = requestAnimationFrame(animate);
@@ -1823,14 +1830,55 @@ for(const button of document.querySelectorAll('[data-physics],[data-rate]')){
   };
 }
 
-document.querySelectorAll('#track-selector button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (isMpTrackLocked()) return;
-    document.querySelectorAll('#track-selector button').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    loadTrack(btn.dataset.track);
-    if (mp && mp.isHost) mp.broadcastLobby();
-  });
+const trackIntro=createTrackIntro();
+function selectTrackButton(id){
+  for(const btn of document.querySelectorAll('#track-selector button'))
+    btn.classList.toggle('active',btn.dataset.track===id);
+}
+
+async function switchTrack(id) {
+  if (switchingTrack || trackIntro.open || recovering || isMpTrackLocked()) return;
+  const previous=state.trackId;
+  if(id===previous && currentTrack && state.mode==='garage' && !currentTrack.resizing)return;
+  selectTrackButton(id);
+  // Network snapshots and launch events rely on synchronous track changes.
+  if(!trackIntro.supports(id) || mp?.isOnline || id===previous){
+    loadTrack(id);
+    if(mp?.isHost)mp.broadcastLobby();
+    return;
+  }
+  switchingTrack=true;
+  suspendFrames();
+  const city=id==='tokyo'||id==='vegas';
+  try {
+    if(city)sunlitGallery.city.prepare(id,state.nightMode);
+    await trackIntro.enter(id,TRACK_META[id].name,distanceText(trackIntro.length(id)),state.nightMode);
+    loadTrack(id,false,city);
+    const loaded=currentTrack;
+    if(city){
+      await trackIntro.stage('搭建城市');
+      loaded.finishCity(state.nightMode);
+    }
+    await trackIntro.stage('准备发车区');
+    if(!recovering){
+      lastTime=performance.now();
+      animate(lastTime);
+      await trackIntro.present(renderer.getContext());
+    }
+  } catch(error) {
+    console.error('Circuit load failed',error);
+    selectTrackButton(previous);
+    loadTrack(previous);
+    showPitBanner('赛道加载失败，已返回原赛道');
+  } finally {
+    trackIntro.leave();
+    switchingTrack=false;
+    resumeFrames();
+  }
+}
+
+document.querySelectorAll('#track-selector button').forEach(btn=>{
+  btn.addEventListener('click',()=>switchTrack(btn.dataset.track));
 });
 
 function updateWidthLabel(v) {
@@ -2652,7 +2700,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
-  if (workbench?.isOpen() || tunnel.open || document.getElementById('model-picker').open) return;
+  if (switchingTrack || trackIntro.open || workbench?.isOpen() || tunnel.open || document.getElementById('model-picker').open) return;
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
     if (e.code === 'Escape' && state.paddockOpen) {
@@ -3125,6 +3173,10 @@ window.addEventListener('pagehide', suspendFrames);
 window.addEventListener('pageshow', resumeFrames);
 tunnel.addEventListener('close', resumeFrames);
 renderer.domElement.addEventListener('webglcontextrestored', () => {
+  sunlitGallery.restore();
+  recovering = false;
+  if(raceBanner?.textContent===recoveryMessage)raceBanner.classList.add('hidden');
+  resumeFrames();
   renderer.shadowMap.autoUpdate = false;
   installSunCache(renderer, scene, dirLight, () => currentTrack);
   invalidateShadows();
@@ -4017,7 +4069,8 @@ async function boot() {
   playback=params.get('slow')==='1'?1/3:1;
   const requestedTrack = params.get('track');
   if (Object.hasOwn(TRACK_META,requestedTrack)) {
-    document.querySelector(`[data-track="${requestedTrack}"]`).click();
+    selectTrackButton(requestedTrack);
+    loadTrack(requestedTrack);
   } else loadTrack('hotwheels');
 
   syncTuningUIFromCar();

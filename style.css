@@ -3501,3 +3501,47 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 #wb-overlay .act-options.edge{grid-template-columns:repeat(4,1fr)}
 #wb-overlay .act-options.edge button{justify-content:center}
 #wb-overlay .act-options button>*{pointer-events:none}
+
+/* Circuit change — lightweight broadcast ident above the WebGL surface. */
+.circuit-intro {
+  width:100%; height:100%; max-width:none; max-height:none;
+  margin:0; padding:0; border:0; color:#f7f8fa;
+  background:radial-gradient(ellipse at 50% 42%,#222933 0,#10141b 52%,#090b10 100%);
+  overflow:hidden; touch-action:none; outline:0;
+}
+.circuit-intro::backdrop {background:transparent}
+.circuit-intro[open] {display:grid;place-items:center}
+.ci-content {width:min(78vw,128vh,820px);font-variant-numeric:tabular-nums}
+.ci-content header,.ci-content footer,.ci-title {display:flex;align-items:center;justify-content:space-between}
+.ci-content header,.ci-content footer {
+  font-size:clamp(10px,1.55vh,13px);font-weight:600;line-height:1.4;
+  letter-spacing:.15em;color:#aeb6c2;
+}
+.ci-brand {display:flex;align-items:center;gap:1em;font-weight:800;color:white;font-style:italic}
+.ci-brand i {display:inline-block;width:.38em;height:1.04em;transform:skew(-23deg);background:#ff4735;box-shadow:.62em 0 #ff4735; margin-right:.46em}
+.ci-map {position:relative;margin:clamp(6px,3vh,32px) 0}
+.ci-map::before {
+  content:"";position:absolute;inset:-5% -18%;opacity:.35;
+  background:linear-gradient(#a3afbf29 1px,transparent 1px),linear-gradient(90deg,#a3afbf29 1px,transparent 1px);
+  background-size:clamp(18px,4vh,42px) clamp(18px,4vh,42px);
+  mask-image:radial-gradient(ellipse,#000 12%,transparent 72%);
+}
+.ci-map svg {display:block;width:100%;height:auto;position:relative;overflow:visible}
+.ci-depth {transform:translateY(8px)}
+.ci-edge {transform:translateY(2px)}
+.ci-title {align-items:baseline;gap:.6em}
+#circuit-heading {font-size:clamp(16px,min(5.4vw,5.2vh),38px);font-weight:650;line-height:1.35;letter-spacing:.018em}
+.ci-distance {font:italic 600 clamp(15px,min(4.6vw,4.7vh),32px)/1 ui-monospace,monospace;white-space:nowrap}
+.ci-line {overflow:hidden;height:2px;background:#ffffff21;margin:clamp(9px,2vh,20px) 0}
+.ci-line i {display:block;height:100%;width:36%;background:linear-gradient(90deg,transparent,#ff4735 85%,#ffb3a8)}
+@keyframes ci-sweep {from{transform:translateX(-100%)}to{transform:translateX(280%)}}
+@keyframes ci-lap {to{stroke-dashoffset:-100}}
+@keyframes ci-lift {from{transform:translateY(14px) scale(.935);opacity:.28}to{transform:none;opacity:1}}
+@keyframes ci-light {from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference) {
+  .circuit-intro[open] .ci-map svg {animation:ci-lift .66s cubic-bezier(.19,1,.22,1) both}
+  .circuit-intro[open] .ci-pulse {animation:ci-lap 2.5s linear infinite}
+  .circuit-intro[open] .ci-line i {animation:ci-sweep 1.05s ease-in-out infinite}
+  .circuit-intro[open] .ci-start {animation:ci-light .68s ease-in-out infinite alternate}
+}
+@media(max-aspect-ratio:1/1) {.ci-content{width:88vw}.ci-map{margin:6vh 0}}
