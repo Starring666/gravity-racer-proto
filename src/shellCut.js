@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {cutSides} from './shellCutData.js?v=262';
+import {cutSides} from './shellCutData.js?v=264';
 
 // Use the stock shell's actual triangles. All output geometry is in chassis
 // coordinates, including the normals, UVs and vertex colors.
@@ -47,7 +47,7 @@ function triangleArea(a,b,c){
   return Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u)*.5;
 }
 
-function addGeometry(group,data,material,source){
+export function addGeometry(group,data,material,source){
   if(!data.length)return;
   const p=[],n=[],uv=[],rgb=[];
   for(const v of data){

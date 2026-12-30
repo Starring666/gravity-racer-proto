@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=262';
-import {readShellCut} from '../src/shellCutData.js?v=262';
+import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=264';
+import {readShellCut,readSurfaceCuts} from '../src/shellCutData.js?v=264';
+import {surfaceGraph,assembleCuts} from '../src/surfaceCuts.js?v=264';
 
 const root=new THREE.Group();
 const material=new THREE.MeshBasicMaterial();
@@ -31,12 +32,37 @@ check('through',{...square,through:true},2);
 check('concave',{...square,path:[[-.5,-.5],[.5,-.5],[.5,0],[0,0],[0,.5],[-.5,.5]]},.75);
 check('legacy',{side:'rear',depth:1,mode:'remove'},11.2);
 if(readShellCut({...square,path:[[0,0],[0,1],[1,Infinity]]}))throw Error('malformed loop');
+
+// Test open border-to-border cut + closed cutout on the SAME open shell (like car rear + roof)!
+{
+  const openRoot=new THREE.Group();
+  const planeGeo=new THREE.PlaneGeometry(4,2,4,2);
+  planeGeo.rotateX(-Math.PI/2);
+  openRoot.add(new THREE.Mesh(planeGeo,material));
+  const openShell=prepareShell(openRoot,[new THREE.Vector3()]);
+  const g=surfaceGraph(openShell);
+  const a=g.snapNode([-1,0,-1]),b=g.snapNode([-1,0,1]);
+  const openPaths=g.outline([a,b],false);
+  const openCells=g.region(openPaths,false);
+  if(!openCells||!openCells.length)throw Error('open border cut failed');
+  const plans=readSurfaceCuts([
+    {nodes:[[-1,0,-1],[-1,0,1]],open:true,mode:'remove',trigger:'time',threshold:5},
+    {nodes:[[.2,0,-.5],[1.2,0,-.5],[1.2,0,.5],[.2,0,.5]],open:false,mode:'release',trigger:'time',threshold:.5},
+  ]);
+  if(plans.length!==2||!plans[0].open||plans[1].open)throw Error('readSurfaceCuts open/closed mismatch');
+  const multi=assembleCuts(openShell,null,plans);
+  if(!multi||multi.items.length!==2)throw Error('multi-cut assemble failed: '+(multi?.items.length));
+  disposeCutGeometry(multi.keep,...multi.items.map(i=>i.piece));
+  planeGeo.dispose();
+  results.push('surface multi-cut (open + closed)');
+}
+
 geometry.dispose();material.dispose();
 
 // Run in the game page with Rapier initialized.
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=262';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=262';
+import {buildRapierCar} from '../src/car.js?v=264';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=264';
 const V=THREE.Vector3;
 const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
 const spline={sample:frame,findNearestS:p=>p.x,finishS:10000,minY:0};

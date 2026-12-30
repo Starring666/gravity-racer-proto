@@ -1,6 +1,6 @@
-import {drawingFrame} from './cutDrawing.js?v=263';
-import {fillTray} from './shellTray.js?v=262';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=262';
+import {surfaceGraph,assembleCuts} from './surfaceCuts.js?v=264';
+import {fillTray} from './shellTray.js?v=264';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=264';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=262';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=262';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=262';
+import {buildRapierCar} from './car.js?v=264';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=264';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=264';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -53,9 +53,19 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   let installed=null,arrival=null;
   let cutShell=null,cutPreview=null,cutKey='';
   const cutControls=stage.querySelector('.wb-cut');
-  let spreadAt=0;
+  let graph=null,graphKey='',sketch=null,flashTime=0;
+  const skinFill=new THREE.MeshBasicMaterial({color:0xffb24c,transparent:true,opacity:.24,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,side:THREE.DoubleSide});
+  const idleRemoveFill=new THREE.MeshBasicMaterial({color:0xe57c52,transparent:true,opacity:.14,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide});
+  const idleReleaseFill=new THREE.MeshBasicMaterial({color:0x58c4d6,transparent:true,opacity:.14,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide});
+  const sharedCutMats=new Set([skinFill,idleRemoveFill,idleReleaseFill]);
+  function eraseSketch(){
+    if(!sketch)return;
+    sketch.removeFromParent();
+    sketch.traverse(o=>{o.geometry?.dispose();if(o.material&&!sharedCutMats.has(o.material))o.material.dispose()});
+    sketch=null;
+  }
   function clearCut(){
-    if(cutPreview)disposeCutGeometry(cutPreview.keep,cutPreview.piece);
+    if(cutPreview)disposeCutGeometry(cutPreview.keep,...cutPreview.items.map(i=>i.piece));
     if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=true;
     cutPreview=null;cutKey='';
   }
@@ -115,7 +125,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       resize.observe(stage);
       world=new RAPIER.World({x:0,y:0,z:0});
     }
-    clearCut();cutShell=null;
+    eraseSketch();graph=null;graphKey='';clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car?.paintMat);
     installed=null;arrival=null;outline.visible=preview.visible=false;
     car?.dispose();
@@ -516,68 +526,109 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(!pins.hidden && ui.tab!=='cut')markers(ui,phys);
     if(ui.tab==='cut')pins.replaceChildren();
   }
-  const cutStamp=(plan,editing)=>JSON.stringify([plan.path,plan.q,plan.flip,plan.mirror,plan.through,plan.side,plan.depth,editing]);
   function drawCut(ui){
     const editing=ui.tab==='cut';
     cutControls.hidden=!editing;
-    const plan=editing?(ui.cutChosen?ui.cutDraft:null):(ui.build.shellCut?.mode==='remove'?ui.build.shellCut:null);
-    if(editing)cutShell??=car.prepareCut();
-    if(!plan){
-      if(cutPreview)clearCut();
-      return;
+    if(!editing)eraseSketch();
+    const plans=ui.build.shellCuts||[],legacy=ui.build.shellCut;
+    if(!editing&&!plans.length&&!legacy){if(cutPreview)clearCut();return}
+    cutShell??=car.prepareCut();if(!cutShell)return;
+    if(editing&&sketch){
+      const k=Math.max(0,1-(performance.now()-flashTime)/420);
+      const pulse=k*k;
+      skinFill.opacity=.28+.48*pulse;
+      skinFill.color.setRGB(1,.84+.16*pulse,.48+.52*pulse);
+      if(k>.005&&!reduce.matches)redraw();
     }
-    cutShell??=car.prepareCut();
-    if(!cutShell)return;
-    const stamp=cutStamp(plan,editing);
+    const stamp=JSON.stringify([editing,legacy,plans]);
     if(stamp!==cutKey){
-      clearCut();
-      cutKey=stamp;
-      cutPreview=splitShell(cutShell,plan);
-      if(cutPreview){
-        cutShell.meshes.forEach(mesh=>mesh.visible=false);
-        car.rootGroup.add(cutPreview.keep,cutPreview.piece);
-        spreadAt=performance.now();
+      clearCut();cutKey=stamp;
+      if(legacy||(!editing&&plans.length)){
+        cutPreview=assembleCuts(cutShell,legacy,editing?[]:plans);
+        if(cutPreview){
+          cutShell.meshes.forEach(m=>m.visible=false);
+          car.rootGroup.add(cutPreview.keep);
+          for(const item of cutPreview.items){car.rootGroup.add(item.piece);item.piece.visible=item.plan.mode!=='remove'}
+        }
       }
     }
-    if(!cutPreview)return;
-    tray.visible=true;
-    const {piece,direction}=cutPreview;
-    piece.visible=editing&&!ui.cutHidden;
-    if(editing&&ui.cutChosen){
-      const t=reduce.matches?1:Math.min(1,(performance.now()-spreadAt)/330);
-      const k=1-(1-t)**3;
-      piece.position.copy(direction).multiplyScalar(.31*k);
-      piece.position.y+=.09*k;
-      // Explode towards screen-up when the cut normal points at the camera.
-      const normal=new V(0,0,1).applyQuaternion(cam.quaternion);
-      const facing=Math.abs(normal.dot(direction));
-      const room=Math.max(0,(stage.clientHeight*.41-70)*(cam.right-cam.left)/stage.clientWidth);
-      piece.position.addScaledVector(new V(0,1,0).applyQuaternion(cam.quaternion),
-        k*Math.min(room,1.18)*facing*facing);
-      if(t<1)redraw();
-    }
+    if(cutPreview)tray.visible=true;
   }
-  function acceptCut(plan){
-
-    const split=splitShell(cutShell,plan);
-    if(!split)return false;
-    clearCut();
-    cutKey=cutStamp(plan,true);
-    cutPreview=split;
-    cutShell.meshes.forEach(mesh=>mesh.visible=false);
-    car.rootGroup.add(split.keep,split.piece);
-    spreadAt=performance.now();
-    return true;
+  function topology(legacy){
+    cutShell??=car.prepareCut();if(!cutShell)return null;
+    const k=JSON.stringify(legacy||null);
+    if(!graph||graphKey!==k){
+      const first=legacy&&splitShell(cutShell,legacy);
+      graph=surfaceGraph(first?prepareShell(first.keep,[]):cutShell);
+      if(first)disposeCutGeometry(first.keep,first.piece);
+      graphKey=k;
+    }
+    return graph;
+  }
+  function pixel(p){return project(car.rootGroup.localToWorld(new V(...p)))}
+  function cutLineMaterial(color,depthBias=.00009){
+    const mat=new THREE.LineBasicMaterial({color});
+    mat.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n gl_Position.z -= '+depthBias+' * gl_Position.w;')};
+    return mat;
+  }
+  function addSegLines(parent,segsByEdge,color,order=3,depthBias=.00014){
+    const coords=[];
+    for(const segs of segsByEdge||[])for(const s of segs){
+      const n=s.normal||[0,1,0], lift=.0045;
+      coords.push(
+        s.a[0]+n[0]*lift,s.a[1]+n[1]*lift,s.a[2]+n[2]*lift,
+        s.b[0]+n[0]*lift,s.b[1]+n[1]*lift,s.b[2]+n[2]*lift
+      );
+    }
+    if(!coords.length)return;
+    const geo=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+    const line=new THREE.LineSegments(geo,cutLineMaterial(color,depthBias));
+    line.renderOrder=order;
+    parent.add(line);
+  }
+  function displaySketch(graph,parts,selected,flash,opts={}){
+    eraseSketch();sketch=new THREE.Group();car.rootGroup.add(sketch);
+    const {activeVertex=-1,hoverEdge=null,previewSegs=null,previewNode=null}=opts;
+    parts.forEach((part,index)=>{
+      const active=index===selected;
+      if(part.tris?.length||part.cells){
+        const surface=part.tris?.length?graph.meshTris(part.tris):graph.mesh(part.cells);
+        const fill=active?skinFill:(part.mode==='release'?idleReleaseFill:idleRemoveFill);
+        surface.traverse(o=>{if(o.isMesh){o.material=fill;o.renderOrder=active?2:1}});
+        sketch.add(surface);
+      }
+      const baseColor=active?0xffcf82:(part.mode==='release'?0x79cbd8:0xdc9973);
+      const segs=part.segsByEdge||graph.smoothPaths(part.paths);
+      addSegLines(sketch,segs,baseColor,active?4:3);
+      if(active&&hoverEdge!=null&&segs?.[hoverEdge]){
+        addSegLines(sketch,[segs[hoverEdge]],0xffffff,5,.00014);
+      }
+      if(active)for(const [i,id] of part.ids.entries()){
+        const isSel=i===activeVertex, isStart=i===0;
+        const r=isSel?.033:isStart?.030:.025;
+        const col=isSel?0xffffff:isStart?0xff8c38:0xffe8c6;
+        const dot=new THREE.Mesh(new THREE.SphereGeometry(r,12,8),new THREE.MeshBasicMaterial({color:col,depthTest:true}));
+        dot.position.fromArray(graph.nodes[id]);
+        dot.renderOrder=6;
+        sketch.add(dot);
+      }
+    });
+    if(previewSegs?.length)addSegLines(sketch,[previewSegs],0x9cf3ff,5,.00013);
+    if(previewNode!=null){
+      const dot=new THREE.Mesh(new THREE.SphereGeometry(.023,10,7),new THREE.MeshBasicMaterial({color:0x78f4ff}));
+      dot.position.fromArray(graph.nodes[previewNode]);
+      dot.renderOrder=6;
+      sketch.add(dot);
+    }
+    if(flash&&!reduce.matches)flashTime=performance.now();
+    redraw();
   }
   function shellPoint(e){
     if(!cutShell)return null;
     cast(e);
-    const hit=ray.intersectObjects(cutShell.meshes,false)[0];
+    const targets=cutPreview?.keep&&!cutShell.meshes[0]?.visible?[cutPreview.keep]:cutShell.meshes;
+    const hit=ray.intersectObjects(targets,targets!==cutShell.meshes)[0];
     return hit?car.rootGroup.worldToLocal(hit.point.clone()):null;
-  }
-  function cutFrame(){
-    cutShell??=car.prepareCut();
-    return cutShell&&drawingFrame(cutShell,car.rootGroup,cam,stage);
   }
   function cast(e,offset){
     const r=stage.getBoundingClientRect();
@@ -863,7 +914,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     rig.release(rate);held=false;wake();
   }
   function close() {
-    clearCut();cutShell=null;
+    eraseSketch();graph=null;graphKey='';clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
@@ -871,7 +922,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,redraw,cutFrame,shellPoint,acceptCut,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,topology,pixel,displaySketch,eraseSketch,shellPoint,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;
