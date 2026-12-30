@@ -1,4 +1,4 @@
-import {createView} from './tunnelView.js?v=250';
+import {createView} from './tunnelView.js?v=261';
 
 export function chooseModel(slot,meta,renderer,prepare,commit){
   const dialog=document.getElementById('model-picker');

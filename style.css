@@ -3539,3 +3539,30 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 }
 @media(max-aspect-ratio:1/1) {.ci-content{width:88vw}.ci-map{margin:6vh 0}}
 .ci-content footer {margin-top:clamp(12px,2.5vh,22px)}
+
+/* The cut is controlled on the car, with only installation choices below it. */
+#wb-overlay[data-tool=cut] :is(aside,.wb-views,.wb-lift,.wb-hint,#wb-snap,.wb-stats){display:none}
+#wb-overlay[data-tool=cut] #wb-stage{cursor:default}
+.wb-cut{position:absolute;inset:0;pointer-events:none}
+#wb-overlay button.wb-cut-handle{
+  position:absolute;transform:translate(-50%,-50%);min-width:48px;min-height:44px;
+  pointer-events:auto;touch-action:none;cursor:grab;border-radius:24px;
+  background:#f2f4f7;color:#20242b;border:1px solid #fff;font-weight:700;
+  box-shadow:0 5px 20px #0007;
+}
+.wb-cut-handle::after{
+  content:"";position:absolute;top:100%;left:50%;width:1px;height:23px;background:#ff9365;pointer-events:none;
+}
+.wb-cut-dock{
+  position:absolute;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);
+  width:max-content;max-width:calc(100% - 24px);padding:8px;
+  background:#171b22;border:1px solid #ffffff24;border-radius:16px;pointer-events:auto;
+}
+.wb-cut-sides,.wb-cut-mode{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
+.wb-cut-sides button,.wb-cut-mode button{min-height:42px}
+.wb-cut-mode{margin-top:7px}
+.wb-cut-action{text-align:center;font-size:12px;color:#ffc1a8;margin:6px}
+.wb-cut-action:empty{display:none}
+.wb-cut-buttons label{display:flex;justify-content:center;align-items:center;gap:7px;margin-top:6px;font-size:12px}
+.wb-cut-buttons input{width:64px;background:#101319;border:1px solid #ffffff40;color:white;padding:8px;border-radius:6px}
+#wb-overlay button.wb-cut-handle.wb-cut-grip{width:48px;padding:0;font-size:20px}

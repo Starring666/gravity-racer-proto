@@ -1,3 +1,5 @@
+import {readShellCut} from './shellCutData.js?v=261';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=261';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -17,8 +19,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=248';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=248';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=261';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=261';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1527,6 +1529,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   if (facet) wheelAnchors.forEach((anchor, i) => anchor.copy(options.facetCar.mounts[i]));
 
   const shellParts=facet ? [] : rootGroup.children.slice();
+  const originalShell=rootGroup.children.slice();
+  const shellSupported=!facet||facet.radii.every(radius=>radius>0);
+  const prepareCut=()=>shellSupported?prepareShell(rootGroup,wheelAnchors,originalShell):null;
+  const cutPlan=readShellCut(config.workbenchBuild?.shellCut);
+  const cutSource=cutPlan&&prepareCut();
+  const cut=cutSource&&splitShell(cutSource,cutPlan.side,cutPlan.depth,carbonMat);
+  const removedMass=cut?Math.min(.9,2.4*cut.ratio):0;
+  let shellRemoved=!!cut&&cutPlan.mode==='remove',physicallyReleased=false;
+  let debrisBody=null,debrisCollider=null,debrisAge=0;
+  const debrisCenter=new THREE.Vector3();
+  const debrisOffset=new THREE.Vector3();
+  const debrisRotation=new THREE.Quaternion();
+  if(cut){
+    rootGroup.add(cut.keep,cut.piece);
+    cut.piece.visible=false;
+    cut.keep.visible=shellRemoved;
+    if(shellRemoved)cutSource.meshes.forEach(mesh=>mesh.visible=false);
+  }
+  const trimmedProfile=cut?extractCarPhysicsProfile(cut.keep,wheelSpec):null;
+  const installedMain=shellRemoved?trimmedProfile.mainColSpec:mainColSpec;
   let isSoap = hasMod('soap');
   // 赛车游戏标准“抹油”技巧（Grease Trick）：车壳与车壳/护栏保持极低摩擦与零弹性（restitution=0），
   // 两车贴身挤兑时丝滑错车，彻底消除多体碰撞高频黏滑抽搐与乒乓弹跳！
@@ -1553,15 +1575,26 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
   // Auto-Adapted Full-Hull Capsule Collider (derived 100% from real 3D mesh Box3!)
   const mainCol = world.createCollider(
-    RAPIER.ColliderDesc.roundCuboid(mainColSpec.hx, mainColSpec.hy, mainColSpec.hz, mainColSpec.r)
-      .setTranslation(mainColSpec.x, mainColSpec.y, mainColSpec.z)
-      .setMass(3.6)
+    RAPIER.ColliderDesc.roundCuboid(installedMain.hx, installedMain.hy, installedMain.hz, installedMain.r)
+      .setTranslation(installedMain.x, installedMain.y, installedMain.z)
+      .setMass(3.6-(shellRemoved?removedMass:0))
       .setFriction(chassisFriction)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
       .setRestitution(0.0)
       .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
     body
   );
+
+  if(cut && cutPlan.mode==='release' && !options.windTunnel){
+    const box=new THREE.Box3().setFromObject(cut.piece);
+    box.getCenter(debrisCenter).sub(rootGroup.position);
+    const half=box.getSize(new THREE.Vector3()).multiplyScalar(.44);
+    debrisBody=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true));
+    debrisCollider=world.createCollider(RAPIER.ColliderDesc.cuboid(
+      Math.max(.015,half.x),Math.max(.015,half.y),Math.max(.015,half.z)
+    ).setMass(Math.max(.001,removedMass)).setFriction(.5).setCollisionGroups(0),debrisBody);
+    debrisBody.setEnabled(false);
+  }
 
   // Auto-Adapted Upper Cabin/Roof Collider (real high scraping friction 0.42 when flipped upside down,
   // unless Soap Coating mod is equipped! Separated from mainCol's low side-door rubbing friction!)
@@ -2056,7 +2089,16 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     belt=-(wheelSpec.radius+wheelSpec.restLen*.65);
     if(!facet)belt+=wheelAnchors[0].y-(wbPhys?.wheelCraft[0].liftUnits||0);
     align(belt);
-    if(facet){
+    if(shellRemoved){
+      const shell=cut.keep.clone();
+      if(facet)shell.position.y=belt;
+      draw(shell);
+      for(let i=0;i<4;i++){
+        const wheel=wheelMeshes[i].clone();
+        settleWheel(wheel,i);
+        draw(wheel);
+      }
+    }else if(facet){
       const model=options.facetCar.instantiate();
       settleImport(model.body,model.wheels,belt);
       draw(model.body);
@@ -2203,8 +2245,61 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const _reusableRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   // Pre-computed exact base mass in pure JS (eliminates 600+/sec WASM body.mass() calls that trigger iOS Safari WebKit unreachable traps!)
-  let staticBodyMass = 3.6 + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+  let staticBodyMass = 3.6 - (shellRemoved?removedMass:0) + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
   let cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
+
+  const originalCorners=cornerOffsets.slice(),originalSkids=skidPts.slice();
+  function setShellState(removed){
+    shellRemoved=removed;
+    cutSource.meshes.forEach(mesh=>mesh.visible=!removed);
+    cut.keep.visible=removed;
+    cornerOffsets.splice(0,cornerOffsets.length,...(removed?trimmedProfile.cornerOffsets:originalCorners));
+    skidPts.splice(0,skidPts.length,...(removed?trimmedProfile.skidPts:originalSkids));
+  }
+  if(shellRemoved)setShellState(true);
+
+  function updateShellPhysics(){
+    const spec=shellRemoved?trimmedProfile.mainColSpec:mainColSpec;
+    mainCol.setShape(new RAPIER.RoundCuboid(spec.hx,spec.hy,spec.hz,spec.r));
+    mainCol.setTranslationWrtParent({x:spec.x,y:spec.y,z:spec.z});
+    mainCol.setMass(3.6-(shellRemoved?removedMass:0));
+    const change=shellRemoved?-removedMass:removedMass;
+    staticBodyMass+=change;
+    cachedTotalMass+=change;
+    projection.reset();
+  }
+
+  function releaseShell(remote=false){
+    if(!cut || shellRemoved)return;
+    setShellState(true);
+    if(remote)return;
+    physicallyReleased=true;
+    updateShellPhysics();
+    if(!debrisBody)return;
+    debrisRotation.copy(body.rotation());
+    debrisOffset.copy(debrisCenter).applyQuaternion(debrisRotation).add(body.translation());
+    debrisBody.setEnabled(true);
+    debrisBody.setTranslation(debrisOffset,true);
+    debrisBody.setRotation(debrisRotation,true);
+    debrisBody.setLinvel(body.linvel(),true);
+    debrisBody.setAngvel(body.angvel(),true);
+    debrisAge=0;
+    scene.add(cut.piece);
+    cut.piece.visible=true;
+  }
+
+  function restoreShell(){
+    if(!cut||cutPlan.mode!=='release'||!shellRemoved)return;
+    setShellState(false);
+    if(physicallyReleased)updateShellPhysics();
+    physicallyReleased=false;
+    cut.piece.visible=false;
+    rootGroup.add(cut.piece);
+    cut.piece.position.set(0,0,0);
+    cut.piece.quaternion.identity();
+    debrisBody?.setEnabled(false);
+    debrisCollider?.setCollisionGroups(0);
+  }
 
   // Next pit-stop live re-tuning & tire/mod-swap config (tire compound swap = 0s extra; weight/CoM/mods = +1.0s)
   let nextPitSetup = null;
@@ -2276,7 +2371,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       modMassCol.setMass(Math.max(0.001, nonIceModMass));
       iceCol.setMass(hasMod('ice') ? MODS.ice.extraMass : 0.001);
     } catch {}
-    staticBodyMass = 3.6 + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
+    staticBodyMass = 3.6 - (shellRemoved?removedMass:0) + wheelMassDelta + 0.8 + wbStaticMassSum + (wbHasMassParts ? 0.001 : Math.max(0.001, curWeightMass)) + Math.max(0.001, nonIceModMass);
     cachedTotalMass = staticBodyMass + wbDryIceInitMassSum + (hasMod('ice') ? MODS.ice.extraMass : 0.001);
     iceOriginTime = curRaceTime || 0;
     springOriginTime = curRaceTime || 0;
@@ -2330,6 +2425,10 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
     rootGroup.position.copy(visualPos);
     rootGroup.quaternion.copy(visualQuat);
+    if(debrisBody&&cut.piece.visible){
+      cut.piece.quaternion.copy(debrisBody.rotation());
+      cut.piece.position.copy(debrisCenter).applyQuaternion(cut.piece.quaternion).negate().add(debrisBody.translation());
+    }
     updateDraft?.(dt, draftStrength, _telOut.speedKmh, travelEnd);
 
     upW.set(0, 1, 0).applyQuaternion(visualQuat);
@@ -2385,6 +2484,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       currQuat.copy(remoteTargetQuat);
     }
 
+    if(s.cut===true)releaseShell(true);
     if (typeof s.w === 'number') tireWear = s.w;
     if (typeof s.ps === 'string') pitState = s.ps;
     if (typeof s.pr === 'boolean') pitRequested = s.pr;
@@ -2494,6 +2594,18 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       return _telOut;
     }
 
+    if(cut && !shellRemoved && cutPlan.mode==='release' && !isFinished && pitState==='none' && raceTime>0 && trackFrame){
+      const value=cutPlan.trigger==='speed'
+        ? Math.hypot(lv.x,lv.y,lv.z)*3.6*(real?scale.velocity:1)
+        : raceTime*(real?scale.second:1);
+      if(value>=cutPlan.threshold)releaseShell();
+    }
+    if(debrisBody&&shellRemoved){
+      const previousAge=debrisAge;
+      debrisAge+=dt;
+      if(previousAge<.025&&debrisAge>=.025)debrisCollider.setCollisionGroups(0xffffffff);
+      if(previousAge<8&&debrisAge>=8){debrisBody.setEnabled(false);cut.piece.visible=false}
+    }
     pThree.set(t.x, t.y, t.z);
     qThree.set(r.x, r.y, r.z, r.w);
     vLin.set(lv.x, lv.y, lv.z);
@@ -3831,6 +3943,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
     // Garage edits only. Never carry a running car's wear or pit state
     // into a new race. Align all interpolation samples before the next draw.
     placeOnGrid(frame,offset,roadHandle,multi){
+      restoreShell();
       trackColliderHandle=roadHandle;
       if(multi&&!updateDraft)updateDraft=createDraftFlow(rootGroup,profile,carIdx);
       startPos.copy(frame.pos).addScaledVector(frame.U,rideH).addScaledVector(frame.R,offset);
@@ -3849,7 +3962,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       syncPose(1);
     },
     rootGroup,paintMat,mechanismRig,
-    tunnelDoors,measureAero,
+    tunnelDoors,measureAero,prepareCut, get shellRemoved(){return shellRemoved},
     wheelMeshes,
     wheelAnchors, wheelSize, fitWheel, bayFit, bandMaterial, contactShadowMesh,
     detachable: !facet || facet.radii.every(r => r > 0),
@@ -3934,8 +4047,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         band.geometry.dispose();
       }
       for (const ink of inks.values()) ink.dispose();
+      if(cut)disposeCutGeometry(cut.keep,cut.piece);
+      if(debrisBody)world.removeRigidBody(debrisBody);
       scene.remove(rootGroup);
       disposeObj(rootGroup);
+      if(facet){paintMat.dispose();carbonMat.dispose()}
       scene.remove(contactShadowMesh);
       contactShadowGeo.dispose();
       contactShadowMat.dispose();

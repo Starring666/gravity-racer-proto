@@ -1,3 +1,4 @@
+import {cutSides,readShellCut} from './shellCutData.js?v=261';
 import {settings,releases,isStore,signals} from './harvest.js?v=248';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
@@ -6,14 +7,15 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=258';
+import {benchView} from './benchView.js?v=261';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=248';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=261';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
+  ['cut','切车身','M3 7h18v10H3z M12 3v18'],
   ['make','制造','M12 3 2 8l10 5 10-5z M2 12l10 5 10-5M2 16l10 5 10-5'],
   ['wheel','轮轴','M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v6m0 8v6M2 12h6m8 0h6'],
   ['mass','内装','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'],
@@ -40,7 +42,78 @@ export function createWorkbench(options) {
   const {cars,configs,getModel,onApplyAndClose,requestFrame,getTrack}=options;
   const root=document.querySelector('#wb-overlay'), $=s=>root.querySelector(s);
   const panel=$('.wb-inspect'),stage=$('#wb-stage'),slots=$('select');
+  const cutControls=document.createElement('div');
+  cutControls.className='wb-cut';
+  cutControls.hidden=true;
+  cutControls.innerHTML='<button class="wb-cut-handle" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></button><div class="wb-cut-dock"><div class="wb-cut-sides"></div><div class="wb-cut-action" role="status"></div><div class="wb-cut-buttons"></div></div>';
+  stage.append(cutControls);
+  const cutHandle=cutControls.querySelector('.wb-cut-handle');
+  const cutButtons=cutControls.querySelector('.wb-cut-buttons');
   const viewer=benchView({...options,stage});
+  let cutDrag;
+  function cutUI(){
+    const plan=ui.cutDraft;
+    const arrow={rear:'→',front:'←',left:'↓',right:'↑'}[plan.side];
+    cutHandle.textContent=ui.readOnly?'切线':plan.depth?arrow:'往里拖 '+arrow;
+    cutHandle.setAttribute('aria-label','从'+cutSides[plan.side].label+'往里拖');
+    cutHandle.disabled=ui.readOnly;
+    cutHandle.classList.toggle('wb-cut-grip',plan.depth>0||ui.readOnly);
+    cutControls.querySelector('.wb-cut-sides').innerHTML=Object.entries(cutSides).map(([side,info])=>
+      button('cutSide:'+side,info.label,side===plan.side?'active':'')).join('');
+    const saved=ui.build.shellCut;
+    const pending=!saved||plan.side!==saved.side||plan.depth!==saved.depth;
+    cutButtons.innerHTML=ui.readOnly?(saved?'已安装 · '+(saved.mode==='remove'?'赛前取下':'比赛脱离'):'原车车壳'):
+      '<div class="wb-cut-mode">'+button('cutCommit:remove','赛前取下',!pending&&saved?.mode==='remove'?'active':'')+
+      button('cutCommit:release','比赛中脱离',!pending&&saved?.mode==='release'?'active':'')+
+      (saved?button('cutReset','恢复原车'):'')+'</div>'+
+      (!pending&&saved?.mode==='release'?'<label>触发 <select aria-label="脱离触发条件" data-cut-trigger><option value="time">发车后</option><option value="speed">达到车速</option></select><input aria-label="触发阈值" data-cut-threshold type="number" value="'+saved.threshold+'" step="'+(saved.trigger==='time'?.5:5)+'" min="'+(saved.trigger==='time'?.5:5)+'" max="'+(saved.trigger==='time'?120:300)+'">'+(saved.trigger==='time'?'秒':'km/h')+'</label>':'');
+    const trigger=cutButtons.querySelector('[data-cut-trigger]');
+    if(trigger)trigger.value=saved.trigger;
+    for(const btn of cutButtons.querySelectorAll('[data-do^="cutCommit:"]'))btn.disabled=plan.depth<.015;
+  }
+  function cutView(side){
+    viewer.resetView(cutSides[side].axis===0?'cutSide':'cutTop');
+    viewer.redraw();
+  }
+  cutHandle.addEventListener('pointerdown',event=>{
+    if(ui.readOnly||!viewer.cutScreen)return;
+    const {dx,dy}=viewer.cutScreen, square=dx*dx+dy*dy;
+    if(square<4)return;
+    event.preventDefault();
+    event.stopPropagation();
+    cutDrag={pointer:event.pointerId,x:event.clientX,y:event.clientY,depth:ui.cutDraft.depth,dx,dy,square};
+    cutHandle.setPointerCapture(event.pointerId);
+  });
+  cutHandle.addEventListener('pointermove',event=>{
+    if(cutDrag?.pointer!==event.pointerId)return;
+    const {x,y,depth,dx,dy,square}=cutDrag;
+    ui.cutDraft.depth=Math.round(200*clamp(depth+((event.clientX-x)*dx+(event.clientY-y)*dy)/square,0,1))/200;
+    viewer.redraw();
+  });
+  cutHandle.addEventListener('lostpointercapture',()=>{
+    cutDrag=null;
+    if(ui.tab==='cut')cutUI();
+  });
+  cutHandle.addEventListener('keydown',event=>{
+    if(!event.key.startsWith('Arrow'))return;
+    event.preventDefault();
+    event.stopPropagation();
+    ui.cutDraft.depth=clamp(ui.cutDraft.depth+(['ArrowUp','ArrowRight'].includes(event.key)?.05:-.05),0,1);
+    cutUI();viewer.redraw();
+  });
+  cutButtons.addEventListener('change',event=>{
+    const saved=ui.build.shellCut;
+    if(!saved)return;
+    if(event.target.matches('[data-cut-trigger]')){
+      const trigger=event.target.value;
+      change(()=>ui.build.shellCut={...saved,trigger,threshold:trigger==='time'?5:50});
+    }
+    if(event.target.matches('[data-cut-threshold]')){
+      const value=event.target.valueAsNumber;
+      if(Number.isFinite(value))change(()=>ui.build.shellCut=readShellCut({...saved,threshold:value}));
+      else event.target.value=saved.threshold;
+    }
+  });
   const ui={names,snap:true};
   const drafts=new Map();
   let opened=false,fit,phys,drag,toastTimer,gesture,revision=0;
@@ -105,7 +178,13 @@ export function createWorkbench(options) {
   function tab(name) {
     ui.rolling=false;ui.actionEdit=null;ui.tab=name;
     if(name==='make'&&!current(ui))ui.placing=true;
-    if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
+    if(name==='cut'){
+      ui.cutDraft={side:ui.build.shellCut?.side??'rear',depth:ui.build.shellCut?.depth??0};
+      ui.shell='on';ui.partial=null;
+      cutView(ui.cutDraft.side);
+      refresh();
+    }
+    else if(name==='wheel')view(ui.targets[0]<2?'front':'rear','off');
     else if(name==='mass')view('top','off');
     else if(name==='roller')view('top','on');
     else view('orbit','on');
@@ -236,7 +315,9 @@ export function createWorkbench(options) {
     $('nav').innerHTML=tools.map(([id,name,path])=>button('tab:'+id,'<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+name,id===(ui.tab==='roller'?'make':ui.tab)?'active':'')).join('');
     const home=ui.tab==='home';
     root.dataset.tool=ui.tab;
-    $('aside').inert=home;
+    $('aside').inert=home||ui.tab==='cut';
+    cutControls.hidden=ui.tab!=='cut';
+    if(ui.tab==='cut'){panel.replaceChildren();cutUI();return}
     if(home){panel.replaceChildren();viewBar();return}
     const scroll=$('aside').scrollTop;
     const detailsOpen=$('details')?.open;
@@ -468,6 +549,18 @@ export function createWorkbench(options) {
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
+    if(cmd==='cutSide'){
+      ui.cutDraft={side:key,depth:ui.build.shellCut?.side===key?ui.build.shellCut.depth:0};
+      cutView(key);cutUI();return;
+    }
+    if(cmd==='cutCommit'){
+      if(ui.readOnly||ui.cutDraft.depth<.015||!viewer.cutScreen)return;
+      return change(()=>ui.build.shellCut=readShellCut({trigger:'time',threshold:5,...ui.build.shellCut,...ui.cutDraft,mode:key}));
+    }
+    if(cmd==='cutReset'){
+      ui.cutDraft={...ui.cutDraft,depth:0};
+      return change(()=>ui.build.shellCut=null);
+    }
     if(cmd==='snap'){ui.snap=!ui.snap;viewer.clearSnap();viewer.hover(null);inspect();return}
     if(cmd==='fold')return tab('home');
     if(cmd==='tab') {tab(key);$('aside').scrollTop=0;return}
@@ -495,6 +588,10 @@ export function createWorkbench(options) {
     if(cmd==='undo'||cmd==='redo') {
       if(!s[cmd].length)return;
       s[cmd==='undo'?'redo':'undo'].push(clone(ui.build));ui.build=s[cmd].pop();ui.selected=null;
+      if(ui.tab==='cut'){
+        ui.cutDraft={side:ui.build.shellCut?.side??'rear',depth:ui.build.shellCut?.depth??0};
+        cutView(ui.cutDraft.side);
+      }
 
       if(ui.tab==='make')selectSheet(current(ui)?.id||ui.build.sheets.at(-1)?.id);
       refresh();return;
@@ -650,7 +747,7 @@ export function createWorkbench(options) {
   });
   root.addEventListener('pointerdown',e=>{
     gesture=false;
-    if(drag)return;
+    if(drag||ui.tab==='cut')return;
     if(ui.tab==='make'&&!ui.readOnly){
       const svg=e.target.closest('#sheet-drawing');
       const stockButton=e.target.closest('[data-do^="fabMat:"]');
@@ -849,7 +946,7 @@ export function createWorkbench(options) {
     place(p);
   });
   stage.addEventListener('pointerleave',()=>{viewer.clearSnap();viewer.hover(null)});
-  stage.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
+  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut')return;viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
     if(ui.tab==='make'&&!drag&&e.key.startsWith('Arrow')&&!e.target.closest('input,textarea,select')){
@@ -872,7 +969,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=250');
+      const {trial}=await import('./benchTrial.js?v=261');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;

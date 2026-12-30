@@ -1,3 +1,4 @@
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=261';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -8,14 +9,14 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=250';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=248';
+import {buildRapierCar} from './car.js?v=261';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=261';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts,
-  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=248';
+  cellToLocalCenter, isBayCellValid, getReservedBayCellsFromExternals, cellKey} from './workbenchData.js?v=261';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
-const views={orbit:[.68,.31],top:[0,Math.PI/2],front:[Math.PI/2,.015],rear:[-Math.PI/2,.015],side:[0,.04],bottom:[0,-Math.PI/2]};
+const views={orbit:[.68,.31],top:[0,Math.PI/2],front:[Math.PI/2,.015],rear:[-Math.PI/2,.015],side:[0,.04],cutSide:[0,.13],cutTop:[0,1.48],bottom:[0,-Math.PI/2]};
 function discard(group,keep) {
   const assets=new Set();
   group.traverse(n=>{
@@ -49,6 +50,16 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   const ray=new THREE.Raycaster();
   const panels=new THREE.Group();
   let installed=null,arrival=null;
+  let cutShell=null,cutPreview=null,cutKey='';
+  const cutFinish=new THREE.MeshStandardMaterial({color:0x30363d,metalness:.6,roughness:.38});
+  const cutControls=stage.querySelector('.wb-cut');
+  const cutHandle=cutControls.querySelector('.wb-cut-handle');
+  let cutScreen=null;
+  function clearCut(){
+    if(cutPreview)disposeCutGeometry(cutPreview.keep,cutPreview.piece);
+    if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=true;
+    cutPreview=null;cutKey='';cutScreen=null;
+  }
   const wire=new THREE.BufferGeometry();
   const corners=new THREE.BufferAttribute(new Float32Array(MAX_POINTS*3),3);
   wire.setAttribute('position',corners);
@@ -105,6 +116,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       resize.observe(stage);
       world=new RAPIER.World({x:0,y:0,z:0});
     }
+    clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car?.paintMat);
     installed=null;arrival=null;outline.visible=preview.visible=false;
     car?.dispose();
@@ -142,7 +154,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   function resetView(name) {
     view=name;
     const [yaw,pitch]=views[name];
-    tween.to({yaw,pitch,zoom:1},540);
+    tween.to({yaw,pitch,zoom:1},name.startsWith('cut')?0:540);
   }
   function buildTray(ui,phys) {
     discard(tray);
@@ -242,7 +254,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     clearRig();const bindings=[];
     const shell=ui.shell;
     const lift=ui.partial??{on:0,lift:1,off:2}[shell];
-    const goal={lift,spread:lift<=1&&car.detachable?lift:0,drawer:ui.tab==='home'?0:1,door:0,inspect:ui.tab==='make'&&ui.actionEdit?1:0};
+    const goal={lift,spread:lift<=1&&car.detachable?lift:0,drawer:['home','cut'].includes(ui.tab)?0:1,door:0,inspect:ui.tab==='make'&&ui.actionEdit?1:0};
     if(!desired||Object.keys(goal).some(k=>goal[k]!==desired[k])){
       tween.to(goal,desired&&desired.lift!==lift?lift===2||desired.lift===2?920:740:480);
       desired=goal;
@@ -581,13 +593,61 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       if(fx.update(project,safeW,safeH))redraw();
       else if(!reduce.matches)clearEffects();
     }
+    drawCut(ui);
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
     renderer.setClearColor(clear,alpha);
     orientEditor(ui,phys);
     pins.hidden=moving||ui.scrubbing||arrival;
-    if(!pins.hidden)markers(ui,phys);
+    if(!pins.hidden && ui.tab!=='cut')markers(ui,phys);
+    if(ui.tab==='cut')pins.replaceChildren();
+  }
+  function drawCut(ui){
+    const editing=ui.tab==='cut';
+    const plan=editing?ui.cutDraft:(ui.build.shellCut?.mode==='remove'?ui.build.shellCut:null);
+    cutControls.hidden=!editing;
+    if(!plan){
+      if(cutPreview)clearCut();
+      return;
+    }
+    cutShell??=car.prepareCut();
+    cutHandle.hidden=!cutShell;
+    const action=cutControls.querySelector('.wb-cut-action');
+    if(!cutShell){
+      action.textContent='此车型需有独立轮组才能切割';
+      return;
+    }
+    const {axis,sign,edge,distance}=cutShell.limits(plan.side);
+    cutHandle.hidden=distance<=.005;
+    const limit=distance<=.005?'轮轴太靠外，换一边试试':'';
+    if(action.textContent!==limit)action.textContent=limit;
+    const stamp=plan.side+':'+plan.depth+':'+editing;
+    if(stamp!==cutKey){
+      clearCut();
+      cutKey=stamp;
+      cutPreview=splitShell(cutShell,plan.side,plan.depth,cutFinish);
+      if(cutPreview){
+        cutShell.meshes.forEach(mesh=>mesh.visible=false);
+        car.rootGroup.add(cutPreview.keep,cutPreview.piece);
+        cutPreview.piece.visible=editing;
+        cutPreview.piece.position.setComponent(axis,sign*.17);
+        if(editing)cutPreview.piece.position.y+=.075;
+      }
+    }
+    if(!editing)return;
+    const center=cutShell.bounds.getCenter(new V());
+    // Project the allowed cut axis to the same screen plane as the handle.
+    const outer=center.clone().setComponent(axis,edge).add(car.rootGroup.position);
+    const inner=outer.clone().setComponent(axis,outer.getComponent(axis)-sign*distance);
+    const a=project(outer), b=project(inner);
+    cutScreen={dx:b[0]-a[0],dy:b[1]-a[1]};
+    const x=a[0]+cutScreen.dx*plan.depth;
+    const y=a[1]+cutScreen.dy*plan.depth;
+    const half=cutHandle.offsetWidth*.5+3;
+    cutHandle.style.left=Math.max(half,Math.min(stage.clientWidth-half,x))+'px';
+    cutHandle.style.top=(y-45)+'px';
+    cutHandle.setAttribute('aria-valuenow',String(Math.round(plan.depth*100)));
   }
   function cast(e,offset){
     const r=stage.getBoundingClientRect();
@@ -873,6 +933,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     rig.release(rate);held=false;wake();
   }
   function close() {
+    clearCut();cutShell=null;cutFinish.dispose();
     clearRig();panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
@@ -880,7 +941,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,get cutScreen(){return cutScreen},doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;
