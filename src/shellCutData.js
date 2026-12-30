@@ -22,25 +22,3 @@ export function readShellCut(value) {
   if(!Object.hasOwn(cutSides,value.side)||!Number.isFinite(value.depth))return null;
   return {...base,side:value.side,depth:Math.max(.01,Math.min(1,value.depth))};
 }
-
-export function readSurfaceCuts(list){
-  if(!Array.isArray(list))return [];
-  return list.flatMap(plan=>{
-    const open=!!plan?.open;
-    const minPts=open?2:3;
-    if(!plan||!['remove','release'].includes(plan.mode)||!Array.isArray(plan.nodes)||
-      plan.nodes.length<minPts||plan.nodes.length>128||
-      !plan.nodes.every(p=>Array.isArray(p)&&p.length===3&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<32)))return [];
-    const trigger=plan.trigger==='speed'?'speed':'time';
-    const min=trigger==='speed'?5:.5, max=trigger==='speed'?300:120;
-    const raw=Number(plan.threshold);
-    return [{
-      nodes:plan.nodes.map(p=>p.slice()),
-      open,
-      flip:!!plan.flip,
-      mode:plan.mode,
-      trigger,
-      threshold:Math.max(min,Math.min(max,Number.isFinite(raw)?raw:5)),
-    }];
-  });
-}

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=265';
-import {readShellCut,readSurfaceCuts} from '../src/shellCutData.js?v=265';
-import {surfaceGraph,assembleCuts} from '../src/surfaceCuts.js?v=265';
+import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=262';
+import {readShellCut} from '../src/shellCutData.js?v=262';
 
 const root=new THREE.Group();
 const material=new THREE.MeshBasicMaterial();
@@ -32,36 +31,12 @@ check('through',{...square,through:true},2);
 check('concave',{...square,path:[[-.5,-.5],[.5,-.5],[.5,0],[0,0],[0,.5],[-.5,.5]]},.75);
 check('legacy',{side:'rear',depth:1,mode:'remove'},11.2);
 if(readShellCut({...square,path:[[0,0],[0,1],[1,Infinity]]}))throw Error('malformed loop');
-
-// Test open border-to-border cut + closed cutout on the SAME open shell (like car rear + roof)!
-{
-  const openRoot=new THREE.Group();
-  const planeGeo=new THREE.PlaneGeometry(4,2,4,2);
-  planeGeo.rotateX(-Math.PI/2);
-  openRoot.add(new THREE.Mesh(planeGeo,material));
-  const openShell=prepareShell(openRoot,[new THREE.Vector3()]);
-  const g=surfaceGraph(openShell);
-  const a=g.snapNode([-1,0,-1]),b=g.snapNode([-1,0,1]);
-  const openRes=g.cutPart([a,b],true,false);
-  if(!openRes||!openRes.tris.length||!openRes.keptTris.length)throw Error('open border cut failed');
-  const plans=readSurfaceCuts([
-    {nodes:[[-1,0,-1],[-1,0,1]],open:true,mode:'remove',trigger:'time',threshold:5},
-    {nodes:[[.2,0,-.5],[1.2,0,-.5],[1.2,0,.5],[.2,0,.5]],open:false,mode:'release',trigger:'time',threshold:.5},
-  ]);
-  if(plans.length!==2||!plans[0].open||plans[1].open)throw Error('readSurfaceCuts open/closed mismatch');
-  const multi=assembleCuts(openShell,null,plans);
-  if(!multi||multi.items.length!==2)throw Error('multi-cut assemble failed: '+(multi?.items.length));
-  disposeCutGeometry(multi.keep,...multi.items.map(i=>i.piece));
-  planeGeo.dispose();
-  results.push('surface multi-cut (open + closed)');
-}
-
 geometry.dispose();material.dispose();
 
 // Run in the game page with Rapier initialized.
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=265';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=265';
+import {buildRapierCar} from '../src/car.js?v=262';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=262';
 const V=THREE.Vector3;
 const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
 const spline={sample:frame,findNearestS:p=>p.x,finishS:10000,minY:0};
@@ -96,38 +71,4 @@ try{
   world.step();
   if(car.fragment||car.shellRemoved||Math.abs(mass-car.body.mass())>.001)throw Error(JSON.stringify({reset:car.body.mass(),mass,removed:car.shellRemoved,fragment:car.fragment}));
   results.push('release, persist, restore');
-}finally{car.dispose()}
-
-// Test real multi-part F40 car shell with BOTH an open rear-tail cut (remove) AND a closed roof cut (release)!
-{
-  const baseCar=buildRapierCar({wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,workbenchBuild:cloneWorkbenchBuild({parts:[]})},frame(0),scene,world,RAPIER,0,{model:'f40',carIdx:0});
-  const baseMass=baseCar.body.mass();
-  baseCar.dispose();
-
-  const shellCuts=[
-    {nodes:[[-0.85,0.28,-0.75],[-0.85,0.28,0.75]],open:true,mode:'remove',trigger:'time',threshold:5},
-    {nodes:[[-0.25,0.58,-0.32],[0.30,0.58,-0.32],[0.30,0.58,0.32],[-0.25,0.58,0.32]],open:false,mode:'release',trigger:'time',threshold:0.35},
-  ];
-  const cfg2={wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
-    workbenchBuild:cloneWorkbenchBuild({parts:[],shellCuts})};
-  const f40=buildRapierCar(cfg2,frame(0),scene,world,RAPIER,0,{model:'f40',carIdx:0});
-  try{
-    const startMass=f40.body.mass();
-    if(!(startMass<baseMass-.0001))throw Error('f40 pre-race open cut did not reduce mass: '+startMass+' vs '+baseMass);
-    const motion={position:new V(),velocity:new V()},spring={fired:false};
-    f40.body.setLinvel({x:14,y:0,z:0},true);
-    for(let i=0;i<=120;i++){
-      motion.position.copy(f40.body.translation());motion.velocity.copy(f40.body.linvel());
-      f40.applyForces(dt,i*dt,spring,frame(motion.position.x),3,.6,spline,motion,[],false);
-      world.step();
-      f40.captureCurrPose();
-      f40.syncPose(1,dt);
-    }
-    const afterReleaseMass=f40.body.mass();
-    if(!(afterReleaseMass<startMass-.0001))throw Error('f40 mid-race closed roof cut did not detach: '+afterReleaseMass+' vs '+startMass);
-    f40.placeOnGrid(frame(0),0,road.handle,false);
-    world.step();
-    if(Math.abs(f40.body.mass()-startMass)>.001)throw Error('f40 reset mismatch: '+f40.body.mass()+' vs '+startMass);
-    results.push('f40 multi-part open rear + closed roof');
-  }finally{f40.dispose();world.free()}
-}
+}finally{car.dispose();world.free()}
