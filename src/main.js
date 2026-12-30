@@ -1,3 +1,4 @@
+import { installSunCache } from './shadowCache.js?v=257';
 import * as scale from './scale.js?v=237';
 import {hasActionDoor} from './actionData.js?v=225';
 import { compounds } from './compounds.js?v=182';
@@ -9,14 +10,14 @@ import { loadGarage } from './garage.js?v=250';
 import { createTunnel } from './tunnel.js?v=250';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildTrackEntities, TRACK_META } from './tracks.js?v=250';
+import { buildTrackEntities, TRACK_META } from './tracks.js?v=257';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
 import { GhostSystem } from './ghost.js?v=250';
-import { drawAttitudeHUD } from './hud.js?v=180';
-import { LATEST_BUILD } from './changelog.js?v=256';
+import { drawAttitudeHUD } from './hud.js?v=257';
+import { LATEST_BUILD } from './changelog.js?v=257';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
-import { createSunlitGalleryEnvironment } from './environment.js?v=256';
+import { createSunlitGalleryEnvironment } from './environment.js?v=257';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
 import { createWorkbench } from './workbench.js?v=250';
 import { cloneWorkbenchBuild } from './workbenchData.js?v=248';
@@ -120,7 +121,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
 // The attitude overlay & Three.js WebGL renderer dynamically track #canvas-container's real rect
 // (fullscreen normally, OR crisp top 16:9 widescreen landscape stage when mobile portrait tuning/paddock is open!)
 const hudOrientation = new THREE.Quaternion();
-let hudVisible = false;
+let hudVisible = false, hudRadius = 0;
 let _lastVpW = 0;
 let _lastVpH = 0;
 function getViewportRect() {
@@ -136,8 +137,18 @@ function resizeHud() {
   hudVisible = false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const { width, height } = getViewportRect();
-  hudCanvas.width = Math.floor(width * dpr);
-  hudCanvas.height = Math.floor(height * dpr);
+  // Crop the backing store to the instrument, keeping the original pixel
+  // centre, ring radius and space for the heading in portrait/split view.
+  const w = Math.floor(width * dpr), h = Math.floor(height * dpr);
+  hudRadius = Math.min(w,h) * .16 / dpr;
+  const x = Math.max(0, Math.floor(w/2 - Math.max(190, hudRadius+16)*dpr));
+  const y = Math.max(0, Math.floor(h/2 - (hudRadius+28)*dpr));
+  hudCanvas.width = w-2*x;
+  hudCanvas.height = h-2*y;
+  Object.assign(hudCanvas.style, {
+    inset: (y*height/h)+'px auto auto '+(x*width/w)+'px',
+    width: (hudCanvas.width*width/w)+'px', height: (hudCanvas.height*height/h)+'px',
+  });
 }
 function syncViewportSize(force = false) {
   const { width, height } = getViewportRect();
@@ -234,6 +245,7 @@ let currentTrack = null;
 function recreatePhysicsWorld() {
   for (let i = 0; i < carEntities.length; i++) {
     if (carEntities[i]) {
+      sunlitGallery.city.unbind(carEntities[i]);
       carEntities[i].dispose();
       carEntities[i] = null;
     }
@@ -584,6 +596,7 @@ function rebuildCar(reuse=false) {
   const active=getActiveCarIndices();
   for (let i = 0; i < carEntities.length; i++) {
     if (carEntities[i] && (!reuse || !active.includes(i))) {
+      sunlitGallery.city.unbind(carEntities[i]);
       carEntities[i].dispose();
       carEntities[i] = null;
     }
@@ -1098,6 +1111,7 @@ function onCarDNF(idx) {
     if (carEntities[idx].retireVisualAndSleep) {
       carEntities[idx].retireVisualAndSleep();
     } else {
+      sunlitGallery.city.unbind(carEntities[idx]);
       carEntities[idx].dispose();
       carEntities[idx] = null;
     }
@@ -1326,15 +1340,16 @@ function updateAttitude(rotation) {
   _hudFwd.set(1, 0, 0).applyQuaternion(rotation);
   _hudUp.set(0, 1, 0).applyQuaternion(rotation);
   _hudRight.set(0, 0, 1).applyQuaternion(rotation);
-  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible);
+  drawAttitudeHUD(hudCanvas, _hudFwd, _hudRight, _hudUp, visible, hudRadius);
 }
 
 // Coalesce inputs and late texture loads. A parked, settled scene needs no
 // frame loop. On GP tracks only the animated boost rail needs a slow tick.
 let pendingFrame = null;
 let pulseTimer = null;
-let wasMoving = false;
+let hadShadowMotion = false;
 renderer.shadowMap.autoUpdate = false;
+installSunCache(renderer, scene, dirLight, () => currentTrack);
 
 function requestFrame() {
   if (!currentTrack || tunnel.open || document.hidden || pendingFrame !== null) return;
@@ -1757,8 +1772,10 @@ function animate(now) {
   const moving = state.mode === 'racing' || pitDirector.previewCar !== null || state.paddockOpen;
   // The light is fixed in world space. Camera motion and UV animation
   // do not invalidate its depth map. Restore parked shadows after service.
-  if (moving || wasMoving) renderer.shadowMap.needsUpdate = true;
-  wasMoving = moving;
+  const shadowMotion = state.mode === 'racing' || pitDirector.previewCar !== null ||
+    (state.paddockOpen && currentTrack.shadowLayout.movers.length > 0);
+  if (shadowMotion || hadShadowMotion) renderer.shadowMap.needsUpdate = true;
+  hadShadowMotion = shadowMotion;
   try {
     const visualDt = moving ? dt : Math.min(0.25, elapsed);
     currentTrack.updateDynamics(visualDt, carEntities, state.nightMode, pitDirector);
@@ -3107,7 +3124,11 @@ document.addEventListener('visibilitychange', () => document.hidden ? suspendFra
 window.addEventListener('pagehide', suspendFrames);
 window.addEventListener('pageshow', resumeFrames);
 tunnel.addEventListener('close', resumeFrames);
-renderer.domElement.addEventListener('webglcontextrestored', invalidateShadows);
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  renderer.shadowMap.autoUpdate = false;
+  installSunCache(renderer, scene, dirLight, () => currentTrack);
+  invalidateShadows();
+});
 THREE.DefaultLoadingManager.onLoad = requestFrame;
 
 // ============================================================================

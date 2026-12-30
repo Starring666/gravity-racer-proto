@@ -5,7 +5,7 @@ import { ENERGY_FINISH, ENERGY_MERGE, ENERGY_SPLIT, energyPoints } from './energ
 import { createServiceRig } from './pitService.js?v=182';
 import { baySign, buildPitSuite, createPitSuiteKit } from './pitSuite.js?v=180';
 import { buildLasVegasMetropolis } from './vegasCity.js?v=249';
-import { buildTokyoMetropolis } from './tokyoCity.js?v=249';
+import { buildTokyoMetropolis } from './tokyoCity.js?v=257';
 import * as THREE from 'three';
 
 export const CAR_WIDTH = 1.50;
@@ -2041,6 +2041,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
 
   function updateRoster(cars,isNight,replaceDeck=true){
     if(!spline.pitZone)return;
+    if(replaceDeck) setFixed(false);
     for(const bay of pitBayControllers)bay.rig.restore();
     disposeMeshes(pitGroup);
     pitGroup.clear();
@@ -2049,6 +2050,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     updateOpenings();
     if(replaceDeck)installDeck(physPosArr);
     buildPit(pitGroup);
+    if(replaceDeck && !transition) setFixed(true);
     setNightMode(isNight);
   }
   function installDeck(vertices){
@@ -2305,6 +2307,21 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     group.add(city.root);
   }
 
+  // Track scenery stays in world space. Only the two trains change their
+  // object transforms. Fountain/tooling animations update instance buffers.
+  let shadowLayout, servicing = false;
+  function setFixed(fixed) {
+    if (fixed) group.updateMatrixWorld(true);
+    const movers = [];
+    function visit(node) {
+      if (node.userData.moves) { movers.push(node); return; }
+      node.matrixAutoUpdate = node.matrixWorldAutoUpdate = !fixed;
+      for (const child of node.children) visit(child);
+    }
+    visit(group);
+    shadowLayout = {movers};
+  }
+
   // The garage has no running physics steps. While the preview is moving,
   // prepare the matching Rapier mesh once and commit before launch.
   let displayed=hw,transition=null;
@@ -2312,6 +2329,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   function resize(width,cars,night){
     const next=width*CAR_WIDTH*.5;
     if(isEnergy)return;
+    setFixed(false);
     hw=next;
     const change=transition={from:displayed,start:null,normals:null,details:false};
     prepareWidth();
@@ -2346,9 +2364,11 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       for(let i=0;i<uvDelta.length;i++)uv.array[2*i+1]=uvBase[2*i+1]+uvDelta[i]*delta;
       uv.needsUpdate=true;
       transition=null;
+      setFixed(true);
     }
   }
   scene.add(group);
+  setFixed(true);
 
   let dynClock = 0;
 
@@ -2370,6 +2390,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
   }
 
   function updateDynamics(dt, carEntities, isNight, director) {
+    servicing = false;
     dynClock += dt;
     city?.model.updateDynamics(dt,isNight);
     // 1) Scheme B ultra-slim fiber-optic pulse flow along the embedded titanium boost rail
@@ -2382,8 +2403,9 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
       const ent = carEntities && carEntities[b.carIdx];
       const preview = director?.previewCar === b.carIdx;
       const pState = preview ? 'stopping' : ent?.getPitState?.() || 'none';
-      const servicing = director && ent?.rootGroup?.visible && pState === 'stopping' && (preview || ent.pitRemaining > 0);
-      if (servicing) {
+      const inService = director && ent?.rootGroup?.visible && pState === 'stopping' && (preview || ent.pitRemaining > 0);
+      if (inService) {
+        servicing = true;
         const shot = director.service(b.carIdx, b.rig.bay, ent, preview);
         b.rig.draw(ent, shot);
       } else b.rig.park();
@@ -2430,6 +2452,8 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     lanes,
     get hw(){return hw},
     prepareWidth,resize,
+    get shadowLayout(){return shadowLayout},
+    get servicing(){return servicing},
     get resizing(){return !!transition},
     finishWidth(){drawWidth(1)},
     advanceWidth(now){
@@ -2446,6 +2470,7 @@ export function buildTrackEntities(trackId, trackWidthMult, railHeight, scene, w
     trackCollider,
     setNightMode,updateRoster,
     takeCity(){
+      if(city)setFixed(false);
       const retained=city;
       retained?.root.removeFromParent();
       city=null;
@@ -2487,8 +2512,8 @@ function disposeMeshes(group){
     for (const mat of Array.isArray(child.material) ? child.material : [child.material]) {
       if (!mat || resources.has(mat)) continue;
       resources.add(mat);
-      for (const map of [mat.map, mat.roughnessMap, mat.bumpMap, mat.emissiveMap]) {
-        if (map && !map._sharedCached) resources.add(map);
+      for (const map of Object.values(mat)) {
+        if (map?.isTexture && !map._sharedCached && !map.isRenderTargetTexture) resources.add(map);
       }
     }
   });

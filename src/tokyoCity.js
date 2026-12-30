@@ -1203,6 +1203,7 @@ function buildRailway(root,b,k) {
     t.box(k.darkSteelMat,0,1.65,sign*5.7,2.6,2.1,.3);
   }
   t.finish();
+  train.userData.moves = true;
   const other=train.clone();
   other.rotation.y=Math.PI;
   root.add(train,other);

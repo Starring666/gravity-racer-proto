@@ -1,4 +1,4 @@
-import {cityReflections} from './cityReflections.js?v=256';
+import {cityReflections} from './cityReflections.js?v=257';
 import {createCitySky} from './citySky.js?v=256';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -83,6 +83,17 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
   let nightEnvRT = null;
   let isNightState = false;
 
+  // PMREM owns the filtered target only. Release the temporary light cards
+  // once they have been captured, including their uploaded vertex buffers.
+  function releaseCards(cards) {
+    const materials = new Set();
+    for (const card of cards.children) {
+      card.geometry.dispose();
+      materials.add(card.material);
+    }
+    for (const mat of materials) mat.dispose();
+  }
+
   function buildNightEnv() {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const nScene = new THREE.Scene();
@@ -104,6 +115,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
       nScene.add(pin);
     }
     nightEnvRT = pmrem.fromScene(nScene, 0.04);
+    releaseCards(nScene);
     pmrem.dispose();
   }
   buildNightEnv();
@@ -134,6 +146,7 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     envScene.add(woodBounce);
 
     dayEnvRT = pmrem.fromScene(envScene, 0.04);
+    releaseCards(envScene);
     scene.environment = dayEnvRT.texture;
     if ('environmentIntensity' in scene) scene.environmentIntensity = 0.72;
     pmrem.dispose();
@@ -460,6 +473,10 @@ export function createSunlitGalleryEnvironment(scene, renderer, isMobileDevice =
     const soffitFront = new THREE.Mesh(new THREE.BoxGeometry(spanX, 2.2, soffitW), wallMat);
     soffitFront.position.set(cx, ceilY - 1.1, winZ + soffitW * 0.5);
     hallGroup.add(soffitFront);
+    hallGroup.updateMatrixWorld(true);
+    for (const panel of hallGroup.children) {
+      panel.matrixAutoUpdate = panel.matrixWorldAutoUpdate = false;
+    }
 
     const halfRadius = Math.max(maxX - minX, maxZ - minZ) * 0.55 + 16;
     return { cx, cy: 0.5 * (minY + maxY), cz, halfRadius };

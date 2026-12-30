@@ -2,7 +2,7 @@
  * Minimalist Translucent Centered Aircraft Attitude Indicator HUD (水平仪)
  * Shows Pitch, Roll/Bank, and Heading readouts ABOVE the ring.
  */
-export function drawAttitudeHUD(canvas, fwd, right, up, visible) {
+export function drawAttitudeHUD(canvas, fwd, right, up, visible, radius) {
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -15,7 +15,7 @@ export function drawAttitudeHUD(canvas, fwd, right, up, visible) {
 
   const cx = W * 0.5;
   const cy = H * 0.5;
-  const r = Math.min(W, H) * 0.16;
+  const r = radius ?? Math.min(W, H) * 0.16;
 
   const worldPitch = Math.asin(Math.max(-1, Math.min(1, fwd.y)));
   const worldRoll = Math.atan2(right.y, up.y);
