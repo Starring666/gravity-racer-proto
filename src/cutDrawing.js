@@ -1,4 +1,3 @@
-import {inLoop} from './shellCut.js?v=262';
 import * as THREE from 'three';
 
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -8,16 +7,6 @@ function closest(p,a,b){
   const t=Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/(x*x+y*y||1)));
   return [a[0]+t*x,a[1]+t*y];
 }
-function simplify(points,tol){
-  let far=tol,at=-1;
-  for(let i=1;i<points.length-1;i++){
-    const d=dist(points[i],closest(points[i],points[0],points.at(-1)));
-    if(d>far){far=d;at=i}
-  }
-  if(at<0)return [points[0],points.at(-1)];
-  return simplify(points.slice(0,at+1),tol).slice(0,-1).concat(simplify(points.slice(at),tol));
-}
-
 // Cache an orthographic depth image for touch hit tests, silhouette snapping
 // and projecting the ink back onto the shell without GPU readbacks.
 export function drawingFrame(shell,root,cam,stage){
@@ -31,7 +20,7 @@ export function drawingFrame(shell,root,cam,stage){
   const w=Math.ceil(width*factor),h=Math.ceil(height*factor);
   const depth=new Float32Array(w*h).fill(-Infinity);
   const sample=([x,y])=>x<0||x>=width||y<0||y>=height?-Infinity:depth[Math.floor(y*factor)*w+Math.floor(x*factor)];
-  const features=[],cache=new Map();
+  const edges=new Map(),cache=new Map();
   function project(p){
     v.fromArray(p).applyQuaternion(inv);
     return [ox+scale*v.x,oy-scale*v.y,v.z];
@@ -55,88 +44,110 @@ export function drawingFrame(shell,root,cam,stage){
       }
       for(let j=0;j<3;j++){
         const p=tri[j],r=tri[(j+1)%3];
-        if(dist(p,r)>24&&(Math.abs(p[0]-r[0])<2||Math.abs(p[1]-r[1])<2))features.push([p,r]);
+        if(dist(p,r)<7)continue;
+        const id=v=>v.map(n=>Math.round(n*1000)).join(',');
+        const key=[id(p),id(r)].sort().join('/');
+        const normal=new THREE.Vector3(dx/scale,-dy/scale,b[2]-a[2]).cross(
+          new THREE.Vector3(ex/scale,-ey/scale,c[2]-a[2])).normalize();
+        const prior=edges.get(key);
+        if(!prior)edges.set(key,{a:p,b:r,normal,material:src.material,feature:true});
+        else prior.feature=prior.material!==src.material||Math.abs(prior.normal.dot(normal))<.85;
+
       }
     }
   }
-  const lines=features.filter(([a,b])=>{
+  const visible=p=>Number.isFinite(sample(p));
+  const lines=[...edges.values()].filter(({a,b,feature})=>{
     const mid=a.map((n,i)=>(n+b[i])/2);
-    return Math.abs(mid[2]-sample(mid))<.035;
+    return feature&&Math.abs(mid[2]-sample(mid))<.04;
   });
   const center=project(shell.bounds.getCenter(v).toArray());
+  const corners=[];
+  for(const x of [shell.bounds.min.x,shell.bounds.max.x])
+    for(const z of [shell.bounds.min.z,shell.bounds.max.z])
+      corners.push(project([x,0,z]));
+  const mask=document.createElement('canvas');
+  mask.width=w;mask.height=h;
+  const ctx=mask.getContext('2d'),pixels=ctx.createImageData(w,h);
+  for(let i=0;i<depth.length;i++)if(Number.isFinite(depth[i]))pixels.data[4*i+3]=255;
+  ctx.putImageData(pixels,0,0);
+  const bounds={left:w,right:0,top:h,bottom:0};
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(Number.isFinite(depth[y*w+x])){
+    bounds.left=Math.min(bounds.left,x);bounds.right=Math.max(bounds.right,x);
+    bounds.top=Math.min(bounds.top,y);bounds.bottom=Math.max(bounds.bottom,y);
+  }
+  const rails=[];
+  for(const z of [shell.bounds.min.z,0,shell.bounds.max.z])
+    rails.push([project([shell.bounds.min.x,0,z]),project([shell.bounds.max.x,0,z])]);
+  let latch=null;
   function snap(p){
-    let best=p,min=4;
-    for(const [a,b] of lines){
-      const hit=closest(p,a,b),d=dist(hit,p);
-      if(d<min){min=d;best=hit}
+    const candidates=[{p:[center[0],p[1]],name:'中心纵线'},{p:[p[0],center[1]],name:'中心横线'}];
+    for(const [a,b] of rails)candidates.push({p:closest(p,a,b),name:'纵向基准'});
+    for(const t of [.25,.75]){
+      candidates.push({p:[(bounds.left+(bounds.right-bounds.left)*t)/factor,p[1]],name:'四分线'});
+      candidates.push({p:[p[0],(bounds.top+(bounds.bottom-bounds.top)*t)/factor],name:'四分线'});
     }
-    return best.map((n,i)=>Math.abs(p[i]-center[i])<6?center[i]:n);
-  }
-  function edge(p){
-    if(!Number.isFinite(sample(p)))return p;
-    for(let r=2;r<=10;r+=2)for(let i=0;i<16;i++){
-      const a=i*Math.PI/8,t=[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)];
-      if(!Number.isFinite(sample(t)))return t;
+    for(const {a,b} of lines){
+      const near=closest(p,a,b);
+      if(dist(near,p)<16&&visible(near))candidates.push({p:near,name:'车身棱线'});
+      for(const end of [a,b])if(dist(p,end)<14)candidates.push({p:end.slice(0,2),name:'端点'});
     }
-    return null;
-  }
-  function trace(points,mirror=false){
-    const paths=[];
-    let path='';
-    for(let i=1;i<points.length;i++){
-      const a=points[i-1],b=points[i],count=Math.max(1,Math.ceil(dist(a,b)/2));
-      for(let j=0;j<=count;j++){
-        let p=a.map((n,k)=>n+(b[k]-n)*j/count);
-        const z=sample(p);
-        if(!Number.isFinite(z)){if(path)paths.push(path);path='';continue}
-        if(mirror){
-          v.set(...local(p),z).applyQuaternion(q);v.z*=-1;
-          p=project(v.toArray());
+    for(let r=1;r<=10;r+=2){
+      let found=false;
+      for(let j=0;j<12;j++){
+        const a=j*Math.PI/6,d=[Math.cos(a),Math.sin(a)],inside=p.map((n,i)=>n+r*d[i]);
+        if(visible(inside)&&!visible(inside.map((n,i)=>n+3*d[i]))){
+          candidates.push({p:inside,name:'车壳边缘'});found=true;break;
         }
-        path+=(path?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);
+      }
+      if(found)break;
+    }
+    if(latch?.name){
+      const retained=candidates.filter(c=>c.name===latch.name&&dist(c.p,latch.p)<14&&visible(c.p))
+        .sort((a,b)=>dist(a.p,p)-dist(b.p,p))[0];
+      if(retained&&dist(retained.p,p)<10)return latch=retained;
+    }
+    const best=candidates.filter(c=>visible(c.p)).sort((a,b)=>dist(a.p,p)-dist(b.p,p))[0];
+    return latch=best&&dist(best.p,p)<7?best:{p,name:''};
+  }
+  function nearest(p){
+    if(visible(p))return p;
+    let best=null,d=Infinity;
+    for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
+      if(!Number.isFinite(depth[y*w+x]))continue;
+      const a=[(x+.5)/factor,(y+.5)/factor],k=dist(p,a);
+      if(k<d){best=a;d=k}
+    }
+    return best;
+  }
+  let reflected;
+  function mirrorMask(poly,through){
+    if(!reflected){
+      reflected=[];
+      for(let y=bounds.top;y<=bounds.bottom;y++)for(let x=bounds.left;x<=bounds.right;x++){
+        const i=y*w+x,z=depth[i];
+        if(!Number.isFinite(z))continue;
+        v.set(...local([(x+.5)/factor,(y+.5)/factor]),z).applyQuaternion(q);v.z*=-1;
+        const pos=project(v.toArray());
+        const opposite=sample(pos);
+        reflected.push([i,pos[0],pos[1],Number.isFinite(opposite)&&Math.abs(opposite-pos[2])<.04]);
       }
     }
-    if(path)paths.push(path);
-    return paths.join('');
-  }
-  function finish(points){
-    let tol=2.4,stroke=simplify(points,tol);
-    while(stroke.length>34)stroke=simplify(points,tol*=1.4);
-    const loop=stroke.length>3&&dist(stroke[0],stroke.at(-1))<19;
-    if(loop)stroke.pop();
-    else{
-      const start=edge(stroke[0]),end=edge(stroke.at(-1));
-      if(!start||!end)return {gaps:[!start,!end]};
-      stroke[0]=start;stroke[stroke.length-1]=end;
+    const layer=document.createElement('canvas');layer.width=w;layer.height=h;
+    const context=layer.getContext('2d'),pix=context.createImageData(w,h);
+    for(const [i,x,y,visible] of reflected){
+      if(!through&&!visible)continue;
+      let inside=false;
+      for(let j=0,k=poly.length-1;j<poly.length;k=j++){
+        const a=poly[j],b=poly[k];
+        if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+      }
+      if(inside){const at=i*4;pix.data.set([255,176,98,80],at)}
     }
-    if(!trace(points))return {miss:true};
-    const path=stroke.map(local);
-    if(!loop){
-      // Continue open ends outside the silhouette, closing around the outside
-      // of a circle enclosing the whole chassis.
-      const extend=(a,b)=>{
-        const theta=Math.atan2(a[1]-b[1],a[0]-b[0]);
-        return [a[0]+10*Math.cos(theta),a[1]+10*Math.sin(theta)];
-      };
-      const first=extend(path[0],path[1]),last=extend(path.at(-1),path.at(-2));
-      const angle=([x,y])=>Math.atan2(y,x);
-      let end=angle(first);
-      if(end<angle(last))end+=2*Math.PI;
-      path.push(last);
-      for(let a=angle(last)+Math.PI/3;a<end;a+=Math.PI/3)path.push([10*Math.cos(a),10*Math.sin(a)]);
-      path.push(first);
-    }
-    if(loop)stroke.push(stroke[0]);
-    return {plan:{path:path.map(p=>p.map(round)),q:q.toArray().map(round)},stroke};
+    context.putImageData(pix,0,0);return layer;
   }
-  function pick(p,path){
-    if(!Number.isFinite(sample(p)))return null;
-    return inLoop(path,...local(p));
-  }
-  function anchor(p){
-    const z=sample(p);
-    return new THREE.Vector3(...local(p),Number.isFinite(z)?z:0).applyQuaternion(q);
-  }
-  return {snap,finish,trace,pick,anchor,projectLocal:v=>project(v.toArray()).slice(0,2)};
-
+  const axis=corners[2].map((n,i)=>n-corners[0][i]);
+  return {mask,mirrorMask,width,height,scale,center,axis,nearest,snap,visible,plan:poly=>({
+    path:poly.map(local),q:q.toArray().map(round)
+  })};
 }

@@ -7,7 +7,7 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=262';
+import {benchView} from './benchView.js?v=263';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
@@ -45,57 +45,92 @@ export function createWorkbench(options) {
   const cutControls=document.createElement('div');
   cutControls.className='wb-cut';
   cutControls.hidden=true;
-  cutControls.innerHTML=`<svg class="wb-ink"><path class="ghost"/><path class="line"/><path class="twin"/><g/></svg>
+  cutControls.innerHTML=`<canvas class="wb-ink"></canvas>
 
     <div class="wb-cut-dock"><div class="wb-cut-action" role="status"></div>
     <div class="wb-cut-sides"></div><div class="wb-cut-buttons"></div></div>`;
   stage.append(cutControls);
   const cutButtons=cutControls.querySelector('.wb-cut-buttons');
   const viewer=benchView({...options,stage});
-  const ink=cutControls.querySelector('svg');
-  let cutDrag,frame,points=[],gaps,turned=false,through=false,mirror=false;
-  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  function paintStroke(){
-    const px=p=>viewer.cutPixel(frame.anchor(p));
-    const reproject=twin=>points.map((p,i)=>{
-      const v=frame.anchor(p);if(twin)v.z*=-1;
-      return (i?'L':'M')+viewer.cutPixel(v).join(' ');
-    }).join('');
-    ink.querySelector('.line').setAttribute('d',points.length?(turned?reproject(false):frame.trace(points)):'');
-    ink.querySelector('.twin').setAttribute('d',points.length&&mirror?(turned?reproject(true):frame.trace(points,true)):'');
-    ink.querySelector('.ghost').setAttribute('d',cutDrag&&points.length?'M'+points.join('L'):'');
-    ink.querySelector('g').innerHTML=(gaps||[]).map((gap,i)=>{
-      if(!gap)return '';
-      const project=turned?px:p=>p;
-      const [x,y]=project(i?points.at(-1):points[0]),other=project(i?points.at(-2):points[1]);
-      const k=23/(distance([x,y],other)||1);
-      return '<path d="M'+x+' '+y+'l'+(x-other[0])*k+' '+(y-other[1])*k+'"/><circle cx="'+x+'" cy="'+y+'" r="7"/>';
-    }).join('');
-  }
+  const ink=cutControls.querySelector('canvas'),ctx=ink.getContext('2d');
+  let frame,shape,cutDrag,tool='end',through=true,mirror=false,pulse,guide='';
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const plus=(a,b,k)=>[a[0]+b[0]*k,a[1]+b[1]*k];
+  const unit=(x,y)=>{const n=Math.hypot(x,y)||1;return [x/n,y/n]};
   function resetStroke(){
-    points=[];turned=false;frame=null;cutDrag=gaps=null;
-    paintStroke();
+    clearTimeout(pulse);frame=shape=cutDrag=null;guide='';
+    ctx.clearRect(0,0,ink.width,ink.height);
   }
   function loadCut(){
+    resetStroke();ui.cutDraft=ui.build.shellCut;ui.cutChosen=!!ui.cutDraft;
+    ui.cutHidden=false;tool='end';through=true;mirror=false;
+  }
+  function polygon(){
+    const {c,n,r}=shape,t=[-n[1],n[0]],far=frame.scale*6;
+    if(tool==='patch')return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[c[0]+x*r,c[1]+y*r*.66]);
+    return [plus(c,t,-far),plus(c,t,far),plus(plus(c,t,far),n,far),plus(plus(c,t,-far),n,far)];
+  }
+  function handles(){
+    const {c,n,r}=shape;
+    if(tool==='patch')return [c,frame.nearest([c[0]+r,c[1]])];
+    const t=[-n[1],n[0]];
+    let last=c;
+    for(let k=2;k<frame.width+frame.height;k+=2){
+      const p=plus(c,t,k);
+      if(frame.visible(p))last=p;
+    }
+    return [c,last];
+  }
+  const gentle=matchMedia('(prefers-reduced-motion: reduce)');
+  function paint(flash=false){
+    if(!shape)return;
+    const {width,height,mask}=frame;
+    if(ink.width!==width||ink.height!==height){ink.width=width;ink.height=height}
+    ctx.clearRect(0,0,width,height);
+    const poly=polygon();
+    ctx.beginPath();poly.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+    ctx.fillStyle=flash&&!gentle.matches?'rgba(255,193,107,.40)':'rgba(255,169,85,.22)';ctx.fill();
+    ctx.strokeStyle='#ffe1a9';ctx.lineWidth=2;ctx.stroke();
+    if(mirror)ctx.drawImage(frame.mirrorMask(poly,through),0,0,width,height);
+    ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0,width,height);ctx.globalCompositeOperation='source-over';
+    handles().forEach(([x,y],i)=>{
+      ctx.beginPath();ctx.arc(x,y,i?5:7,0,2*Math.PI);ctx.fillStyle=i?'white':'#ff9748';ctx.fill();
+      ctx.strokeStyle='#493420';ctx.stroke();
+    });
+    if(flash){clearTimeout(pulse);pulse=setTimeout(()=>paint(false),145)}
+  }
+  function startShape(e){
+    const hit=viewer.shellPoint(e);
+    if(!hit)return;
+    frame=viewer.cutFrame();
+    if(!frame)return;
+    const p=frame.nearest(point(e));if(!p)return;
+    const axis=unit(...frame.axis.slice(0,2));
+    const delta=p.map((x,i)=>x-frame.center[i]);
+    const side=delta[0]*axis[0]+delta[1]*axis[1]>=0?1:-1;
+    const n=Math.hypot(...frame.axis.slice(0,2))>14?axis.map(x=>x*side):unit(...delta);
+    shape={c:frame.nearest(tool==='patch'?p:plus(p,n,-frame.scale*.18)),n,r:frame.scale*.28};
+    guide='';cutUI();paint(true);
+  }
+  function finishShape(){
+    const prior=ui.build.shellCut||{};
+    const plan=readShellCut({...prior,mode:prior.mode||'remove',...frame.plan(polygon()),through,mirror,flip:false});
+    if(!plan||!viewer.acceptCut(plan)){toast('这条线没有分出切块，请向内拖一点');return false}
     resetStroke();
-    ui.cutDraft=ui.build.shellCut;
-    ui.cutChosen=!!ui.cutDraft;
-    through=!!ui.cutDraft?.through;mirror=!!ui.cutDraft?.mirror;
-    ui.cutHidden=false;ui.refreshInk=()=>{if(turned&&points.length)paintStroke()};
+    change(()=>{ui.cutChosen=true;ui.cutHidden=false;ui.build.shellCut=ui.cutDraft=plan});
+    return true;
   }
   function cutUI(){
-    const saved=ui.build.shellCut,selected=ui.cutChosen,ready=!!ui.cutDraft;
+    const saved=ui.build.shellCut,selected=ui.cutChosen;
     const toggle=(action,label,on)=>button(action,label,on?'active':'');
-    $('.wb-cut-action').textContent=ui.readOnly?'拖动旋转查看':
-      selected?'拖动旋转检查切口'+(saved?.path?' · 点剩余车壳换边':''):
-      gaps?'还连着 · 从橙点补到边缘，或画回起点':
-      ready?'点一下想取下的那块车壳':'拖车壳下刀 · 拖空白转车 · 双指缩放';
-    $('.wb-cut-sides').innerHTML=ui.readOnly?'':
-      (selected?button('cutHide',ui.cutHidden?'显示切块':'只看剩余'):
-        toggle('cutThrough',through?'✓ 贯穿':'贯穿',through)+toggle('cutMirror',mirror?'✓ 镜像':'镜像',mirror))+
-      (points.length||selected?button('cutAgain','重画'):'')+
-      (saved?button('cutReset','恢复原车'):'');
-    cutButtons.innerHTML=!selected||ui.readOnly?'':
+    $('.wb-cut-action').textContent=ui.readOnly?'拖动旋转查看':selected?'拖动检查切口':
+      shape?(guide?'已吸附 · '+guide:tool==='patch'?'拖橙点移动，拖白点调整大小':'拖橙点移线，拖白点调斜度'):
+      tool==='line'?'在壳上拖一笔画直线':'点想取下的车壳 · 拖空白转车';
+    $('.wb-cut-sides').innerHTML=ui.readOnly?'':selected?
+      button('cutHide',ui.cutHidden?'显示切块':'只看剩余')+button('cutAgain','重新切割')+button('cutReset','恢复原车'):
+      ['end','patch','line'].map((k,i)=>toggle('cutTool:'+k,['整段','局部开孔','画直线'][i],tool===k)).join('')+
+      (shape?button('cutConfirm','确认边界','hot'):'');
+    cutButtons.innerHTML=ui.readOnly?'':!selected?(shape?toggle('cutThrough','贯穿',through)+toggle('cutMirror','镜像',mirror)+(tool!=='patch'?button('cutFlip','换边'):'')+button('cutAgain','重选'):''):
       '<div class="wb-cut-mode">'+toggle('cutCommit:remove','赛前取下',saved.mode==='remove')+
       toggle('cutCommit:release','比赛中脱离',saved.mode==='release')+'</div>'+
       (saved.mode==='release'?'<label>触发 <select aria-label="脱离触发条件" data-cut-trigger><option value="time">发车后</option><option value="speed">达到车速</option></select><input aria-label="触发阈值" data-cut-threshold type="number" value="'+saved.threshold+'" step="'+(saved.trigger==='time'?.5:5)+'" min="'+(saved.trigger==='time'?.5:5)+'" max="'+(saved.trigger==='time'?120:300)+'">'+(saved.trigger==='time'?'秒':'km/h')+'</label>':'');
@@ -105,120 +140,95 @@ export function createWorkbench(options) {
   }
   function cutCommand(cmd,key){
     if(ui.readOnly)return;
-    if(cmd==='cutReset'){
-      return change(()=>{ui.build.shellCut=null;loadCut()});
-    }else if(cmd==='cutAgain'){
-      resetStroke();ui.cutDraft=null;ui.cutChosen=ui.cutHidden=false;
-    }else if(cmd==='cutCommit'){
-      return change(()=>ui.build.shellCut=readShellCut({...ui.build.shellCut,mode:key}));
-    }else if(cmd==='cutHide')ui.cutHidden=!ui.cutHidden;
-    else{
-      if(cmd==='cutThrough')through=!through;
-      if(cmd==='cutMirror')mirror=!mirror;
-      if(ui.cutDraft)Object.assign(ui.cutDraft,{through,mirror});
-      paintStroke();
+    if(cmd==='cutReset')return change(()=>{ui.build.shellCut=null;loadCut()});
+    if(cmd==='cutAgain'){resetStroke();ui.cutDraft=null;ui.cutChosen=ui.cutHidden=false}
+    if(cmd==='cutCommit')return change(()=>ui.build.shellCut=readShellCut({...ui.build.shellCut,mode:key}));
+    if(cmd==='cutHide')ui.cutHidden=!ui.cutHidden;
+    if(cmd==='cutConfirm')return finishShape();
+    if(cmd==='cutTool'){
+      tool=key;through=key!=='patch';
+      if(shape){shape.r=frame.scale*.28;paint(true)}
     }
+    if(cmd==='cutFlip'&&shape){shape.n=shape.n.map(x=>-x);paint(true)}
+    if(cmd==='cutThrough'){through=!through;paint(true)}
+    if(cmd==='cutMirror'){mirror=!mirror;paint(true)}
     cutUI();viewer.redraw();
   }
   function point(e){
-    const rect=stage.getBoundingClientRect();
-    return [e.clientX-rect.left,e.clientY-rect.top];
+    const r=stage.getBoundingClientRect();
+    return [e.clientX-r.left,e.clientY-r.top];
+  }
+  function editBoundary(p,d){
+    const before=[...shape.c,...shape.n,shape.r].join();
+    const hit=frame.snap(frame.nearest(p));
+    guide=hit.name;
+    if(d.kind==='line'||d.kind==='tilt'){
+      const origin=d.kind==='line'?d.start:shape.c;
+      if(dist(origin,hit.p)<5)return;
+      const angle=Math.atan2(hit.p[1]-origin[1],hit.p[0]-origin[0]);
+      const step=Math.PI/12,rounded=Math.round(angle/step)*step;
+      const aligned=Math.abs(angle-rounded)<(d.lock===rounded?.085:.05);
+      const a=aligned?rounded:angle;d.lock=aligned?rounded:null;
+      if(aligned)guide=Math.round(a*180/Math.PI)+'°';
+      const n=[-Math.sin(a),Math.cos(a)];
+      if(n[0]*d.normal[0]+n[1]*d.normal[1]<0)n.forEach((x,i)=>n[i]=-x);
+      shape.n=n;
+      if(d.kind==='line')shape.c=frame.nearest(plus(origin,[Math.cos(a),Math.sin(a)],dist(origin,hit.p)/2));
+    }else if(d.kind==='size')shape.r=Math.max(5,dist(shape.c,hit.p));
+    else shape.c=hit.p;
+    if(before!==[...shape.c,...shape.n,shape.r].join())paint(true);
+    $('.wb-cut-action').textContent=guide?'已吸附 · '+guide:'松手微调，确认后查看切口';
   }
   stage.addEventListener('pointerdown',e=>{
     if(ui.tab!=='cut'||e.target.closest('.wb-cut,button,input,select')||e.button!==0)return;
     if(cutDrag){
-      if(!cutDrag.pinch&&e.pointerType==='touch'){
-        const stagePointer=cutDrag.id,lastPoint=cutDrag.last;stage.setPointerCapture(e.pointerId);
-        if(!cutDrag.orbit&&cutDrag.moved){resetStroke();cutDrag={id:stagePointer,p:lastPoint,last:lastPoint,orbit:true}}
-        cutDrag.pinch={id:e.pointerId,p:point(e)};
+      if(!shape&&!cutDrag.second&&e.pointerType==='touch'){
+        stage.setPointerCapture(e.pointerId);cutDrag.second={id:e.pointerId,p:point(e)};
       }
       return;
     }
-    const p=point(e),world=viewer.shellPoint(e);
-    const nearGap=gaps?.some((gap,i)=>{
-      if(!gap)return false;
-      const end=i?points.at(-1):points[0];
-      return distance(p,turned?viewer.cutPixel(frame.anchor(end)):end)<22;
-    });
-    const orbit=ui.cutChosen||ui.readOnly||(!world&&!nearGap)||e.shiftKey;
-    const fromView=()=>turned&&frame&&world?frame.projectLocal(world):p;
-    if(!orbit){
-      if(!points.length){frame=viewer.cutFrame();turned=false}
-      if(!frame)return toast('此车型需要独立轮组才能切割');
+    const p=point(e);
+    let kind='orbit';
+    if(!ui.cutChosen&&!ui.readOnly){
+      if(shape){
+        const [center,edge]=handles();
+        kind=dist(p,edge)<20&&dist(p,edge)<dist(p,center)?(tool==='patch'?'size':'tilt'):'move';
+      }else if(viewer.shellPoint(e))kind='start';
     }
-    e.preventDefault();stage.setPointerCapture(e.pointerId);
-    cutDrag={id:e.pointerId,p,last:p,inkStart:fromView(),orbit};
+    stage.setPointerCapture(e.pointerId);
+    cutDrag={id:e.pointerId,start:p,last:p,kind,normal:shape?.n};
   });
   stage.addEventListener('pointermove',e=>{
-    const d=cutDrag;
-    if(!d||ui.tab!=='cut')return;
-    if(d.pinch){
-      const before=distance(d.last,d.pinch.p),old=e.pointerId===d.id?d.last:d.pinch.p;
-      if(e.pointerId===d.id)d.last=point(e);
-      else if(e.pointerId===d.pinch.id)d.pinch.p=point(e);
-      const pos=point(e);turned=true;viewer.orbit((pos[0]-old[0])/2,(pos[1]-old[1])/2);
-      if(before>5)viewer.zoom(distance(d.last,d.pinch.p)/before);
+    const d=cutDrag;if(!d||ui.tab!=='cut')return;
+    const p=point(e);
+    if(d.second){
+      const old=dist(d.last,d.second.p),prev=e.pointerId===d.id?d.last:d.second.p;
+      if(e.pointerId===d.id)d.last=p;else if(e.pointerId===d.second.id)d.second.p=p;else return;
+      viewer.orbit((p[0]-prev[0])/2,(p[1]-prev[1])/2);
+      if(old>5)viewer.zoom(dist(d.last,d.second.p)/old);
       return;
     }
-    if(e.pointerId!==d.id)return;
-    let p=point(e);
-    if(!d.moved&&distance(p,d.p)<5)return;
-    if(d.orbit){
-      turned=true;viewer.orbit(p[0]-d.last[0],p[1]-d.last[1]);
-      if(!d.moved)cutUI();
-    }else{
-      if(turned&&!points.length){frame=viewer.cutFrame();turned=false}
-      if(turned){
-        const world=viewer.shellPoint(e);
-        if(world)p=frame.projectLocal(world);
-        else if(points.length>1){
-          const a=points.at(-1),b=points.at(-2),len=distance(a,b)||1;
-          p=a.map((n,i)=>n+4*(n-b[i])/len);
-        }
-      }
-      if(!d.moved){
-        if(gaps&&gaps[0]&&distance(points[0],d.inkStart)<30)points.reverse();
-        else if(!gaps||!gaps[1]||distance(points.at(-1),d.inkStart)>30)points=[frame.snap(d.inkStart)];
-        gaps=null;ui.cutDraft=null;viewer.redraw();
-      }
-      if(distance(p,points.at(-1))>2)points.push(frame.snap(p));
-      paintStroke();
+    if(d.id!==e.pointerId||!d.moved&&dist(p,d.start)<4)return;
+    if(d.kind==='start'){
+      const rect=stage.getBoundingClientRect();
+      startShape({clientX:rect.left+d.start[0],clientY:rect.top+d.start[1]});
+      if(!shape)return;
+      d.kind=tool==='line'?'line':tool==='patch'?'size':'move';d.normal=shape.n;
     }
-    d.last=point(e);d.moved=true;
+    if(d.kind==='orbit')viewer.orbit(p[0]-d.last[0],p[1]-d.last[1]);
+    else editBoundary(p,d);
+    d.last=p;d.moved=true;
   });
-  stage.addEventListener('pointercancel',e=>{
-    if(cutDrag?.id!==e.pointerId&&cutDrag?.pinch?.id!==e.pointerId)return;
-    resetStroke();if(ui.tab==='cut')cutUI();
-  });
+  stage.addEventListener('pointercancel',()=>{cutDrag=null});
   stage.addEventListener('pointerup',e=>{
-    const d=cutDrag;
-    if(d?.pinch&&(d.id===e.pointerId||d.pinch.id===e.pointerId)){cutDrag=null;return}
-    if(!d||e.pointerId!==d.id)return;
-    cutDrag=null;
-    if(ui.tab!=='cut'||ui.readOnly)return;
-    if(d.moved&&!d.orbit){
-      const p=turned?points.at(-1):frame.snap(point(e));
-      if(distance(points.at(-1),p)>1)points.push(p);
-      const result=frame.finish(points);
-      if(result.miss){resetStroke();toast('请划过车壳')}
-      else if(result.gaps)gaps=result.gaps;
-      else {points=result.stroke;ui.cutDraft={...result.plan,through,mirror,flip:false}}
-      paintStroke();cutUI();viewer.redraw();return;
+    const d=cutDrag;if(!d||(e.pointerId!==d.id&&e.pointerId!==d.second?.id))return;
+    cutDrag=null;if(d.second||ui.readOnly||ui.tab!=='cut')return;
+    if(!d.moved&&d.kind==='start')startShape(e);
+    else if(shape&&!d.moved&&d.kind==='move'&&tool!=='patch'){
+      const p=point(e),s=shape;
+      if(frame.visible(p)&&(p[0]-s.c[0])*s.n[0]+(p[1]-s.c[1])*s.n[1]<0)cutCommand('cutFlip');
     }
-    if(d.moved||!ui.cutDraft?.path)return;
-    const world=viewer.shellPoint(e);
-    const hit=ui.cutChosen?viewer.cutPick(e):world?frame.pick(frame.projectLocal(world),ui.cutDraft.path):null;
-    if(hit===null)return toast('点一下车壳选块');
-    if(ui.cutChosen&&hit)return;
-    const next=readShellCut({mode:'remove',...ui.cutDraft,...(ui.cutChosen?ui.build.shellCut:{
-      mode:ui.build.shellCut?.mode??'remove',trigger:ui.build.shellCut?.trigger,threshold:ui.build.shellCut?.threshold
-    }),flip:hit?ui.cutDraft.flip:!ui.cutDraft.flip});
-    if(!next||!viewer.acceptCut(next))return toast('没有留下车壳，请换边或关闭镜像');
-    resetStroke();
-    change(()=>{
-      ui.cutChosen=true;ui.cutHidden=false;
-      ui.build.shellCut=ui.cutDraft=next;
-    });
+    cutUI();
   });
   cutButtons.addEventListener('change',event=>{
     const saved=ui.build.shellCut;
@@ -667,8 +677,7 @@ export function createWorkbench(options) {
   }
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
-    if(cmd==='apply'&&ui.tab==='cut'&&!ui.cutChosen&&points.length)
-      return toast(gaps?'从橙点补完切线，或重画':'先点选要取走的车壳');
+    if(cmd==='apply'&&ui.tab==='cut'&&shape&&!finishShape())return;
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
     if(cmd.startsWith('cut'))return cutCommand(cmd,key);
     if(cmd==='snap'){ui.snap=!ui.snap;viewer.clearSnap();viewer.hover(null);inspect();return}
@@ -1053,7 +1062,7 @@ export function createWorkbench(options) {
     place(p);
   });
   stage.addEventListener('pointerleave',()=>{viewer.clearSnap();viewer.hover(null)});
-  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut'){if(cutDrag)return;turned=!!points.length}viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
+  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut'){if(cutDrag||shape)return}viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
     if(ui.tab==='make'&&!drag&&e.key.startsWith('Arrow')&&!e.target.closest('input,textarea,select')){

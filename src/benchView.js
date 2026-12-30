@@ -1,4 +1,4 @@
-import {drawingFrame} from './cutDrawing.js?v=262';
+import {drawingFrame} from './cutDrawing.js?v=263';
 import {fillTray} from './shellTray.js?v=262';
 import {splitShell,disposeCutGeometry} from './shellCut.js?v=262';
 import {previewScene} from './actionPreview.js?v=244';
@@ -507,7 +507,6 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       else if(!reduce.matches)clearEffects();
     }
     drawCut(ui);
-    if(ui.tab==='cut')ui.refreshInk?.();
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
@@ -557,13 +556,6 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         k*Math.min(room,1.18)*facing*facing);
       if(t<1)redraw();
     }
-  }
-  function cutPick(e){
-    if(!cutPreview)return null;
-    cast(e);
-    const {keep,piece}=cutPreview;
-    const hit=ray.intersectObjects(piece.visible?[keep,piece]:[keep],true)[0];
-    return hit?hit.object.parent===piece:null;
   }
   function acceptCut(plan){
 
@@ -879,7 +871,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,redraw,cutFrame,shellPoint,cutPixel:v=>project(v.clone().add(car.rootGroup.position)),cutPick,acceptCut,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,cutFrame,shellPoint,acceptCut,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;
