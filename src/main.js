@@ -1,5 +1,5 @@
 import {warmTrack} from './trackWarmup.js?v=259';
-import { createTrackIntro } from './trackIntro.js?v=259';
+import { createTrackIntro } from './trackIntro.js?v=260';
 import { installSunCache } from './shadowCache.js?v=257';
 import * as scale from './scale.js?v=237';
 import {hasActionDoor} from './actionData.js?v=225';
@@ -16,7 +16,7 @@ import { buildTrackEntities, TRACK_META } from './tracks.js?v=258';
 import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=250';
 import { GhostSystem } from './ghost.js?v=250';
 import { drawAttitudeHUD } from './hud.js?v=257';
-import { LATEST_BUILD } from './changelog.js?v=259';
+import { LATEST_BUILD } from './changelog.js?v=260';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=258';

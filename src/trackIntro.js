@@ -60,17 +60,17 @@ export function createTrackIntro(){
   panel.innerHTML=`
     <div class="ci-content">
       <header><span class="ci-brand"><i></i>GRAVITY LAB</span><span class="ci-code"></span></header>
-      <div class="ci-map" aria-hidden="true">
-        <svg viewBox="0 0 640 274" fill="none" stroke-linejoin="round" stroke-linecap="round">
-          <path class="ci-depth" stroke="#12151a" stroke-width="11"/>
-          <path class="ci-edge" stroke="#68717c" stroke-width="7"/>
-          <path class="ci-road" stroke="#fafbfe" stroke-width="5"/>
-          <path class="ci-pulse" pathLength="100" stroke="#ff4735" stroke-width="5.5" stroke-dasharray="13 87"/>
-          <g class="ci-start"><circle r="11" fill="#ff4934" opacity=".28"/><circle r="5.2" fill="#ff4934" stroke="#fff" stroke-width="2"/></g>
+      <div class="ci-map" role="progressbar" aria-label="赛道加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <svg aria-hidden="true" viewBox="0 0 640 274" fill="none" stroke-linejoin="round" stroke-linecap="round">
+          <path class="ci-depth" stroke="#0e1218" stroke-width="9"/>
+          <path stroke="#566271" stroke-width="4.5"/>
+          <path class="ci-road" pathLength="100" stroke="#e2e8ed" stroke-width="4.5" stroke-dasharray="100 100"/>
+          <path class="ci-tip" pathLength="100" stroke="#ff503e" stroke-width="5"/>
+          <circle class="ci-start" r="4.3" fill="#141922" stroke="#c4cbd2" stroke-width="1.7"/>
+          <g class="ci-runner"><circle r="10" fill="#ff503e" opacity=".18"/><circle r="4.3" fill="#fff" stroke="#ff503e" stroke-width="2.6"/></g>
         </svg>
       </div>
       <div class="ci-title"><h2 id="circuit-heading"></h2><span class="ci-distance"></span></div>
-      <div class="ci-line" role="progressbar" aria-label="赛道加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
       <footer><span role="status"></span><span class="ci-readout"><span class="ci-mode"></span><b></b></span></footer>
     </div>`;
   panel.addEventListener('cancel',event=>event.preventDefault());
@@ -78,14 +78,23 @@ export function createTrackIntro(){
   const find=selector=>panel.querySelector(selector);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const status=find('[role=status]');
-  const bar=find('.ci-line'),fill=find('.ci-line i'),number=find('.ci-readout b');
+  const bar=find('.ci-map'),road=find('.ci-road'),tip=find('.ci-tip');
+  const runner=find('.ci-runner'),number=find('.ci-readout b');
+  let routeLength=0;
   let exit;
   // Weighted milestones, not a timer. The final segment stays reserved
   // for the first visible frame, even if uploads take longer than expected.
   function progress(label,value){
     if(status.textContent!==label)status.textContent=label;
     bar.setAttribute('aria-valuenow',String(value));
-    fill.style.transform='scaleX('+value/100+')';
+    road.setAttribute('stroke-dashoffset',100-value);
+    road.style.opacity=value===0?'0':'1';
+    const tail=Math.min(6,value);
+    tip.setAttribute('stroke-dasharray',tail+' 101');
+    tip.setAttribute('stroke-dashoffset',tail-value);
+    tip.style.opacity=value===0?'0':'1';
+    const point=road.getPointAtLength(routeLength*value/100);
+    runner.setAttribute('transform','translate('+point.x+' '+point.y+')');
     number.textContent=value+'%';
   }
   async function enter(id,title,metres,night){
@@ -98,8 +107,9 @@ export function createTrackIntro(){
     find('#circuit-heading').textContent=title.replace(/\s*[(（].*$/,'');
     find('.ci-distance').textContent=metres;
     find('.ci-mode').textContent=night?'NIGHT':'DAY';
-    progress('铺设赛道',0);
     if(!panel.open)panel.showModal();
+    routeLength=road.getTotalLength();
+    progress('铺设赛道',0);
     if(!reduced.matches){
       // Opacity and transform keep running on the compositor during builds.
       const curtain=panel.animate([{opacity:0},{opacity:1}],{duration:135,easing:'ease-out'});
