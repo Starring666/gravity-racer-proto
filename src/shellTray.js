@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {BAY_GRID as G, WORKBENCH_PARTS as stock, cellToLocalCenter, isBayCellValid,
-  getReservedBayCellsFromExternals,cellKey} from './workbenchData.js?v=264';
+  getReservedBayCellsFromExternals,cellKey} from './workbenchData.js?v=265';
 
 const V=THREE.Vector3;
 export function fillTray(tray,ui,phys,fit,basePositions,shellY){

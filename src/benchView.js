@@ -1,6 +1,6 @@
-import {surfaceGraph,assembleCuts} from './surfaceCuts.js?v=264';
-import {fillTray} from './shellTray.js?v=264';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=264';
+import {surfaceGraph,assembleCuts} from './surfaceCuts.js?v=265';
+import {fillTray} from './shellTray.js?v=265';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=265';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=264';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=264';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=264';
+import {buildRapierCar} from './car.js?v=265';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=265';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=265';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -53,20 +53,25 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   let installed=null,arrival=null;
   let cutShell=null,cutPreview=null,cutKey='';
   const cutControls=stage.querySelector('.wb-cut');
-  let graph=null,graphKey='',sketch=null,flashTime=0;
-  const skinFill=new THREE.MeshBasicMaterial({color:0xffb24c,transparent:true,opacity:.24,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,side:THREE.DoubleSide});
-  const idleRemoveFill=new THREE.MeshBasicMaterial({color:0xe57c52,transparent:true,opacity:.14,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide});
-  const idleReleaseFill=new THREE.MeshBasicMaterial({color:0x58c4d6,transparent:true,opacity:.14,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide});
+  let graph=null,graphKey='',sketch=null,sketchHasSplit=false,flashTime=0;
+  const skinFill=new THREE.MeshBasicMaterial({color:0xffd86b,transparent:true,opacity:.30,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,side:THREE.DoubleSide});
+  const idleRemoveFill=new THREE.MeshBasicMaterial({color:0xf08558,transparent:true,opacity:.20,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,side:THREE.DoubleSide});
+  const idleReleaseFill=new THREE.MeshBasicMaterial({color:0x4dd4e6,transparent:true,opacity:.20,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,side:THREE.DoubleSide});
   const sharedCutMats=new Set([skinFill,idleRemoveFill,idleReleaseFill]);
   function eraseSketch(){
     if(!sketch)return;
     sketch.removeFromParent();
-    sketch.traverse(o=>{o.geometry?.dispose();if(o.material&&!sharedCutMats.has(o.material))o.material.dispose()});
+    sketch.traverse(o=>{
+      o.geometry?.dispose();
+      if(o.material&&o.userData.ownedMat&&!sharedCutMats.has(o.material))o.material.dispose();
+    });
     sketch=null;
+    if(sketchHasSplit&&cutShell&&!cutPreview)cutShell.meshes.forEach(m=>m.visible=true);
+    sketchHasSplit=false;
   }
   function clearCut(){
     if(cutPreview)disposeCutGeometry(cutPreview.keep,...cutPreview.items.map(i=>i.piece));
-    if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=true;
+    if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=!sketchHasSplit;
     cutPreview=null;cutKey='';
   }
   const wire=new THREE.BufferGeometry();
@@ -534,16 +539,16 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(!editing&&!plans.length&&!legacy){if(cutPreview)clearCut();return}
     cutShell??=car.prepareCut();if(!cutShell)return;
     if(editing&&sketch){
-      const k=Math.max(0,1-(performance.now()-flashTime)/420);
+      const k=Math.max(0,1-(performance.now()-flashTime)/440);
       const pulse=k*k;
-      skinFill.opacity=.28+.48*pulse;
-      skinFill.color.setRGB(1,.84+.16*pulse,.48+.52*pulse);
+      skinFill.opacity=.26+.54*pulse;
+      skinFill.color.setRGB(1,.84+.16*pulse,.42+.58*pulse);
       if(k>.005&&!reduce.matches)redraw();
     }
     const stamp=JSON.stringify([editing,legacy,plans]);
     if(stamp!==cutKey){
       clearCut();cutKey=stamp;
-      if(legacy||(!editing&&plans.length)){
+      if((editing&&legacy)||(!editing&&(legacy||plans.length))){
         cutPreview=assembleCuts(cutShell,legacy,editing?[]:plans);
         if(cutPreview){
           cutShell.meshes.forEach(m=>m.visible=false);
@@ -552,7 +557,11 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
         }
       }
     }
-    if(cutPreview)tray.visible=true;
+    if(editing&&sketchHasSplit){
+      cutShell.meshes.forEach(m=>m.visible=false);
+      if(cutPreview?.keep)cutPreview.keep.visible=false;
+    }
+    if(cutPreview||sketchHasSplit)tray.visible=true;
   }
   function topology(legacy){
     cutShell??=car.prepareCut();if(!cutShell)return null;
@@ -566,58 +575,109 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     return graph;
   }
   function pixel(p){return project(car.rootGroup.localToWorld(new V(...p)))}
-  function cutLineMaterial(color,depthBias=.00009){
-    const mat=new THREE.LineBasicMaterial({color});
-    mat.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n gl_Position.z -= '+depthBias+' * gl_Position.w;')};
-    return mat;
-  }
-  function addSegLines(parent,segsByEdge,color,order=3,depthBias=.00014){
-    const coords=[];
-    for(const segs of segsByEdge||[])for(const s of segs){
-      const n=s.normal||[0,1,0], lift=.0045;
-      coords.push(
-        s.a[0]+n[0]*lift,s.a[1]+n[1]*lift,s.a[2]+n[2]*lift,
-        s.b[0]+n[0]*lift,s.b[1]+n[1]*lift,s.b[2]+n[2]*lift
-      );
+  // Render bold, crisp 3D tubular cut lines with inverted-hull dark outline (never WebGL's 1px hairline!)
+  function addTubeLines(parent,segsByEdge,color,radius=.017,order=5,withOutline=true){
+    const sides=8, aV=new V(), bV=new V(), dir=new V(), side1=new V(), side2=new V(), ref=new V(), nV=new V();
+    function buildPass(r,lift,col,ord,faceSide){
+      const positions=[], indices=[];
+      let vOff=0;
+      for(const segs of segsByEdge||[])for(const s of segs){
+        nV.fromArray(s.normal||[0,1,0]).normalize();
+        aV.fromArray(s.a).addScaledVector(nV,lift);
+        bV.fromArray(s.b).addScaledVector(nV,lift);
+        dir.subVectors(bV,aV);
+        if(dir.lengthSq()<1e-8)continue;
+        dir.normalize();
+        aV.addScaledVector(dir,-r*.45);
+        bV.addScaledVector(dir,r*.45);
+        ref.set(Math.abs(dir.y)<.9?0:1,Math.abs(dir.y)<.9?1:0,0);
+        side1.crossVectors(dir,ref).normalize();
+        side2.crossVectors(dir,side1).normalize();
+        for(let i=0;i<sides;i++){
+          const ang=i*Math.PI*2/sides, ca=Math.cos(ang)*r, sa=Math.sin(ang)*r;
+          const ox=side1.x*ca+side2.x*sa, oy=side1.y*ca+side2.y*sa, oz=side1.z*ca+side2.z*sa;
+          positions.push(aV.x+ox,aV.y+oy,aV.z+oz, bV.x+ox,bV.y+oy,bV.z+oz);
+        }
+        for(let i=0;i<sides;i++){
+          const j=(i+1)%sides;
+          const a0=vOff+i*2, a1=vOff+i*2+1, b0=vOff+j*2, b1=vOff+j*2+1;
+          indices.push(a0,b0,a1, b0,b1,a1);
+        }
+        vOff+=sides*2;
+      }
+      if(!positions.length)return;
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+      geo.setIndex(indices);
+      const mat=new THREE.MeshBasicMaterial({color:col,side:faceSide});
+      const mesh=new THREE.Mesh(geo,mat);
+      mesh.userData.ownedMat=true;
+      mesh.renderOrder=ord;
+      parent.add(mesh);
     }
-    if(!coords.length)return;
-    const geo=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
-    const line=new THREE.LineSegments(geo,cutLineMaterial(color,depthBias));
-    line.renderOrder=order;
-    parent.add(line);
+    if(withOutline)buildPass(radius*1.46,.012,0x0b0f17,order-1,THREE.BackSide);
+    buildPass(radius,.012,color,order,THREE.FrontSide);
   }
   function displaySketch(graph,parts,selected,flash,opts={}){
     eraseSketch();sketch=new THREE.Group();car.rootGroup.add(sketch);
-    const {activeVertex=-1,hoverEdge=null,previewSegs=null,previewNode=null}=opts;
+    const {activeVertex=-1,hoverEdge=null,previewSegs=null,previewNode=null,keptTris=null}=opts;
+    const hasCompleted=parts.some(p=>p.done&&p.tris?.length);
+    sketchHasSplit=!!(hasCompleted&&keptTris?.length);
+    if(cutShell)cutShell.meshes.forEach(m=>m.visible=!sketchHasSplit&&!cutPreview);
+    if(cutPreview?.keep)cutPreview.keep.visible=!sketchHasSplit;
+
+    // 1) When cuts exist, render the REAL sliced car shell (exposing chassis inside!)
+    //    plus each detached cut piece slightly popped outward so cutting is unmistakable!
+    if(sketchHasSplit){
+      const keptMesh=graph.meshTris(keptTris);
+      sketch.add(keptMesh);
+      tray.visible=true;
+    }
+
     parts.forEach((part,index)=>{
       const active=index===selected;
-      if(part.tris?.length||part.cells){
-        const surface=part.tris?.length?graph.meshTris(part.tris):graph.mesh(part.cells);
+      if(part.done&&part.tris?.length){
+        const pieceGroup=new THREE.Group();
+        const realPiece=graph.meshTris(part.tris);
+        realPiece.traverse(o=>{if(o.isMesh)o.userData.cutPiece=index});
+        pieceGroup.add(realPiece);
+        const overlay=graph.meshTris(part.tris);
         const fill=active?skinFill:(part.mode==='release'?idleReleaseFill:idleRemoveFill);
-        surface.traverse(o=>{if(o.isMesh){o.material=fill;o.renderOrder=active?2:1}});
-        sketch.add(surface);
+        overlay.traverse(o=>{if(o.isMesh){o.material=fill;o.renderOrder=active?3:2;o.userData.cutPiece=index}});
+        pieceGroup.add(overlay);
+        // Visually separate the cut piece outward so you immediately see it cut off the shell!
+        const pop=part.mode==='remove'?.13:.055;
+        if(part.direction){
+          pieceGroup.position.copy(part.direction).multiplyScalar(pop);
+          pieceGroup.position.y+=part.mode==='remove'?.035:.015;
+        }
+        sketch.add(pieceGroup);
       }
-      const baseColor=active?0xffcf82:(part.mode==='release'?0x79cbd8:0xdc9973);
+      const baseColor=active?0xffe066:(part.mode==='release'?0x48e5f5:0xff8654);
       const segs=part.segsByEdge||graph.smoothPaths(part.paths);
-      addSegLines(sketch,segs,baseColor,active?4:3);
+      addTubeLines(sketch,segs,baseColor,active?.0175:.012,active?6:4,true);
       if(active&&hoverEdge!=null&&segs?.[hoverEdge]){
-        addSegLines(sketch,[segs[hoverEdge]],0xffffff,5,.00014);
+        addTubeLines(sketch,[segs[hoverEdge]],0xffffff,.024,7,true);
       }
       if(active)for(const [i,id] of part.ids.entries()){
         const isSel=i===activeVertex, isStart=i===0;
-        const r=isSel?.033:isStart?.030:.025;
-        const col=isSel?0xffffff:isStart?0xff8c38:0xffe8c6;
-        const dot=new THREE.Mesh(new THREE.SphereGeometry(r,12,8),new THREE.MeshBasicMaterial({color:col,depthTest:true}));
-        dot.position.fromArray(graph.nodes[id]);
-        dot.renderOrder=6;
+        const r=isSel?.052:isStart?.048:.041;
+        const col=isSel?0xffffff:isStart?0xff842b:0xfff4d6;
+        const dot=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),new THREE.MeshBasicMaterial({color:col}));
+        dot.userData.ownedMat=true;
+        const n=graph.nodeNormals[id]||[0,1,0];
+        dot.position.set(graph.nodes[id][0]+n[0]*.012,graph.nodes[id][1]+n[1]*.012,graph.nodes[id][2]+n[2]*.012);
+        dot.renderOrder=8;
         sketch.add(dot);
       }
     });
-    if(previewSegs?.length)addSegLines(sketch,[previewSegs],0x9cf3ff,5,.00013);
+    if(previewSegs?.length)addTubeLines(sketch,[previewSegs],0x38f6ff,.0145,7,true);
     if(previewNode!=null){
-      const dot=new THREE.Mesh(new THREE.SphereGeometry(.023,10,7),new THREE.MeshBasicMaterial({color:0x78f4ff}));
-      dot.position.fromArray(graph.nodes[previewNode]);
-      dot.renderOrder=6;
+      const dot=new THREE.Mesh(new THREE.SphereGeometry(.038,12,8),new THREE.MeshBasicMaterial({color:0x38f6ff}));
+      dot.userData.ownedMat=true;
+      const n=graph.nodeNormals[previewNode]||[0,1,0];
+      dot.position.set(graph.nodes[previewNode][0]+n[0]*.012,graph.nodes[previewNode][1]+n[1]*.012,graph.nodes[previewNode][2]+n[2]*.012);
+      dot.renderOrder=8;
       sketch.add(dot);
     }
     if(flash&&!reduce.matches)flashTime=performance.now();
@@ -626,9 +686,17 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   function shellPoint(e){
     if(!cutShell)return null;
     cast(e);
-    const targets=cutPreview?.keep&&!cutShell.meshes[0]?.visible?[cutPreview.keep]:cutShell.meshes;
+    // Always raycast original shell geometry for rock-solid surface coordinates even while popped preview is shown!
+    const targets=cutPreview?.keep&&!sketchHasSplit?[cutPreview.keep]:cutShell.meshes;
     const hit=ray.intersectObjects(targets,targets!==cutShell.meshes)[0];
     return hit?car.rootGroup.worldToLocal(hit.point.clone()):null;
+  }
+  function cutPieceAt(e){
+    if(!sketch)return -1;
+    cast(e);
+    const hits=ray.intersectObject(sketch,true);
+    for(const h of hits)if(typeof h.object.userData.cutPiece==='number')return h.object.userData.cutPiece;
+    return -1;
   }
   function cast(e,offset){
     const r=stage.getBoundingClientRect();
@@ -922,7 +990,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,redraw,topology,pixel,displaySketch,eraseSketch,shellPoint,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,topology,pixel,displaySketch,eraseSketch,shellPoint,cutPieceAt,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

@@ -1,4 +1,4 @@
-import {readShellCut,readSurfaceCuts} from './shellCutData.js?v=264';
+import {readShellCut,readSurfaceCuts} from './shellCutData.js?v=265';
 import {stores,isStore,settings} from './harvest.js?v=248';
 import {copyLinks} from './jointData.js?v=244';
 import {copySheets,resolveSheet} from './sheetData.js?v=244';

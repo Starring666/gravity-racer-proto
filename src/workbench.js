@@ -6,11 +6,11 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=264';
+import {benchView} from './benchView.js?v=265';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=264';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=265';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -51,31 +51,34 @@ export function createWorkbench(options) {
   stage.append(cutControls);
   const cutButtons=cutControls.querySelector('.wb-cut-buttons');
   const viewer=benchView({...options,stage});
-  let graph,parts=[],selected=-1,activeVertex=-1,action='point',cutDrag=null,dirtyCut=false;
-  let cutHover={edge:null,path:null,node:null};
+  let graph,parts=[],keptTris=null,selected=-1,activeVertex=-1,action='point',cutDrag=null,dirtyCut=false;
+  let cutHover={edge:null,segs:null,node:null};
   const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   const currentCut=()=>parts[selected];
   function resetStroke(){
-    viewer.eraseSketch();parts=[];selected=-1;activeVertex=-1;graph=null;cutDrag=null;dirtyCut=false;
-    cutHover={edge:null,path:null,node:null};
+    viewer.eraseSketch();parts=[];keptTris=null;selected=-1;activeVertex=-1;graph=null;cutDrag=null;dirtyCut=false;
+    cutHover={edge:null,segs:null,node:null};
   }
-  function overlapsOther(part,cells){
-    return parts.some(other=>other!==part&&other.cellSet&&cells.some(i=>other.cellSet.has(i)));
-  }
-  function geometry(part){
-    const closed=part.done?!part.open:false;
-    const paths=graph.outline(part.ids,closed);
-    if(!paths)return false;
-    if(!part.done){
-      Object.assign(part,{paths,segsByEdge:graph.smoothPaths(paths),tris:null,cells:null,cellSet:null});
-      return true;
+  // Recompute all completed cuts sequentially from graph.baseFaces so multi-cuts NEVER overlap
+  // and `keptTris` always reflects the exact remaining uncut car shell!
+  function rebuildAll(){
+    if(!graph)return false;
+    let remaining=graph.baseFaces;
+    const snapshots=[];
+    for(const p of parts){
+      if(!p.done){
+        const paths=graph.outline(p.ids,false);
+        if(!paths)return false;
+        snapshots.push({p,paths,segsByEdge:graph.smoothPaths(paths),tris:null,direction:null});
+        continue;
+      }
+      const res=graph.cutPart(p.ids,!!p.open,!!p.flip,remaining);
+      if(!res||!res.tris.length||!res.keptTris.length)return false;
+      remaining=res.keptTris;
+      snapshots.push({p,paths:res.paths,segsByEdge:res.segsByEdge,tris:res.tris,direction:res.direction});
     }
-    const cutRes=graph.cutPart(paths,!!part.flip);
-    if(!cutRes||!cutRes.tris?.length||(cutRes.cells&&overlapsOther(part,cutRes.cells)))return false;
-    Object.assign(part,{
-      paths,segsByEdge:cutRes.segsByEdge,tris:cutRes.tris,
-      cells:cutRes.cells,cellSet:cutRes.cells?new Set(cutRes.cells):null,
-    });
+    keptTris=remaining;
+    for(const s of snapshots)Object.assign(s.p,{paths:s.paths,segsByEdge:s.segsByEdge,tris:s.tris,direction:s.direction});
     return true;
   }
   function show(flash){
@@ -84,23 +87,27 @@ export function createWorkbench(options) {
       hoverEdge:cutHover.edge,
       previewSegs:cutHover.segs,
       previewNode:cutHover.node,
+      keptTris,
     });
     cutUI();
   }
   function loadCut(){
     resetStroke();
     graph=viewer.topology(ui.build.shellCut);
-    if(graph)for(const plan of ui.build.shellCuts||[]){
-      const ids=plan.nodes.map(p=>plan.open?graph.snapNode(p,.035):graph.nearest(p));
-      const part={...plan,ids,done:true,open:!!plan.open,flip:!!plan.flip};
-      if(geometry(part))parts.push(part);
+    if(graph){
+      for(const plan of ui.build.shellCuts||[]){
+        const part={...plan,ids:plan.nodes.map(p=>graph.nearest(p)),done:true,open:!!plan.open,flip:!!plan.flip};
+        parts.push(part);
+        if(!rebuildAll())parts.pop();
+      }
+      rebuildAll();
     }
     if(parts.length)selected=parts.length-1;
     action='point';if(graph)show(false);
   }
   function save(){
     if(!dirtyCut)return true;
-    if(parts.some(p=>!p.done&&p.ids.length)){toast('继续连线至边沿，或点橙色起点/「闭合」完成当前切块');return false}
+    if(parts.some(p=>!p.done&&p.ids.length)){toast('继续连线跨过车身，或点橙色起点/「闭合」完成当前切块');return false}
     const plans=parts.filter(p=>p.done).map(p=>({
       nodes:p.ids.map(i=>graph.nodes[i].slice()),
       open:!!p.open,flip:!!p.flip,mode:p.mode,trigger:p.trigger,threshold:p.threshold,
@@ -117,13 +124,14 @@ export function createWorkbench(options) {
     const btn=(a,n,on)=>button(a,n,on?'active':'');
     $('.wb-cut-action').textContent=ui.readOnly?'拖动空白旋转查看切块':!graph?'此车型需要独立车壳':
       !part?'点车身放第一个点，沿车壳最短路径连线 · 拖车外旋转车':
-      !part.done?'继续点车身连线直至切下（或点橙色起点闭合）· 拖车外转车':
-      action==='drag'?'拖金色边沿车身整体移线 · 拖圆点微调 · 拖车外转车':
-      '点金色边加点并拖动 · 拖圆点微调 · 点其他处新切一块 · 拖车外转车';
+      !part.done?'继续点车身连线直至跨边切下，或点橙色起点闭合 · 拖车外转车':
+      action==='drag'?'拖金色粗边沿车身整体移线 · 拖圆点微调 · 拖车外转车':
+      '点金色粗边加点并拖动 · 拖圆点微调 · 点其他处切下一块 · 拖车外转车';
     $('.wb-cut-sides').innerHTML=ui.readOnly?'':
       btn('cutPoint','加点',action==='point')+
       btn('cutDrag','拖线',action==='drag')+
-      (part&&!part.done&&part.ids.length>=3?button('cutClose','闭合','hot'):'')+
+      (part&&!part.done&&part.ids.length>=2&&graph.canOpenSlice(part.ids)?button('cutSlice','沿线切下','hot'):'')+
+      (part&&!part.done&&part.ids.length>=3?button('cutClose','闭合切下','hot'):'')+
       (canRemoveVertex(part)?button('cutDelPt','删点'):'')+
       (part?.done?button('cutFlip','反选切块'):'')+
       (part?.done?button('cutNew','＋ 新切块'):'')+
@@ -138,47 +146,50 @@ export function createWorkbench(options) {
       cutButtons.querySelector('select').value=part.trigger;
     }
   }
-  function closeLoop(){
-    const p=currentCut();if(!p||p.done||p.ids.length<3)return;
-    p.done=true;p.open=false;
-    if(!geometry(p)){p.done=false;toast('这条边界还不能分出独立切块，请调整点位或避开已有切块');return}
-    activeVertex=-1;cutHover={edge:null,path:null,node:null};
+  function finishCut(open){
+    const p=currentCut();if(!p||p.done||p.ids.length<(open?2:3))return;
+    p.done=true;p.open=!!open;
+    if(!rebuildAll()){p.done=false;p.open=false;rebuildAll();toast('这条边界还不能分出独立切块，请调整点位');return}
+    activeVertex=-1;cutHover={edge:null,segs:null,node:null};
     dirtyCut=true;save();show(true);
   }
+  function closeLoop(){finishCut(false)}
   function deleteActiveVertex(){
     const p=currentCut();
     if(!canRemoveVertex(p))return;
     const ids=p.ids.slice();ids.splice(activeVertex,1);
-    if(!revise(p,ids))return toast('删除此点后边界无法有效切割');
+    if(!revise(p,ids,true))return toast('删除此点后边界无法有效切割');
     activeVertex=Math.min(activeVertex,p.ids.length-1);
     if(p.done)save();else show(false);
   }
   function cutCommand(cmd,k){
     if(cmd==='cutSelect'){
       if(currentCut()&&!currentCut().done)return toast('先闭合或删除当前轮廓');
-      selected=+k;activeVertex=-1;cutHover={edge:null,path:null,node:null};return show(true);
+      selected=+k;activeVertex=-1;cutHover={edge:null,segs:null,node:null};return show(true);
     }
     if(ui.readOnly)return;
-    if(cmd==='cutClose')return closeLoop();
+    if(cmd==='cutClose')return finishCut(false);
+    if(cmd==='cutSlice')return finishCut(true);
     if(cmd==='cutDelPt')return deleteActiveVertex();
     if(cmd==='cutFlip'){
       const p=currentCut();if(!p?.done)return;
       p.flip=!p.flip;
-      if(!geometry(p)){p.flip=!p.flip;return toast('反选区域与已有切块重叠')}
+      if(!rebuildAll()){p.flip=!p.flip;rebuildAll();return toast('反选后与已有切块冲突')}
       dirtyCut=true;save();return show(true);
     }
-    if(cmd==='cutPoint'){action='point';cutHover={edge:null,path:null,node:null}}
-    if(cmd==='cutDrag'){action='drag';cutHover={edge:null,path:null,node:null}}
+    if(cmd==='cutPoint'){action='point';cutHover={edge:null,segs:null,node:null}}
+    if(cmd==='cutDrag'){action='drag';cutHover={edge:null,segs:null,node:null}}
     if(cmd==='cutNew'){
       if(currentCut()&&!currentCut().done)return toast('先完成或删除当前轮廓');
-      selected=-1;activeVertex=-1;action='point';cutHover={edge:null,path:null,node:null};
+      selected=-1;activeVertex=-1;action='point';cutHover={edge:null,segs:null,node:null};
     }
     if(cmd==='cutLegacy'){change(()=>ui.build.shellCut=null);loadCut();return}
     if(cmd==='cutDelete'){
       if(selected<0)return;
       const wasDone=parts[selected]?.done;
       parts.splice(selected,1);selected=parts.length?Math.min(selected,parts.length-1):-1;
-      activeVertex=-1;cutHover={edge:null,path:null,node:null};
+      activeVertex=-1;cutHover={edge:null,segs:null,node:null};
+      rebuildAll();
       if(wasDone){dirtyCut=true;save()}
       return show(false);
     }
@@ -186,20 +197,21 @@ export function createWorkbench(options) {
     show(false);
   }
   function point(e){const r=stage.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
-  function hitSurface(e,snapBorder=true){
+  function hitSurface(e){
     const p=viewer.shellPoint(e);
     if(!p||!graph)return {pt:null,node:null};
     const arr=p.toArray();
-    return {pt:arr,node:snapBorder?graph.snapNode(arr):graph.nearest(arr)};
+    return {pt:arr,node:graph.nearest(arr)};
   }
   function pick(e){
-    const mouse=point(e),{pt,node}=hitSurface(e,true),part=currentCut();
-    let edge=null,vertex=null,min=18;
-    if(node===null)return {pt:null,node:null,edge:null,vertex:null,index:-1};
-    const near=id=>Math.hypot(...graph.nodes[id].map((v,i)=>v-graph.nodes[node][i]))<.26;
+    const mouse=point(e),{pt,node}=hitSurface(e),part=currentCut();
+    const pieceIdx=viewer.cutPieceAt(e);
+    let edge=null,vertex=null,min=22;
+    if(node===null&&pieceIdx<0)return {pt:null,node:null,edge:null,vertex:null,index:-1};
+    const near=p3=>node==null||Math.hypot(p3[0]-graph.nodes[node][0],p3[1]-graph.nodes[node][1],p3[2]-graph.nodes[node][2])<.42;
     for(const [i,id] of (part?.ids||[]).entries()){
       const d=dist(mouse,viewer.pixel(graph.nodes[id]));
-      if(d<min&&near(id)){min=d;vertex=i}
+      if(d<min&&near(graph.nodes[id])){min=d;vertex=i}
     }
     if(vertex==null)for(const [i,segs] of (part?.segsByEdge||[]).entries())for(const s of segs){
       const pa=viewer.pixel(s.a), pb=viewer.pixel(s.b);
@@ -207,17 +219,15 @@ export function createWorkbench(options) {
       const t=Math.max(0,Math.min(1,((mouse[0]-pa[0])*dx+(mouse[1]-pa[1])*dy)/l2));
       const d=dist(mouse,[pa[0]+t*dx,pa[1]+t*dy]);
       const mid=[(s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2,(s.a[2]+s.b[2])/2];
-      const near3=Math.hypot(mid[0]-graph.nodes[node][0],mid[1]-graph.nodes[node][1],mid[2]-graph.nodes[node][2])<.45;
-      if(d<min&&near3){min=d;edge=i}
+      if(d<min&&near(mid)){min=d;edge=i}
     }
-    const cell=graph.faceAt(pt,node);
-    return {pt,node,edge,vertex,index:parts.findIndex(p=>p.cellSet?.has(cell))};
+    return {pt,node,edge,vertex,index:pieceIdx};
   }
   function revise(part,ids,flash=true){
     if(new Set(ids).size!==ids.length)return false;
-    const prev={ids:part.ids,done:part.done,open:part.open,paths:part.paths,cells:part.cells,cellSet:part.cellSet};
+    const prev=part.ids;
     part.ids=ids;
-    if(!geometry(part)){Object.assign(part,prev);return false}
+    if(!rebuildAll()){part.ids=prev;rebuildAll();return false}
     if(part.done)dirtyCut=true;
     show(flash&&part.done);
     return true;
@@ -231,35 +241,31 @@ export function createWorkbench(options) {
     if(p.ids.length>=128)return toast('这块轮廓已达到 128 个控制点');
     const nextIds=[...p.ids,hit.node];
     if(new Set(nextIds).size!==nextIds.length)return;
-    // Check whether adding this point already splits the shell via an open border-to-border cut
-    // (ONLY when BOTH endpoints actually touch an open shell rim, so interior roof loops never auto-cut early!)
-    if(nextIds.length>=2&&graph.isBoundary(nextIds[0])&&graph.isBoundary(nextIds.at(-1))){
-      const openPaths=graph.outline(nextIds,false);
-      const openRes=openPaths&&graph.cutPart(openPaths,false);
-      if(openRes&&openRes.tris?.length&&(!openRes.cells||!overlapsOther(p,openRes.cells))){
-        p.ids=nextIds;p.done=true;p.open=true;p.paths=openPaths;
-        p.segsByEdge=openRes.segsByEdge;p.tris=openRes.tris;
-        p.cells=openRes.cells;p.cellSet=openRes.cells?new Set(openRes.cells):null;
+    // Auto-complete cross-body open cut when the stroke spans across opposite sides of the car (e.g. rear tail / nose)!
+    if(nextIds.length>=2&&graph.spansAcrossCar(nextIds)){
+      p.ids=nextIds;p.done=true;p.open=true;
+      if(rebuildAll()){
         activeVertex=nextIds.length-1;cutHover={edge:null,segs:null,node:null};
         dirtyCut=true;save();show(true);return;
       }
+      p.done=false;p.open=false;
     }
-    if(!revise(p,nextIds,false))return toast('请在同一片相连的车壳上选点');
+    if(!revise(p,nextIds,false))return toast('请选在车身有效位置');
     activeVertex=p.ids.length-1;
     show(false);
   }
   function tap(hit){
-    if(hit.node===null){
+    if(hit.node===null&&hit.index<0){
       if(activeVertex>=0){activeVertex=-1;show(false)}
       return;
     }
     const p=currentCut();
-    if(p&&!p.done&&hit.vertex===0&&p.ids.length>=3)return closeLoop();
+    if(p&&!p.done&&hit.vertex===0&&p.ids.length>=3)return finishCut(false);
     if(hit.vertex!=null){activeVertex=hit.vertex;return show(false)}
     if((!p||p.done)&&hit.index>=0&&hit.index!==selected){
-      selected=hit.index;activeVertex=-1;cutHover={edge:null,path:null,node:null};return show(true);
+      selected=hit.index;activeVertex=-1;cutHover={edge:null,segs:null,node:null};return show(true);
     }
-    if(ui.readOnly)return;
+    if(ui.readOnly||hit.node===null)return;
     if(p?.done&&hit.edge!=null&&action==='point'){
       if(p.ids.length>=128)return toast('这块轮廓已达到 128 个控制点');
       const ids=p.ids.slice();ids.splice(hit.edge+1,0,hit.node);
@@ -267,7 +273,6 @@ export function createWorkbench(options) {
       return;
     }
     if(action==='drag')return;
-    // In 加点 mode: clicking uncut shell continues draft OR immediately starts next cut piece!
     if(hit.index>=0)return;
     addPointToDraft(hit);
   }
@@ -275,7 +280,7 @@ export function createWorkbench(options) {
     if(ui.tab!=='cut'||!graph||e.target.closest('.wb-cut,.wb-views,button,input,select')||e.button!==0)return;
     e.preventDefault();
     if(cutDrag){
-      if(e.pointerType==='touch'&&!cutDrag.second){cutDrag.second={id:e.pointerId,p:point(e)};stage.setPointerCapture(e.pointerId)}
+      if(e.pointerType==='touch'&&!cutDrag.second){cutDrag.second={id:e.pointerId,p:point(e)};try{stage.setPointerCapture(e.pointerId)}catch{}}
       return;
     }
     const h=pick(e),p=currentCut();
@@ -285,8 +290,7 @@ export function createWorkbench(options) {
         mode='vertex';activeVertex=h.vertex;
       }else if(h.edge!=null&&p.done&&action==='drag'){
         mode='edge';activeVertex=-1;
-      }else if(h.edge!=null&&p.done&&action==='point'&&p.ids.length<128){
-        // Match 随视角裁切: pressing an edge in 加点 mode inserts a point right there and lets you drag it!
+      }else if(h.edge!=null&&p.done&&action==='point'&&h.node!=null&&p.ids.length<128){
         const ids=p.ids.slice();ids.splice(h.edge+1,0,h.node);
         if(revise(p,ids,true)){
           mode='vertex';dragVertex=h.edge+1;activeVertex=dragVertex;inserted=true;
@@ -295,8 +299,8 @@ export function createWorkbench(options) {
     }
     const endIdx=dragEdge!=null?(p.open?dragEdge+1:(dragEdge+1)%p.ids.length):null;
     const edgeNodes=mode==='edge'&&endIdx!=null&&endIdx<p.ids.length?[
-      {idx:dragEdge,pos:graph.nodes[p.ids[dragEdge]].slice(),border:graph.isBoundary(p.ids[dragEdge])},
-      {idx:endIdx,pos:graph.nodes[p.ids[endIdx]].slice(),border:graph.isBoundary(p.ids[endIdx])},
+      {idx:dragEdge,pos:graph.nodes[p.ids[dragEdge]].slice()},
+      {idx:endIdx,pos:graph.nodes[p.ids[endIdx]].slice()},
     ]:null;
     cutDrag={
       id:e.pointerId,start:point(e),last:point(e),hit:h,mode,vertex:dragVertex,
@@ -308,7 +312,6 @@ export function createWorkbench(options) {
     if(ui.tab!=='cut'||!graph)return;
     const mouse=point(e);
     if(!cutDrag){
-      // Live geodesic preview line while drawing OR edge hover feedback on completed cuts!
       if(ui.readOnly||e.target.closest('.wb-cut,.wb-views,button,input,select'))return;
       const p=currentCut(),h=pick(e);
       let next={edge:null,segs:null,node:null};
@@ -334,27 +337,23 @@ export function createWorkbench(options) {
     if(e.pointerId!==d.id||!d.moved&&dist(mouse,d.start)<4)return;
     const p=currentCut();
     if(d.mode==='vertex'&&p&&d.vertex!=null){
-      const {node}=hitSurface(e,p.open&&(d.vertex===0||d.vertex===p.ids.length-1));
+      const {node}=hitSurface(e);
       if(node!=null&&p.ids[d.vertex]!==node){
         const ids=p.ids.slice();ids[d.vertex]=node;
         revise(p,ids,true);
       }
     }else if(d.mode==='edge'&&p&&d.edgeNodes&&d.startPt){
-      const {pt}=hitSurface(e,false);
+      const {pt}=hitSurface(e);
       if(pt){
         const delta=[pt[0]-d.startPt[0],pt[1]-d.startPt[1],pt[2]-d.startPt[2]];
         const ids=d.ids.slice();
-        let ok=true;
         for(const en of d.edgeNodes){
           const target=[en.pos[0]+delta[0],en.pos[1]+delta[1],en.pos[2]+delta[2]];
-          const movedId=en.border?graph.nearestBoundary(target):graph.nearest(target);
-          if(movedId<0){ok=false;break}
-          ids[en.idx]=movedId;
+          ids[en.idx]=graph.nearest(target);
         }
-        if(ok&&ids.some((v,i)=>p.ids[i]!==v))revise(p,ids,true);
+        if(ids.some((v,i)=>p.ids[i]!==v))revise(p,ids,true);
       }
     }else{
-      // Dragging outside the car body (or non-handle background) rotates the car smoothly!
       viewer.orbit(mouse[0]-d.last[0],mouse[1]-d.last[1]);
       viewBar();
     }
@@ -1233,7 +1232,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=264');
+      const {trial}=await import('./benchTrial.js?v=265');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
