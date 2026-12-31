@@ -22,11 +22,3 @@ export function readShellCut(value) {
   if(!Object.hasOwn(cutSides,value.side)||!Number.isFinite(value.depth))return null;
   return {...base,side:value.side,depth:Math.max(.01,Math.min(1,value.depth))};
 }
-
-export function skinPlans(list){
-  if(!Array.isArray(list))return [];
-  return list.filter(p=>Array.isArray(p?.points)&&p.points.length>=3&&p.points.length<=100&&
-    p.points.every(v=>Number.isSafeInteger(v.face)&&v.face>=0&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(Number.isFinite)))
-    .map(p=>({points:p.points.map(v=>({face:v.face,at:v.at.slice()})),mode:p.mode==='release'?'release':'remove',
-      trigger:p.trigger==='speed'?'speed':'time',threshold:Math.max(p.trigger==='speed'?5:.5,Math.min(p.trigger==='speed'?300:120,Number(p.threshold)||5))}));
-}

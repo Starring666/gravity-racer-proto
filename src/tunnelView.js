@@ -1,7 +1,7 @@
 import {tunnelPose} from './tunnelPose.js?v=244';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import { buildRapierCar } from './car.js?v=266';
+import { buildRapierCar } from './car.js?v=262';
 
 const V = THREE.Vector3;
 const frame = { pos: new V(), T: new V(1,0,0), U: new V(0,1,0), R: new V(0,0,1) };

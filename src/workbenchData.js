@@ -1,4 +1,4 @@
-import {readShellCut,skinPlans} from './shellCutData.js?v=266';
+import {readShellCut} from './shellCutData.js?v=262';
 import {stores,isStore,settings} from './harvest.js?v=248';
 import {copyLinks} from './jointData.js?v=244';
 import {copySheets,resolveSheet} from './sheetData.js?v=244';
@@ -740,7 +740,7 @@ export function cloneWorkbenchBuild(build) {
           rot: (p.rot | 0) & 1,
         }))
       : [],
-    shellCut:readShellCut(build.shellCut),skin:skinPlans(build.skin),
+    shellCut:readShellCut(build.shellCut),
     undercarriage: normalizeUndercarriage(build.undercarriage),
     sheets,links:copyLinks(build.links,sheets)||[],
     externals: Array.isArray(build.externals)
@@ -897,7 +897,7 @@ export function encodeBlueprint(build) {
     r: build.rulesMode === 'sandbox' ? 1 : 0,
     p: (build.parts || []).map((x) => [x.type, x.ix, x.iy, x.iz, x.rot || 0,...cutDimensions(x),x.biasX||0,x.biasZ||0,...(isStore(x.type)?[settings(x).release,settings(x).target]:[])]),
     u: [u.polish, u.lube, u.wheels.map((w) => [w.toeDeg, w.camberDeg, w.liftMm, w.treadWidth, w.diameterScale])],
-    f: build.sheets || [],j:build.links||[],c:readShellCut(build.shellCut),skin:skinPlans(build.skin),
+    f: build.sheets || [],j:build.links||[],c:readShellCut(build.shellCut),
     e: (build.externals || []).map((x) => ({ ...x })),
   };
   try {
@@ -953,7 +953,7 @@ export function decodeBlueprint(code) {
       version: 2,
       rulesMode: obj.r === 1 ? 'sandbox' : 'regulation',
       presetName: '导入蓝图',
-      shellCut:readShellCut(obj.c),skin:skinPlans(obj.skin),
+      shellCut:readShellCut(obj.c),
       parts,
       undercarriage: uc,
       sheets,links,

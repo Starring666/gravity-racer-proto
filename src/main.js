@@ -8,21 +8,21 @@ import { WHEELS } from './parts.js?v=232';
 import { ENERGY_SPLIT, ENERGY_MERGE } from './energyTrack.js?v=189';
 import { createPitDirector } from './pitDirector.js?v=186';
 import { createRollingSound, distanceGain, sleepAudio } from './gameAudio.js?v=186';
-import { loadGarage } from './garage.js?v=266';
-import { createTunnel } from './tunnel.js?v=266';
+import { loadGarage } from './garage.js?v=262';
+import { createTunnel } from './tunnel.js?v=262';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
 import { buildTrackEntities, TRACK_META } from './tracks.js?v=258';
-import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=266';
-import { GhostSystem } from './ghost.js?v=266';
+import { buildRapierCar, resolveCarPairSeparation } from './car.js?v=262';
+import { GhostSystem } from './ghost.js?v=262';
 import { drawAttitudeHUD } from './hud.js?v=257';
-import { LATEST_BUILD } from './changelog.js?v=266';
+import { LATEST_BUILD } from './changelog.js?v=263';
 import { createF1Strategist } from './ai_strategist.js?v=232';
 import { createCrystalShardFX } from './fx.js?v=180';
 import { createSunlitGalleryEnvironment } from './environment.js?v=258';
 import { createMultiplayerManager } from './multiplayer.js?v=229';
-import { createWorkbench } from './workbench.js?v=266';
-import { cloneWorkbenchBuild } from './workbenchData.js?v=266';
+import { createWorkbench } from './workbench.js?v=263';
+import { cloneWorkbenchBuild } from './workbenchData.js?v=262';
 import {
   attachSpatialInteractions,
   createMeshTopologyRadar,
@@ -3569,7 +3569,7 @@ function buildMpSnapshot() {
     return {
       i: idx,
       joints:ent.mechanismRig?.snapshot(),
-      cut:ent.shellRemoved||undefined,fragment:ent.fragment,skin:ent.skinSnapshot,
+      cut:ent.shellRemoved||undefined,fragment:ent.fragment,
       p: [+t.x.toFixed(3), +t.y.toFixed(3), +t.z.toFixed(3)],
       q: [+q.x.toFixed(4), +q.y.toFixed(4), +q.z.toFixed(4), +q.w.toFixed(4)],
       v: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)],
