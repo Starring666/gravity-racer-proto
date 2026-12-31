@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=270';
-import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=270';
-import {skinPlans} from '../src/shellCutData.js?v=270';
+import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=271';
+import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=271';
+import {skinPlans} from '../src/shellCutData.js?v=271';
 
 const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(4,2,2,1),material=new THREE.MeshBasicMaterial();
 root.add(new THREE.Mesh(geometry,material));
@@ -26,6 +26,11 @@ const {keep,pieces}=shellPieces(shell,plans,null);
 if(pieces.length!==2)throw Error('Missing panel');
 for(const mesh of [keep,...pieces.map(p=>p.mesh)]){
   const lining=mesh.children.at(-1).geometry;
+  const pos=lining.attributes.position;
+  for(let i=0;i<pos.count;i+=3){
+    const z=[pos.getZ(i),pos.getZ(i+1),pos.getZ(i+2)];
+    if(Math.max(...z)-Math.min(...z)<1e-6)throw Error('Bare metal must be confined to cut edges');
+  }
   lining.computeBoundingBox();
   if(lining.boundingBox.min.z>=-.01||Math.abs(lining.boundingBox.max.z)>1e-6)
     throw Error('Cut must bridge the painted surface and recessed metal lining');
@@ -37,8 +42,8 @@ export const results=['shortest path on a flat surface','separate panels','area 
 // Real F40 car physics test (run in game page with Rapier initialized):
 // Two independent surface panels on the same car: roof (remove pre-race) + hood (release mid-race).
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=270';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=270';
+import {buildRapierCar} from '../src/car.js?v=271';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=271';
 {
   const V=THREE.Vector3;
   const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});

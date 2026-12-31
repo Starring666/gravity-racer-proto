@@ -1,6 +1,6 @@
-import {shellPieces} from './skinGeometry.js?v=270';
-import {fillTray} from './shellTray.js?v=270';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=270';
+import {shellPieces} from './skinGeometry.js?v=271';
+import {fillTray} from './shellTray.js?v=271';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=271';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=270';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=270';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=270';
+import {buildRapierCar} from './car.js?v=271';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=271';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=271';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -507,7 +507,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       else if(!reduce.matches)clearEffects();
     }
     drawCut(ui);
-    if(glow){const t=Math.min(1,(performance.now()-glowStart)/240);glow.opacity=.2+(reduce.matches?0:.30*(1-t));if(t<1)redraw()}
+    if(glow){const t=Math.min(1,(performance.now()-glowStart)/240);glow.opacity=reduce.matches?0:.18*(1-t);if(t<1)redraw()}
 
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
@@ -572,7 +572,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       const size=cutShell.bounds.getSize(new V());
       for(const axis of ['x','y','z'])offset[axis]/=Math.max(.01,size[axis]**2);
       if(offset.lengthSq()<1e-6)offset.set(0,1,0);
-      offset.normalize().multiplyScalar(size.length()*.085);
+      offset.normalize().multiplyScalar(size.length()*.056);
       cutShell.meshes.forEach(m=>m.visible=false);
       for(let i=0;i<layout.areas.length;i++){
         const solid=layout.build(i);
@@ -584,7 +584,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(layout)for(let i=1;i<layout.areas.length;i++){
       const group=layout.build(i,false),selected=i-1===index;
       const material=new THREE.MeshBasicMaterial({color:selected?0xffad70:0x83d3d2,transparent:true,
-        opacity:selected?.20:.12,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2,depthWrite:false,side:THREE.DoubleSide});
+        opacity:0,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2,depthWrite:false,side:THREE.DoubleSide});
       if(selected){glow=material;glowStart=flash?performance.now():0}
       group.traverse(o=>{if(o.isMesh){o.material=material;o.userData.region=i-1;o.renderOrder=2}});
       if(selected)group.position.copy(offset);

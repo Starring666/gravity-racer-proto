@@ -1,5 +1,5 @@
-import {makeSkin,contour,carve} from './skinGeometry.js?v=270';
-import {skinPlans} from './shellCutData.js?v=270';
+import {makeSkin,contour,carve} from './skinGeometry.js?v=271';
+import {skinPlans} from './shellCutData.js?v=271';
 
 const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const button=(key,label,active='')=>'<button data-do="cut:'+key+'" class="'+active+'">'+label+'</button>';

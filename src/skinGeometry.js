@@ -1,8 +1,8 @@
-import {Vector3,Triangle,Group,MeshStandardMaterial,DoubleSide} from 'three';
-import {minHeap} from './skinHeap.js?v=270';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=270';
+import {Vector3,Triangle,Group,MeshStandardMaterial,DoubleSide,FrontSide} from 'three';
+import {minHeap} from './skinHeap.js?v=271';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=271';
 
-const metal=new MeshStandardMaterial({color:0x898e94,metalness:.74,roughness:.36,side:DoubleSide});
+const metal=new MeshStandardMaterial({color:0xa9afb4,metalness:.90,roughness:.23,side:DoubleSide});
 const V=a=>new Vector3().fromArray(a);
 const key=v=>[v.x,v.y,v.z].map(n=>Math.round(n*1e5)).join('/');
 const middle=(a,b)=>a.clone().lerp(b,.5);
@@ -37,7 +37,7 @@ export function makeSkin(shell){
     }
   }
   for(const n of normals.values())n.normalize();
-  const depth=Math.min(.045,shell.bounds.getSize(new Vector3()).length()*.012);
+  const depth=Math.min(.021,shell.bounds.getSize(new Vector3()).length()*.005);
   for(const f of faces){
     f.inset=f.attrs.map(p=>V(p).addScaledVector(normals.get(key(V(p))),-depth));
     f.creases=[];
@@ -182,11 +182,17 @@ export function carve(skin,loops){
         const n=new Triangle(a,b,c).getNormal(new Vector3()).toArray();
         for(const p of [a,b,c])lining.push([...p.toArray(),...n,0,0,1,1,1]);
       }
+      // Double-sided paint and glazing already have a visible reverse face.
+      // Give single-sided surfaces a recessed back using their own finish.
+      const backs=new Map();
       cells.forEach((cell,i)=>{
-        if(owners[i]+1!==index)return;
-        const face=skin.faces[cell.face],verts=cell.attrs.map(v=>inner(face,V(v)));
-        for(let j=1;j+1<verts.length;j++)triangle(verts[0],verts[j+1],verts[j]);
+        if(owners[i]+1!==index||cell.source.material.side!==FrontSide)return;
+        const face=skin.faces[cell.face],buf=backs.get(cell.source)||[];
+        const verts=cell.attrs.map(attr=>[...inner(face,V(attr)).toArray(),-attr[3],-attr[4],-attr[5],...attr.slice(6)]);
+        for(let j=1;j+1<verts.length;j++)buf.push(verts[0],verts[j+1],verts[j]);
+        backs.set(cell.source,buf);
       });
+      for(const [source,data] of backs)addGeometry(group,data,source.material,source.mesh);
       for(const sides of (index?[loops[index-1]]:loops))for(const {a,b,face} of sides.flat()){
         const c=inner(skin.faces[face],b),d=inner(skin.faces[face],a);
         triangle(a,b,c);triangle(a,c,d);

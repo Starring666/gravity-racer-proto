@@ -1,7 +1,7 @@
 // From the loaded local game: await import('./tests/directionalDraft.mjs')
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=270';
+import {buildRapierCar} from '../src/car.js?v=271';
 
 const V=THREE.Vector3,T=new V(1,0,0),U=new V(0,1,0),R=new V(0,0,1);
 const spline={sample:s=>({s,pos:new V(s,0,0),T,U,R}),findNearestS:p=>p.x,finishS:10000};
