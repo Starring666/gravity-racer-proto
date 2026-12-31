@@ -1,6 +1,6 @@
-import {drawingFrame} from './cutDrawing.js?v=263';
-import {fillTray} from './shellTray.js?v=262';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=262';
+import {shellPieces} from './skinGeometry.js?v=267';
+import {fillTray} from './shellTray.js?v=267';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=267';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=262';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=262';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=262';
+import {buildRapierCar} from './car.js?v=267';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=267';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=267';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -53,9 +53,9 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   let installed=null,arrival=null;
   let cutShell=null,cutPreview=null,cutKey='';
   const cutControls=stage.querySelector('.wb-cut');
-  let spreadAt=0;
+
   function clearCut(){
-    if(cutPreview)disposeCutGeometry(cutPreview.keep,cutPreview.piece);
+    if(cutPreview)disposeCutGeometry(cutPreview.keep,...(cutPreview.pieces?.map(p=>p.mesh)||[cutPreview.piece]));
     if(cutShell)for(const mesh of cutShell.meshes)mesh.visible=true;
     cutPreview=null;cutKey='';
   }
@@ -115,7 +115,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       resize.observe(stage);
       world=new RAPIER.World({x:0,y:0,z:0});
     }
-    clearCut();cutShell=null;
+    clearSkin();clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car?.paintMat);
     installed=null;arrival=null;outline.visible=preview.visible=false;
     car?.dispose();
@@ -507,6 +507,8 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
       else if(!reduce.matches)clearEffects();
     }
     drawCut(ui);
+    if(glow){const t=Math.min(1,(performance.now()-glowStart)/240);glow.opacity=.2+(reduce.matches?0:.30*(1-t));if(t<1)redraw()}
+
     const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
     renderer.setClearColor(0x15181d,0);
     renderer.render(scene,cam);
@@ -516,68 +518,83 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(!pins.hidden && ui.tab!=='cut')markers(ui,phys);
     if(ui.tab==='cut')pins.replaceChildren();
   }
-  const cutStamp=(plan,editing)=>JSON.stringify([plan.path,plan.q,plan.flip,plan.mirror,plan.through,plan.side,plan.depth,editing]);
   function drawCut(ui){
     const editing=ui.tab==='cut';
     cutControls.hidden=!editing;
-    const plan=editing?(ui.cutChosen?ui.cutDraft:null):(ui.build.shellCut?.mode==='remove'?ui.build.shellCut:null);
-    if(editing)cutShell??=car.prepareCut();
-    if(!plan){
-      if(cutPreview)clearCut();
-      return;
+    if(editing){if(cutPreview)clearCut();return}
+    const legacy=ui.build.shellCut,plans=ui.build.skin||[];
+    if(!plans.some(p=>p.mode==='remove')&&legacy?.mode!=='remove'){
+      if(cutPreview)clearCut();return;
     }
-    cutShell??=car.prepareCut();
-    if(!cutShell)return;
-    const stamp=cutStamp(plan,editing);
-    if(stamp!==cutKey){
-      clearCut();
-      cutKey=stamp;
-      cutPreview=splitShell(cutShell,plan);
+    const stamp=JSON.stringify([plans,legacy]);
+    if(cutKey!==stamp){
+      clearCut();cutKey=stamp;cutShell??=car.prepareCut();
+      if(!cutShell)return;
+      cutPreview=plans.length?shellPieces(cutShell,plans,legacy):splitShell(cutShell,legacy);
       if(cutPreview){
-        cutShell.meshes.forEach(mesh=>mesh.visible=false);
-        car.rootGroup.add(cutPreview.keep,cutPreview.piece);
-        spreadAt=performance.now();
+        cutShell.meshes.forEach(m=>m.visible=false);car.rootGroup.add(cutPreview.keep);
+        for(const p of cutPreview.pieces||[])if(p.plan.mode==='release')car.rootGroup.add(p.mesh);
       }
     }
-    if(!cutPreview)return;
-    tray.visible=true;
-    const {piece,direction}=cutPreview;
-    piece.visible=editing&&!ui.cutHidden;
-    if(editing&&ui.cutChosen){
-      const t=reduce.matches?1:Math.min(1,(performance.now()-spreadAt)/330);
-      const k=1-(1-t)**3;
-      piece.position.copy(direction).multiplyScalar(.31*k);
-      piece.position.y+=.09*k;
-      // Explode towards screen-up when the cut normal points at the camera.
-      const normal=new V(0,0,1).applyQuaternion(cam.quaternion);
-      const facing=Math.abs(normal.dot(direction));
-      const room=Math.max(0,(stage.clientHeight*.41-70)*(cam.right-cam.left)/stage.clientWidth);
-      piece.position.addScaledVector(new V(0,1,0).applyQuaternion(cam.quaternion),
-        k*Math.min(room,1.18)*facing*facing);
-      if(t<1)redraw();
-    }
+    if(cutPreview)tray.visible=true;
   }
-  function acceptCut(plan){
-
-    const split=splitShell(cutShell,plan);
-    if(!split)return false;
-    clearCut();
-    cutKey=cutStamp(plan,true);
-    cutPreview=split;
-    cutShell.meshes.forEach(mesh=>mesh.visible=false);
-    car.rootGroup.add(split.keep,split.piece);
-    spreadAt=performance.now();
-    return true;
+  let overlay=null,regions=[],glow=null,glowStart=0;
+  function clearSkin(){
+    if(!overlay)return;
+    overlay.removeFromParent();discard(overlay);overlay=null;regions=[];glow=null;
   }
-  function shellPoint(e){
+  function skinSource(){return cutShell??=car.prepareCut()}
+  function skinHit(x,y){
     if(!cutShell)return null;
-    cast(e);
-    const hit=ray.intersectObjects(cutShell.meshes,false)[0];
-    return hit?car.rootGroup.worldToLocal(hit.point.clone()):null;
+    cast({clientX:x,clientY:y});
+    const h=ray.intersectObjects(cutShell.meshes,false)[0];
+    return h?{mesh:h.object,face:h.faceIndex,at:car.rootGroup.worldToLocal(h.point.clone()).toArray()}:null;
   }
-  function cutFrame(){
-    cutShell??=car.prepareCut();
-    return cutShell&&drawingFrame(cutShell,car.rootGroup,cam,stage);
+  function skinPixel(at){
+    const [x,y]=project(car.rootGroup.localToWorld(new V(...at))),r=stage.getBoundingClientRect();
+    return [r.left+x,r.top+y];
+  }
+  function skinPick(x,y){
+    cast({clientX:x,clientY:y});
+    const surface=ray.intersectObjects(cutShell.meshes,false)[0];
+    const h=ray.intersectObjects(regions,true)[0];
+    return h&&surface&&h.distance<=surface.distance+.015?h.object.userData.region:-1;
+  }
+  function skinOverlay({loops,openLine,layout,index,points,flash}){
+    clearSkin();overlay=new THREE.Group();car.rootGroup.add(overlay);
+    if(layout)for(let i=1;i<layout.areas.length;i++){
+      const group=layout.build(i),selected=i-1===index;
+      const material=new THREE.MeshBasicMaterial({color:selected?0xffad70:0x83d3d2,transparent:true,
+        opacity:selected?.20:.12,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2,depthWrite:false,side:THREE.DoubleSide});
+      if(selected){glow=material;glowStart=flash?performance.now():0}
+      group.traverse(o=>{if(o.isMesh){o.material=material;o.userData.region=i-1;o.renderOrder=2}});
+      overlay.add(group);regions.push(group);
+    }
+    const strokes=openLine?[...loops,openLine]:loops;
+    strokes.forEach((sides,i)=>{
+      const active=i===index||openLine&&i===loops.length;
+      const positions=[],indices=[],radius=active?.012:.008;
+      for(const side of sides)for(const {a,b} of side){
+        const axis=b.clone().sub(a);if(axis.lengthSq()<1e-10)continue;
+        axis.normalize();const u=axis.clone().cross(Math.abs(axis.y)<.8?new V(0,1,0):new V(1,0,0)).normalize();
+        const v=axis.clone().cross(u),base=positions.length/3;
+        for(const end of [a,b])for(let j=0;j<6;j++){
+          const ang=j*Math.PI/3,p=end.clone().addScaledVector(u,radius*Math.cos(ang)).addScaledVector(v,radius*Math.sin(ang));
+          positions.push(p.x,p.y,p.z);
+        }
+        for(let j=0;j<6;j++){
+          const k=(j+1)%6;indices.push(base+j,base+k,base+j+6,base+k,base+k+6,base+j+6);
+        }
+      }
+      if(indices.length){
+        const geo=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+        geo.setIndex(indices);overlay.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:active?0xffc78b:0x9cd4d4})));
+      }
+    });
+    points.forEach((p,i)=>{
+      const mesh=new THREE.Mesh(new THREE.SphereGeometry(i===0?.043:.035,10,8),new THREE.MeshBasicMaterial({color:i===0?0xff864c:0xffebd4}));
+      mesh.position.fromArray(p.at);overlay.add(mesh);
+    });redraw();
   }
   function cast(e,offset){
     const r=stage.getBoundingClientRect();
@@ -863,7 +880,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     rig.release(rate);held=false;wake();
   }
   function close() {
-    clearCut();cutShell=null;
+    clearSkin();clearCut();cutShell=null;
     clearRig();panels.removeFromParent();discard(panels,car.paintMat);outline.visible=preview.visible=false;
     resize.disconnect();car.dispose();car=null;world.free();world=null;
     discard(tray);discard(extras);pins.replaceChildren();
@@ -871,7 +888,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     renderer.setSize(home.clientWidth,home.clientHeight,false);
     home=null;
   }
-  return {open,close,render,redraw,cutFrame,shellPoint,acceptCut,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
+  return {open,close,render,redraw,skinSource,skinHit,skinPick,skinPixel,skinOverlay,clearSkin,doorSite,demo,simulate,refresh,pick,surface,nudge,dragOffset,aligned,centerSheet,clearSnap,jointAt,hover,resetView,grab,pull,release,trace,roof,resetRig,get view(){return view},get detachable(){return car.detachable},
     get height(){return Math.min(1,pose.lift)},
     scrub(t){
       desired=null;

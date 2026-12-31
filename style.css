@@ -3566,3 +3566,10 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
   #wb-overlay .wb-cut button{min-height:33px}
   .wb-cut-buttons{display:flex;align-items:center;gap:8px}
 }
+
+/* The instruction floats by itself until a point or a panel is selected. */
+.wb-cut-dock:has(.wb-cut-sides:empty){min-width:0;padding:4px 16px;pointer-events:none}
+.wb-cut-sides:empty,.wb-cut-buttons:empty{display:none}
+.wb-cut[data-phase=start] .wb-cut-action{margin:7px 0}
+.wb-cut-buttons label{border-top:1px solid #ffffff18;padding-top:8px}
+#wb-overlay .wb-cut [data-do="cut:delete"]{color:#c3a299}
