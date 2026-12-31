@@ -1,6 +1,6 @@
-import {shellPieces} from './skinGeometry.js?v=267';
-import {fillTray} from './shellTray.js?v=267';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=267';
+import {shellPieces} from './skinGeometry.js?v=268';
+import {fillTray} from './shellTray.js?v=268';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=268';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=267';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=267';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=267';
+import {buildRapierCar} from './car.js?v=268';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=268';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=268';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};

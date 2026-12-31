@@ -3542,13 +3542,15 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 
 /* The cut is controlled on the car, with only installation choices below it. */
 #wb-overlay[data-tool=cut] :is(aside,.wb-views,.wb-lift,.wb-hint,#wb-snap,.wb-stats){display:none}
-#wb-overlay[data-tool=cut] #wb-stage{cursor:crosshair}
-#wb-overlay[data-tool=cut] #wb-stage:has(.wb-cut.orbit){cursor:grab}
-.wb-cut{position:absolute;inset:0;pointer-events:none}
+#wb-overlay[data-tool=cut] #wb-stage{cursor:grab}
+#wb-overlay[data-tool=cut] #wb-stage[data-cut-cursor=point]{cursor:crosshair}
+#wb-overlay[data-tool=cut] #wb-stage[data-cut-cursor=move]{cursor:move}
+#wb-overlay[data-tool=cut] #wb-stage[data-cut-cursor=drag]{cursor:grabbing}
+.wb-cut{position:absolute;inset:0;z-index:12;pointer-events:none}
 .wb-ink{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .wb-cut-dock{
   position:absolute;left:50%;transform:translateX(-50%);padding:6px;max-width:calc(100% - 12px);
-  background:#171b22f5;border:1px solid #ffffff24;border-radius:17px;pointer-events:auto;
+  background:#171b22f5;border:1px solid #ffffff24;border-radius:17px;pointer-events:auto;cursor:default;
   box-shadow:0 8px 32px #0003;width:max-content;box-sizing:border-box;
 }
 .wb-cut-dock{bottom:max(14px,env(safe-area-inset-bottom));min-width:min(324px,96%)}
@@ -3570,6 +3572,8 @@ body:not(.pit-filming):has(#hud-bank:not([hidden])) #f1-board {top:var(--toolbar
 /* The instruction floats by itself until a point or a panel is selected. */
 .wb-cut-dock:has(.wb-cut-sides:empty){min-width:0;padding:4px 16px;pointer-events:none}
 .wb-cut-sides:empty,.wb-cut-buttons:empty{display:none}
+.wb-cut-dock :is(button,select,input){pointer-events:auto}
+.wb-cut-dock input{cursor:text}
 .wb-cut[data-phase=start] .wb-cut-action{margin:7px 0}
 .wb-cut-buttons label{border-top:1px solid #ffffff18;padding-top:8px}
 #wb-overlay .wb-cut [data-do="cut:delete"]{color:#c3a299}

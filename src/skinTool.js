@@ -1,11 +1,12 @@
-import {makeSkin,contour,carve} from './skinGeometry.js?v=267';
-import {skinPlans} from './shellCutData.js?v=267';
+import {makeSkin,contour,carve} from './skinGeometry.js?v=268';
+import {skinPlans} from './shellCutData.js?v=268';
 
 const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const button=(key,label,active='')=>'<button data-do="cut:'+key+'" class="'+active+'">'+label+'</button>';
 export function skinTool({stage,dock,view,state,change,toast}){
   let skin,plans=[],index=-1,points=[],draft=false,mode='point',pointer,open=false,loops=[],layout;
   const controls=dock.querySelector('.wb-cut-sides'),settings=dock.querySelector('.wb-cut-buttons'),hint=dock.querySelector('[role=status]');
+  const controlTarget=target=>target instanceof Element&&!!target.closest('.wb-cut-dock,button,select,input');
   function ui(){
     dock.dataset.phase=!points.length?'start':index<0?'trace':'selected';
     const p=plans[index],closed=!!p;
@@ -20,7 +21,7 @@ export function skinTool({stage,dock,view,state,change,toast}){
     if(closed)settings.querySelector('select').value=p.mode==='remove'?'remove':p.trigger;
     if(state().readOnly){controls.innerHTML='';settings.querySelectorAll('input,select').forEach(el=>el.disabled=true);hint.textContent='拖空白转车 · 点选切块查看'}
   }
-  function draw(flash=false,prospect=false){
+  function draw(flash=false,prospect=false,updateControls=true){
     if(!skin)return;
     const all=plans.map(p=>p.points);if(index>=0)all[index]=points;
     loops=all.map(p=>contour(skin,p,true));
@@ -32,9 +33,9 @@ export function skinTool({stage,dock,view,state,change,toast}){
     layout=preview||(loops.length?carve(skin,loops):null);
     if(loops.length&&!layout)return false;
     view.skinOverlay({loops,openLine,layout:preview||layout,index:preview?loops.length:index,points,flash});
-    ui();return true;
+    if(updateControls)ui();return true;
   }
-  function clear(){open=false;if(pointer?.raf)cancelAnimationFrame(pointer.raf);pointer=null;view.clearSkin();skin=null;points=[];plans=[];index=-1;draft=false}
+  function clear(){open=false;endGesture();delete stage.dataset.cutCursor;view.clearSkin();skin=null;points=[];plans=[];index=-1;draft=false}
   function load(){
     clear();open=true;
     const source=view.skinSource();skin=source&&makeSkin(source);
@@ -43,9 +44,9 @@ export function skinTool({stage,dock,view,state,change,toast}){
   function persist(){
     change(()=>{state().build.skin=skinPlans(plans)});draft=false;
   }
-  function revise(next){
+  function revise(next,updateControls=true){
     const before=points;points=next;
-    if(!draw(true,true)){points=before;draw();return false}
+    if(!draw(true,true,updateControls)){points=before;draw(false,false,updateControls);return false}
     draft=true;return true;
   }
   function finish(){
@@ -105,15 +106,30 @@ export function skinTool({stage,dock,view,state,change,toast}){
     return target;
   }
   stage.addEventListener('pointerdown',e=>{
-    if(!open||!skin||e.target.closest('.wb-cut,button,select,input')||e.button!==0)return;
+    if(!open||!skin||controlTarget(e.target)||e.button!==0)return;
     if(pointer)return;
     const start=xy(e),point=hit(...start),t=target(start,point);
     pointer={id:e.pointerId,start,last:start,point,t,pixels:points.map(p=>view.skinPixel(p.at)),original:points.slice()};
-    try{stage.setPointerCapture(e.pointerId)}catch{}
   });
   stage.addEventListener('pointermove',e=>{
-    const g=pointer;if(!g||g.id!==e.pointerId)return;
+    const g=pointer;
+    if(!g){
+      if(!open||!skin)return;
+      if(controlTarget(e.target)){delete stage.dataset.cutCursor;return}
+      const now=xy(e),t=target(now,hit(...now));
+      stage.dataset.cutCursor=t.type==='orbit'||state().readOnly?'orbit':
+        t.type==='node'||t.type==='edge'&&mode==='edge'?'move':'point';
+      return;
+    }
+    if(g.id!==e.pointerId)return;
     const now=xy(e);if(!g.moved&&d(now,g.start)<4)return;
+    if(!g.moved){
+      if(controlTarget(e.target)){endGesture();return}
+      if(stage.hasPointerCapture(e.pointerId)===false){
+        try{stage.setPointerCapture(e.pointerId)}catch{}
+      }
+      stage.dataset.cutCursor='drag';
+    }
     const movable=!state().readOnly&&(g.t.type==='node'||g.t.type==='edge'&&mode==='edge');
     if(movable){
       g.moved=true;
@@ -123,14 +139,23 @@ export function skinTool({stage,dock,view,state,change,toast}){
         next[i]=h;
       }
       g.pending=next;
-      if(!g.raf)g.raf=requestAnimationFrame(()=>{g.raf=0;if(pointer===g&&g.pending){revise(g.pending);g.pending=null}});
+      if(!g.raf)g.raf=requestAnimationFrame(()=>{g.raf=0;if(pointer===g&&g.pending){revise(g.pending,false);g.pending=null}});
     }else view.orbit(now[0]-g.last[0],now[1]-g.last[1]);
     g.last=now;g.moved=true;
   });
+  function endGesture(){
+    const g=pointer;pointer=null;
+    if(g?.raf)cancelAnimationFrame(g.raf);
+    if(g&&stage.hasPointerCapture(g.id))stage.releasePointerCapture(g.id);
+    delete stage.dataset.cutCursor;
+    return g;
+  }
   stage.addEventListener('pointerup',e=>{
     const g=pointer;if(!g||e.pointerId!==g.id)return;
-    if(g.raf)cancelAnimationFrame(g.raf);if(g.pending)revise(g.pending);pointer=null;
-    if(g.moved){if(index>=0&&draft)finish();return}
+    endGesture();
+    if(g.pending)revise(g.pending,false);
+    if(g.moved){if(index>=0&&draft)finish();else ui();return}
+    if(controlTarget(e.target))return;
     if(!g.point)return;
     if(!state().readOnly){
       if(g.t.type==='node'&&g.t.i===0&&index<0&&points.length>=3)return command('close');
@@ -147,6 +172,17 @@ export function skinTool({stage,dock,view,state,change,toast}){
     if(index<0&&!state().readOnly&&mode==='point'&&points.length<100)
       if(!revise([...points,g.point]))toast('两点之间没有相连的壳面');
   });
-  stage.addEventListener('pointercancel',()=>{if(pointer?.moved&&index>=0&&draft)finish();pointer=null});
+  function cancelGesture(e){
+    if(pointer?.id!==e.pointerId)return;
+    endGesture();if(index>=0&&draft)finish();
+  }
+  stage.addEventListener('pointercancel',cancelGesture);
+  stage.addEventListener('lostpointercapture',cancelGesture);
+  stage.addEventListener('pointerleave',e=>{
+    if(!pointer||!stage.hasPointerCapture(e.pointerId))cancelGesture(e);
+    if(!pointer)delete stage.dataset.cutCursor;
+  });
+  window.addEventListener('pointerup',e=>{if(!stage.contains(e.target))cancelGesture(e)});
+  window.addEventListener('blur',()=>{if(pointer)cancelGesture({pointerId:pointer.id})});
   return {load,clear,ui,command,finish};
 }

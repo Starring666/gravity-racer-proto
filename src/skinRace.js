@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import {shellPieces} from './skinGeometry.js?v=267';
-import {disposeCutGeometry} from './shellCut.js?v=267';
+import {shellPieces} from './skinGeometry.js?v=268';
+import {disposeCutGeometry} from './shellCut.js?v=268';
 
 export function fitSkin(shell,plans,root,scene,world,RAPIER,legacy){
   if(!shell||!plans.length)return null;

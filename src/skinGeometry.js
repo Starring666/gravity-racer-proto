@@ -1,6 +1,6 @@
 import {Vector3,Triangle,Group} from 'three';
-import {minHeap} from './skinHeap.js?v=267';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=267';
+import {minHeap} from './skinHeap.js?v=268';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=268';
 
 const V=a=>new Vector3().fromArray(a);
 const key=v=>[v.x,v.y,v.z].map(n=>Math.round(n*1e5)).join('/');

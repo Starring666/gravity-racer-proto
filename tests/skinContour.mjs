@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=267';
-import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=267';
-import {skinPlans} from '../src/shellCutData.js?v=267';
+import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=268';
+import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=268';
+import {skinPlans} from '../src/shellCutData.js?v=268';
 
 const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(4,2,2,1),material=new THREE.MeshBasicMaterial();
 root.add(new THREE.Mesh(geometry,material));
@@ -31,8 +31,8 @@ export const results=['shortest path on a flat surface','separate panels','area 
 // Real F40 car physics test (run in game page with Rapier initialized):
 // Two independent surface panels on the same car: roof (remove pre-race) + hood (release mid-race).
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=267';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=267';
+import {buildRapierCar} from '../src/car.js?v=268';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=268';
 {
   const V=THREE.Vector3;
   const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
