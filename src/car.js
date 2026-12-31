@@ -1,7 +1,7 @@
-import {fitSkin} from './skinRace.js?v=272';
-import {raceTray} from './shellTray.js?v=272';
-import {skinPlans,readShellCut} from './shellCutData.js?v=272';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=272';
+import {fitSkin} from './skinRace.js?v=274';
+import {raceTray} from './shellTray.js?v=274';
+import {skinPlans,readShellCut} from './shellCutData.js?v=274';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=274';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=272';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=272';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=274';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=274';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -2924,7 +2924,11 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
         const railSteerF = (wCraft && i < 2 && Math.abs(wCraft.toeRad) > 0.003 && pitState === 'none')
           ? THREE.MathUtils.clamp((i===0?1:-1)*Fn * Math.sin(wCraft.toeRad) * 0.45, -maxLatF * 0.6, maxLatF * 0.6)
           : 0;
-        const fLat = THREE.MathUtils.clamp(-vLat * 14.0 * slideMu + railSteerF, -maxLatF, maxLatF);
+        // On the bowl, resist lateral wheel slip up to the actual contact
+        // load. A deployed wing can raise that limit as the car leans.
+        const bowlGrip = trackSpline?.id === 'wallgp' && trackFrame?.bank < -.3;
+        const lateralDamping = bowlGrip ? mass / (4 * Math.max(dt,.025)) : 14 * slideMu;
+        const fLat = THREE.MathUtils.clamp(-vLat * lateralDamping + railSteerF, -maxLatF, maxLatF);
         // Phase 2: Real axle polish + lube (graphite break-in vs oil dust decay) + camber hub-scrub + shaved tread roll drag
         let craftRollMult = 1.0;
         if (wCraft) {
@@ -3365,7 +3369,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
 
       // 360° 垂直大回环全程方向稳定（覆盖爬升、最高点倒立与过顶后高速俯冲改出段 U.y < 0.85）：
       // 按质量比例缩放偏航回正与侧滑阻尼（即使车轮在最高点短暂减载也持续生效，彻底稳住过顶后下坠段的方向！）
-      if (trackFrame && !trackFrame.isGap && trackHalfWidth && trackFrame.U.y < 0.85 && speed > 10.0) {
+      if (trackSpline?.id !== 'wallgp' && trackFrame && !trackFrame.isGap && trackHalfWidth && trackFrame.U.y < 0.85 && speed > 10.0) {
         relCenter.subVectors(pThree, trackFrame.pos);
         const hLoop = relCenter.dot(trackFrame.U);
         const latLoop = Math.abs(relCenter.dot(trackFrame.R));

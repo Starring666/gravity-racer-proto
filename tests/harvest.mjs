@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {harvest,capacity,assistedKick} from '../src/harvest.js?v=248';
-import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=272';
+import {cloneWorkbenchBuild,encodeBlueprint,decodeBlueprint} from '../src/workbenchData.js?v=274';
 import {newSheet} from '../src/sheetData.js?v=244';
 import {action} from '../src/actionData.js?v=238';
 

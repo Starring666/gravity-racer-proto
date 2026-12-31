@@ -402,6 +402,7 @@ export const TRACK_META = {
     name: 'F1五圈正赛环道',
     desc: '600m 首尾相连 F1 立体大奖赛环道（5 圈正赛制！）：起点加速带 → 360° 大回环 → 宽窄渐变发夹弯与 S 弯 → 11m 上坡断崖飞跃 → 爬坡加速回环，跑满 5 圈自动减速停稳！',
   },
+  wallgp: {name:'穹壁大奖赛',desc:'600m 闭环。短带弹射入弯，经渐变倾角的高速碗壁切回主直道。'},
   f1gravity: {
     name: 'F1重力五圈环道',
     desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
@@ -421,7 +422,7 @@ export const TRACK_META = {
 };
 
 export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHalfWidth = 0, exitSpline = null) {
-  const isLoop = id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo' || id === 'silverstone';
+  const isLoop = id === 'wallgp' || id === 'f1circuit' || id === 'f1gravity' || id === 'vegas' || id === 'tokyo' || id === 'silverstone';
   const totalLaps = isLoop ? 5 : 1;
   const finishS = id === 'energy' ? ENERGY_FINISH : id === 'tokyo' ? 1416 : id === 'silverstone' ? 800 : isLoop ? 600 : id === 'mega2k' ? 2000 : id === 'coaster' ? 424 : 274;
   const parkLen = isLoop ? 0 : 34; // 非环道终点线后 34m 平直缓冲停车区
@@ -463,7 +464,19 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     let isGap = false;
     let widthMult = 1.0;
 
-    if (id === 'silverstone') {
+    if (id === 'wallgp') {
+      // Two matching plan-view hairpins close the oval. Ease curvature to zero
+      // at both ends, and keep the pit straight flat.
+      const phase=s%300;
+      const arc=THREE.MathUtils.clamp((phase-55)/160,0,1);
+      curvature=Math.PI/160*(1-Math.cos(2*Math.PI*arc));
+      const onWall=s<300;
+      const tilt=smoothC(45,115,phase)*(1-smoothC(148,225,phase));
+      bank=-(onWall?82:32)*Math.PI/180*tilt;
+      widthMult=1.28+(onWall?2.8:.25)*tilt;
+      slope=-.16*(smoothC(12,30,s)-smoothC(75,95,s))
+        +.16*(smoothC(240,258,s)-smoothC(303,323,s));
+    } else if (id === 'silverstone') {
       // 800m 经典 F1 英国银石赛道复刻（顺时针 360° 精准闭环，62m 高低落差，70% 赛段纯重力奔跑！）
       const deg = Math.PI / 180.0;
       // 宽阔超车直道 (1.30x) 与技术 S 弯 (1.02x) 动态宽度变化
@@ -991,7 +1004,11 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     return bestS;
   }
 
-  const boostZones = id === 'f1circuit'
+  const boostZones = id === 'wallgp' ? [
+      {a:3,b:24,targetSpeed:36,accel:190},
+      {a:46,b:58,targetSpeed:62,accel:320},
+      {a:285,b:297,targetSpeed:51,accel:240},
+    ] : id === 'f1circuit'
     ? [
         { a: 2,   b: 54,  targetSpeed: 58.0, accel: 58.0 }, // 起点发车 & 冲环强力加速带 (~208 km/h)
         { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
