@@ -1,10 +1,10 @@
 // Import in the game after Rapier has initialized.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=273';
+import {buildRapierCar} from '../src/car.js?v=272';
 import {newSheet} from '../src/sheetData.js?v=244';
 import {action} from '../src/actionData.js?v=225';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=273';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=272';
 import {tunnelPose} from '../src/tunnelPose.js?v=244';
 const V=THREE.Vector3,frame={pos:new V(),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)};
 const world=new RAPIER.World({x:0,y:0,z:0});

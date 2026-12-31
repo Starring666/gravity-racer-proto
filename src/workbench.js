@@ -1,4 +1,4 @@
-import {skinTool} from './skinTool.js?v=273';
+import {skinTool} from './skinTool.js?v=272';
 import {settings,releases,isStore,signals} from './harvest.js?v=248';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
@@ -7,11 +7,11 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=273';
+import {benchView} from './benchView.js?v=272';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=273';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=272';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -900,7 +900,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=273');
+      const {trial}=await import('./benchTrial.js?v=272');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
