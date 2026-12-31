@@ -3569,7 +3569,7 @@ function buildMpSnapshot() {
     return {
       i: idx,
       joints:ent.mechanismRig?.snapshot(),
-      cut:ent.shellRemoved||undefined,fragment:ent.fragment,
+      cut:ent.shellRemoved||undefined,fragment:ent.fragment,skin:ent.skinSnapshot,
       p: [+t.x.toFixed(3), +t.y.toFixed(3), +t.z.toFixed(3)],
       q: [+q.x.toFixed(4), +q.y.toFixed(4), +q.z.toFixed(4), +q.w.toFixed(4)],
       v: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)],
