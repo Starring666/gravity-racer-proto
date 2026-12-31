@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {cutSides} from './shellCutData.js?v=262';
+import {cutSides} from './shellCutData.js?v=266';
 
 // Use the stock shell's actual triangles. All output geometry is in chassis
 // coordinates, including the normals, UVs and vertex colors.
@@ -47,7 +47,7 @@ function triangleArea(a,b,c){
   return Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u)*.5;
 }
 
-function addGeometry(group,data,material,source){
+export function addGeometry(group,data,material,source){
   if(!data.length)return;
   const p=[],n=[],uv=[],rgb=[];
   for(const v of data){
@@ -69,7 +69,7 @@ function addGeometry(group,data,material,source){
 // A freehand loop becomes a prism in the drawing camera's coordinate frame.
 // Split only faces touched by each finite edge, then classify the resulting
 // convex cells. This also handles concave loops and interpolates paint/UVs.
-function partition(cells,plane){
+export function partition(cells,plane){
   const {x,y,z,w,span}=plane;
   const next=[];
   for(const cell of cells){

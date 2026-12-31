@@ -1,4 +1,4 @@
-import {readShellCut} from './shellCutData.js?v=262';
+import {skinTool} from './skinTool.js?v=266';
 import {settings,releases,isStore,signals} from './harvest.js?v=248';
 import {sensors,motions} from './actionData.js?v=225';
 import * as units from './scale.js?v=237';
@@ -7,11 +7,11 @@ import {actionPanel,presetFor,starter} from './actionTools.js?v=243';
 import {framesFor} from './jointData.js?v=244';
 import {sheetList,makePanel,current,drawing,drawingPoint,addVertex,onSheet} from './sheetTools.js?v=244';
 import {attach,fitChildren,descendants,roller,newSheet,validOutline,MAX_SHEETS,MAX_POINTS} from './sheetData.js?v=244';
-import {benchView} from './benchView.js?v=263';
+import {benchView} from './benchView.js?v=266';
 import {cloneWorkbenchBuild as clone, computeBuildPhysics, WORKBENCH_PARTS as stock,
   EXTERNAL_MATERIALS as materials, EXTERNAL_HARDPOINTS as mounts, WORKBENCH_PRESETS,
   createDefaultExternalForMount as makeExt, canMountExternal, canPlacePart, nextPartId,
-  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=262';
+  encodeBlueprint,decodeBlueprint,cutDimensions,partToLocalBox,getPartSpan} from './workbenchData.js?v=266';
 
 const tools=[
   ['home','整车','M3 15v-4l3-6h12l3 6v6H3z M3 11h18M6 14h2m8 0h2M5 17v2m14-2v2'],
@@ -45,204 +45,14 @@ export function createWorkbench(options) {
   const cutControls=document.createElement('div');
   cutControls.className='wb-cut';
   cutControls.hidden=true;
-  cutControls.innerHTML=`<canvas class="wb-ink"></canvas>
+  cutControls.innerHTML=`
 
     <div class="wb-cut-dock"><div class="wb-cut-action" role="status"></div>
     <div class="wb-cut-sides"></div><div class="wb-cut-buttons"></div></div>`;
   stage.append(cutControls);
-  const cutButtons=cutControls.querySelector('.wb-cut-buttons');
   const viewer=benchView({...options,stage});
-  const ink=cutControls.querySelector('canvas'),ctx=ink.getContext('2d');
-  let frame,shape,cutDrag,tool='end',through=true,mirror=false,pulse,guide='';
-  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  const plus=(a,b,k)=>[a[0]+b[0]*k,a[1]+b[1]*k];
-  const unit=(x,y)=>{const n=Math.hypot(x,y)||1;return [x/n,y/n]};
-  function resetStroke(){
-    clearTimeout(pulse);frame=shape=cutDrag=null;guide='';
-    ctx.clearRect(0,0,ink.width,ink.height);
-  }
-  function loadCut(){
-    resetStroke();ui.cutDraft=ui.build.shellCut;ui.cutChosen=!!ui.cutDraft;
-    ui.cutHidden=false;tool='end';through=true;mirror=false;
-  }
-  function polygon(){
-    const {c,n,r}=shape,t=[-n[1],n[0]],far=frame.scale*6;
-    if(tool==='patch')return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[c[0]+x*r,c[1]+y*r*.66]);
-    return [plus(c,t,-far),plus(c,t,far),plus(plus(c,t,far),n,far),plus(plus(c,t,-far),n,far)];
-  }
-  function handles(){
-    const {c,n,r}=shape;
-    if(tool==='patch')return [c,frame.nearest([c[0]+r,c[1]])];
-    const t=[-n[1],n[0]];
-    let last=c;
-    for(let k=2;k<frame.width+frame.height;k+=2){
-      const p=plus(c,t,k);
-      if(frame.visible(p))last=p;
-    }
-    return [c,last];
-  }
-  const gentle=matchMedia('(prefers-reduced-motion: reduce)');
-  function paint(flash=false){
-    if(!shape)return;
-    const {width,height,mask}=frame;
-    if(ink.width!==width||ink.height!==height){ink.width=width;ink.height=height}
-    ctx.clearRect(0,0,width,height);
-    const poly=polygon();
-    ctx.beginPath();poly.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
-    ctx.fillStyle=flash&&!gentle.matches?'rgba(255,193,107,.40)':'rgba(255,169,85,.22)';ctx.fill();
-    ctx.strokeStyle='#ffe1a9';ctx.lineWidth=2;ctx.stroke();
-    if(mirror)ctx.drawImage(frame.mirrorMask(poly,through),0,0,width,height);
-    ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0,width,height);ctx.globalCompositeOperation='source-over';
-    handles().forEach(([x,y],i)=>{
-      ctx.beginPath();ctx.arc(x,y,i?5:7,0,2*Math.PI);ctx.fillStyle=i?'white':'#ff9748';ctx.fill();
-      ctx.strokeStyle='#493420';ctx.stroke();
-    });
-    if(flash){clearTimeout(pulse);pulse=setTimeout(()=>paint(false),145)}
-  }
-  function startShape(e){
-    const hit=viewer.shellPoint(e);
-    if(!hit)return;
-    frame=viewer.cutFrame();
-    if(!frame)return;
-    const p=frame.nearest(point(e));if(!p)return;
-    const axis=unit(...frame.axis.slice(0,2));
-    const delta=p.map((x,i)=>x-frame.center[i]);
-    const side=delta[0]*axis[0]+delta[1]*axis[1]>=0?1:-1;
-    const n=Math.hypot(...frame.axis.slice(0,2))>14?axis.map(x=>x*side):unit(...delta);
-    shape={c:frame.nearest(tool==='patch'?p:plus(p,n,-frame.scale*.18)),n,r:frame.scale*.28};
-    guide='';cutUI();paint(true);
-  }
-  function finishShape(){
-    const prior=ui.build.shellCut||{};
-    const plan=readShellCut({...prior,mode:prior.mode||'remove',...frame.plan(polygon()),through,mirror,flip:false});
-    if(!plan||!viewer.acceptCut(plan)){toast('这条线没有分出切块，请向内拖一点');return false}
-    resetStroke();
-    change(()=>{ui.cutChosen=true;ui.cutHidden=false;ui.build.shellCut=ui.cutDraft=plan});
-    return true;
-  }
-  function cutUI(){
-    const saved=ui.build.shellCut,selected=ui.cutChosen;
-    const toggle=(action,label,on)=>button(action,label,on?'active':'');
-    $('.wb-cut-action').textContent=ui.readOnly?'拖动旋转查看':selected?'拖动检查切口':
-      shape?(guide?'已吸附 · '+guide:tool==='patch'?'拖橙点移动，拖白点调整大小':'拖橙点移线，拖白点调斜度'):
-      tool==='line'?'在壳上拖一笔画直线':'点想取下的车壳 · 拖空白转车';
-    $('.wb-cut-sides').innerHTML=ui.readOnly?'':selected?
-      button('cutHide',ui.cutHidden?'显示切块':'只看剩余')+button('cutAgain','重新切割')+button('cutReset','恢复原车'):
-      ['end','patch','line'].map((k,i)=>toggle('cutTool:'+k,['整段','局部开孔','画直线'][i],tool===k)).join('')+
-      (shape?button('cutConfirm','确认边界','hot'):'');
-    cutButtons.innerHTML=ui.readOnly?'':!selected?(shape?toggle('cutThrough','贯穿',through)+toggle('cutMirror','镜像',mirror)+(tool!=='patch'?button('cutFlip','换边'):'')+button('cutAgain','重选'):''):
-      '<div class="wb-cut-mode">'+toggle('cutCommit:remove','赛前取下',saved.mode==='remove')+
-      toggle('cutCommit:release','比赛中脱离',saved.mode==='release')+'</div>'+
-      (saved.mode==='release'?'<label>触发 <select aria-label="脱离触发条件" data-cut-trigger><option value="time">发车后</option><option value="speed">达到车速</option></select><input aria-label="触发阈值" data-cut-threshold type="number" value="'+saved.threshold+'" step="'+(saved.trigger==='time'?.5:5)+'" min="'+(saved.trigger==='time'?.5:5)+'" max="'+(saved.trigger==='time'?120:300)+'">'+(saved.trigger==='time'?'秒':'km/h')+'</label>':'');
-    const trigger=cutButtons.querySelector('[data-cut-trigger]');
-    if(trigger)trigger.value=saved.trigger;
-    cutControls.classList.toggle('orbit',selected||ui.readOnly);
-  }
-  function cutCommand(cmd,key){
-    if(ui.readOnly)return;
-    if(cmd==='cutReset')return change(()=>{ui.build.shellCut=null;loadCut()});
-    if(cmd==='cutAgain'){resetStroke();ui.cutDraft=null;ui.cutChosen=ui.cutHidden=false}
-    if(cmd==='cutCommit')return change(()=>ui.build.shellCut=readShellCut({...ui.build.shellCut,mode:key}));
-    if(cmd==='cutHide')ui.cutHidden=!ui.cutHidden;
-    if(cmd==='cutConfirm')return finishShape();
-    if(cmd==='cutTool'){
-      tool=key;through=key!=='patch';
-      if(shape){shape.r=frame.scale*.28;paint(true)}
-    }
-    if(cmd==='cutFlip'&&shape){shape.n=shape.n.map(x=>-x);paint(true)}
-    if(cmd==='cutThrough'){through=!through;paint(true)}
-    if(cmd==='cutMirror'){mirror=!mirror;paint(true)}
-    cutUI();viewer.redraw();
-  }
-  function point(e){
-    const r=stage.getBoundingClientRect();
-    return [e.clientX-r.left,e.clientY-r.top];
-  }
-  function editBoundary(p,d){
-    const before=[...shape.c,...shape.n,shape.r].join();
-    const hit=frame.snap(frame.nearest(p));
-    guide=hit.name;
-    if(d.kind==='line'||d.kind==='tilt'){
-      const origin=d.kind==='line'?d.start:shape.c;
-      if(dist(origin,hit.p)<5)return;
-      const angle=Math.atan2(hit.p[1]-origin[1],hit.p[0]-origin[0]);
-      const step=Math.PI/12,rounded=Math.round(angle/step)*step;
-      const aligned=Math.abs(angle-rounded)<(d.lock===rounded?.085:.05);
-      const a=aligned?rounded:angle;d.lock=aligned?rounded:null;
-      if(aligned)guide=Math.round(a*180/Math.PI)+'°';
-      const n=[-Math.sin(a),Math.cos(a)];
-      if(n[0]*d.normal[0]+n[1]*d.normal[1]<0)n.forEach((x,i)=>n[i]=-x);
-      shape.n=n;
-      if(d.kind==='line')shape.c=frame.nearest(plus(origin,[Math.cos(a),Math.sin(a)],dist(origin,hit.p)/2));
-    }else if(d.kind==='size')shape.r=Math.max(5,dist(shape.c,hit.p));
-    else shape.c=hit.p;
-    if(before!==[...shape.c,...shape.n,shape.r].join())paint(true);
-    $('.wb-cut-action').textContent=guide?'已吸附 · '+guide:'松手微调，确认后查看切口';
-  }
-  stage.addEventListener('pointerdown',e=>{
-    if(ui.tab!=='cut'||e.target.closest('.wb-cut,button,input,select')||e.button!==0)return;
-    if(cutDrag){
-      if(!shape&&!cutDrag.second&&e.pointerType==='touch'){
-        stage.setPointerCapture(e.pointerId);cutDrag.second={id:e.pointerId,p:point(e)};
-      }
-      return;
-    }
-    const p=point(e);
-    let kind='orbit';
-    if(!ui.cutChosen&&!ui.readOnly){
-      if(shape){
-        const [center,edge]=handles();
-        kind=dist(p,edge)<20&&dist(p,edge)<dist(p,center)?(tool==='patch'?'size':'tilt'):'move';
-      }else if(viewer.shellPoint(e))kind='start';
-    }
-    stage.setPointerCapture(e.pointerId);
-    cutDrag={id:e.pointerId,start:p,last:p,kind,normal:shape?.n};
-  });
-  stage.addEventListener('pointermove',e=>{
-    const d=cutDrag;if(!d||ui.tab!=='cut')return;
-    const p=point(e);
-    if(d.second){
-      const old=dist(d.last,d.second.p),prev=e.pointerId===d.id?d.last:d.second.p;
-      if(e.pointerId===d.id)d.last=p;else if(e.pointerId===d.second.id)d.second.p=p;else return;
-      viewer.orbit((p[0]-prev[0])/2,(p[1]-prev[1])/2);
-      if(old>5)viewer.zoom(dist(d.last,d.second.p)/old);
-      return;
-    }
-    if(d.id!==e.pointerId||!d.moved&&dist(p,d.start)<4)return;
-    if(d.kind==='start'){
-      const rect=stage.getBoundingClientRect();
-      startShape({clientX:rect.left+d.start[0],clientY:rect.top+d.start[1]});
-      if(!shape)return;
-      d.kind=tool==='line'?'line':tool==='patch'?'size':'move';d.normal=shape.n;
-    }
-    if(d.kind==='orbit')viewer.orbit(p[0]-d.last[0],p[1]-d.last[1]);
-    else editBoundary(p,d);
-    d.last=p;d.moved=true;
-  });
-  stage.addEventListener('pointercancel',()=>{cutDrag=null});
-  stage.addEventListener('pointerup',e=>{
-    const d=cutDrag;if(!d||(e.pointerId!==d.id&&e.pointerId!==d.second?.id))return;
-    cutDrag=null;if(d.second||ui.readOnly||ui.tab!=='cut')return;
-    if(!d.moved&&d.kind==='start')startShape(e);
-    else if(shape&&!d.moved&&d.kind==='move'&&tool!=='patch'){
-      const p=point(e),s=shape;
-      if(frame.visible(p)&&(p[0]-s.c[0])*s.n[0]+(p[1]-s.c[1])*s.n[1]<0)cutCommand('cutFlip');
-    }
-    cutUI();
-  });
-  cutButtons.addEventListener('change',event=>{
-    const saved=ui.build.shellCut;
-    if(!saved)return;
-    if(event.target.matches('[data-cut-trigger]')){
-      const trigger=event.target.value;
-      change(()=>ui.build.shellCut={...saved,trigger,threshold:trigger==='time'?5:50});
-    }
-    if(event.target.matches('[data-cut-threshold]')){
-      const value=event.target.valueAsNumber;
-      if(Number.isFinite(value))change(()=>ui.build.shellCut=readShellCut({...saved,threshold:value}));
-      else event.target.value=saved.threshold;
-    }
-  });
+  const cutter=skinTool({stage,dock:cutControls,view:viewer,state:()=>ui,change,toast:msg=>toast(msg)});
+  const cutUI=()=>cutter.ui(),loadCut=()=>cutter.load(),resetStroke=()=>cutter.clear();
   const ui={names,snap:true};
   const drafts=new Map();
   let opened=false,fit,phys,drag,toastTimer,gesture,revision=0;
@@ -286,6 +96,7 @@ export function createWorkbench(options) {
     if(redraw){viewer.clearSnap();inspect()}
   }
   function setSlot(idx) {
+    cutter.clear();
     ui.rolling=false;
     if(gesture)gesture=null;
     if(!drafts.has(idx)){
@@ -305,6 +116,7 @@ export function createWorkbench(options) {
     ui.partial=null;ui.shell=shell;viewer.resetView(name);refresh();
   }
   function tab(name) {
+    if(ui.tab==='cut'&&(name==='cut'||!cutter.finish()))return;
     ui.rolling=false;ui.actionEdit=null;ui.tab=name;
     if(name!=='cut')resetStroke();
     if(name==='make'&&!current(ui))ui.placing=true;
@@ -677,9 +489,9 @@ export function createWorkbench(options) {
   }
   function perform(action) {
     const [cmd,key]=action.split(':'),s=state(),ext=activeExt(),p=activePart();
-    if(cmd==='apply'&&ui.tab==='cut'&&shape&&!finishShape())return;
+    if(cmd==='apply'&&ui.tab==='cut'&&!cutter.finish())return;
     if(cmd==='apply'||cmd==='cancel')return close(cmd==='apply');
-    if(cmd.startsWith('cut'))return cutCommand(cmd,key);
+    if(cmd==='cut')return cutter.command(key);
     if(cmd==='snap'){ui.snap=!ui.snap;viewer.clearSnap();viewer.hover(null);inspect();return}
     if(cmd==='fold')return tab('home');
     if(cmd==='tab') {tab(key);$('aside').scrollTop=0;return}
@@ -809,7 +621,10 @@ export function createWorkbench(options) {
     if(el.dataset.act&&!ui.readOnly)return choose(el.dataset.act,el.value);
     if(el.dataset.key?.startsWith('act_')){inspect();viewer.demo(current(ui).id);return}
     if(el.id==='sheet-list'&&el.value){selectSheet(el.value);refresh();return}
-    if(el===slots)setSlot(Number(el.value));
+    if(el===slots){
+      if(ui.tab==='cut'&&!cutter.finish()){slots.value=String(ui.slot);return}
+      setSlot(Number(el.value));return;
+    }
     if(el.hasAttribute('data-preset')&&el.value)change(()=>{ui.build=clone(WORKBENCH_PRESETS[el.value]);ui.selected=null});
   });
   let hovering=null;
@@ -1062,7 +877,7 @@ export function createWorkbench(options) {
     place(p);
   });
   stage.addEventListener('pointerleave',()=>{viewer.clearSnap();viewer.hover(null)});
-  stage.addEventListener('wheel',e=>{e.preventDefault();if(ui.tab==='cut'){if(cutDrag||shape)return}viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
+  stage.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-e.deltaY*.001))},{passive:false});
   window.addEventListener('keydown',e=>{
     if(!opened)return;
     if(ui.tab==='make'&&!drag&&e.key.startsWith('Arrow')&&!e.target.closest('input,textarea,select')){
@@ -1085,7 +900,7 @@ export function createWorkbench(options) {
     buttons.forEach(b=>b.disabled=true);
     result.textContent='正在试跑…';
     try {
-      const {trial}=await import('./benchTrial.js?v=262');
+      const {trial}=await import('./benchTrial.js?v=266');
       const times=[];
       for(const build of [state().before,ui.build]) {
         if(!live())return;
