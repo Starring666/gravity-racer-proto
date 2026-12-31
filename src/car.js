@@ -1,7 +1,7 @@
-import {fitSkin} from './skinRace.js?v=272';
-import {raceTray} from './shellTray.js?v=272';
-import {skinPlans,readShellCut} from './shellCutData.js?v=272';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=272';
+import {fitSkin} from './skinRace.js?v=273';
+import {raceTray} from './shellTray.js?v=273';
+import {skinPlans,readShellCut} from './shellCutData.js?v=273';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=273';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=272';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=272';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=273';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=273';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -3597,29 +3597,21 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
       }
     }
 
-    // 8. Closed-Loop F1 Speed Booster Pads (仅在未完赛且未进站时激活加速带；跑满圈数完赛后自动关闭并平滑减速停稳！)
-    // 加速带上限叠加「有效尾流增益 (+12 km/h)」，彻底消除原先统一限速把前后车强行拉平、吞掉尾流超车的问题！
+    // Short pads accelerate along the road only while the car is on them.
     let boostActive = false;
-    if (trackFrame && trackSpline && trackSpline.isLoop && trackSpline.boostZones && !isFinished && pitState === 'none' && groundedCount >= 2) {
-      for (const bz of trackSpline.boostZones) {
-        if (trackFrame.s >= bz.a && trackFrame.s <= bz.b) {
-          const vAlongT = vLin.dot(trackFrame.T);
-          const effTargetSpd = bz.targetSpeed + (real?0:effDraftFactor * padSpeedBonus);
-          if (vAlongT < effTargetSpd) {
-            boostActive = true;
-            const deficit = Math.min(1.0, (effTargetSpd - vAlongT) / 14.0);
-            const fBoost = mass * bz.accel * (0.45 + 0.55 * deficit);
-            body.addForce(
-              {
-                x: trackFrame.T.x * fBoost,
-                y: trackFrame.T.y * fBoost,
-                z: trackFrame.T.z * fBoost,
-              },
-              true
-            );
-          }
-          break;
+    if (trackFrame && trackSpline?.isLoop && trackSpline.boostZones &&
+        !isFinished && pitState === 'none' && groundedCount >= 2 && dt > 0) {
+      for (const pad of trackSpline.boostZones) {
+        if (trackFrame.s < pad.a || trackFrame.s > pad.b) continue;
+        const targetSpeed = pad.targetSpeed + (real ? 0 : effDraftFactor * padSpeedBonus);
+        const deficit = targetSpeed - vLin.dot(trackFrame.T);
+        if (deficit > 0) {
+          boostActive = true;
+          // Apply at most the velocity still needed this step to avoid overshoot.
+          const force = mass * Math.min(pad.accel, deficit / dt);
+          body.addForce(_tmpVecA.copy(trackFrame.T).multiplyScalar(force), true);
         }
+        break;
       }
     }
 

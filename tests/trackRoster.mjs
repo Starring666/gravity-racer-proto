@@ -1,7 +1,7 @@
 // Import in a browser after Rapier initialization.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildTrackEntities} from '../src/tracks.js?v=258';
+import {buildTrackEntities} from '../src/tracks.js?v=273';
 
 const scene=new THREE.Scene(),world=new RAPIER.World({x:0,y:-42,z:0});
 const cars=[0,1,2,3,4].map(idx=>({idx,code:'C'+idx,name:'Car '+idx}));

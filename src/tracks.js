@@ -404,7 +404,7 @@ export const TRACK_META = {
   },
   f1gravity: {
     name: 'F1重力五圈环道',
-    desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 上坡加速带平顺爬升回山顶，跑满 5 圈自动刹停！',
+    desc: '600m 重力主导 5 圈闭环（无断崖！60m 垂直落差）：全段平缓坡顶重力俯冲 → 360° 大回环 → 宽窄渐变重力发夹与 S 弯 → 坡前短加速带蓄速 → 滑行回山顶，跑满 5 圈自动刹停！',
   },
   vegas: {
     name: '拉斯维加斯 · 星幕大道',
@@ -416,7 +416,7 @@ export const TRACK_META = {
   },
   silverstone: {
     name: '银石大奖赛赛道 (Silverstone GP)',
-    desc: '800m 经典 F1 英国银石赛道立体复刻（62m 高低落差）：汉密尔顿直道 → Abbey/Farm/Village/The Loop → 惠灵顿直道 → Brooklands/Luffield → Copse → 传奇 Maggotts-Becketts-Chapel 连续高速 S 弯 → 机库直道单段爬坡加速 → Stowe/Vale/Club，70% 赛段纯重力奔跑！',
+    desc: '800m 经典 F1 英国银石赛道立体复刻（62m 高低落差）：汉密尔顿直道 → Abbey/Farm/Village/The Loop → 惠灵顿直道 → Brooklands/Luffield → Copse → 传奇 Maggotts-Becketts-Chapel 连续高速 S 弯 → 机库直道入口短带蓄速后滑行上坡 → Stowe/Vale/Club，70% 赛段纯重力奔跑！',
   },
 };
 
@@ -991,31 +991,34 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
     return bestS;
   }
 
+  // Grid pads cover all starting rows. Return pads supply the energy for
+  // climb in bursts. Tokyo and Silverstone use a second short pad so
+  // one extreme entry speed does not have to carry the car through every bend.
   const boostZones = id === 'f1circuit'
     ? [
-        { a: 2,   b: 54,  targetSpeed: 58.0, accel: 58.0 }, // 起点发车 & 冲环强力加速带 (~208 km/h)
-        { a: 274, b: 314, targetSpeed: 48.0, accel: 46.0 }, // 断崖起跳前助跑加速带 (~173 km/h)
-        { a: 444, b: 488, targetSpeed: 48.0, accel: 46.0 }, // 回程爬坡加速带 (~173 km/h)
+        { a: 3, b: 22, targetSpeed: 58, accel: 410 },
+        { a: 298, b: 310, targetSpeed: 48, accel: 165 },
+        { a: 444, b: 456, targetSpeed: 48, accel: 165 },
       ]
     : id === 'tokyo' ? [
-        { a: 2, b: 90, targetSpeed: 58, accel: 64 },
-        { a: 948, b: length - 30, targetSpeed: 38, accel: 55 },
+        { a: 3, b: 22, targetSpeed: 58, accel: 410 },
+        { a: 944, b: 958, targetSpeed: 78, accel: 360 },
+        { a: 1140, b: 1152, targetSpeed: 79, accel: 340 },
       ]
-    : city ? [
-        { a: 2, b: 32, targetSpeed: 34, accel: 46 },
-        { a: length * .61, b: length - 30, targetSpeed: 38, accel: 55 },
+    : id === 'vegas' ? [
+        { a: 3, b: 20, targetSpeed: 34, accel: 180 },
+        { a: 366, b: 378, targetSpeed: 68, accel: 310 },
       ]
-    : id === 'f1gravity'
-      ? [
-          { a: 2,   b: 24,  targetSpeed: 28.0, accel: 42.0 }, // 起步轻推入俯冲（首圈发车加速，后续圈高速路过不干预）
-          { a: 396, b: 576, targetSpeed: 36.0, accel: 56.0 }, // 上坡回程全程平滑加速带（稳健爬升 60m 回山顶！）
-        ]
-      : id === 'silverstone'
-        ? [
-            { a: 2,   b: 18,  targetSpeed: 28.0, accel: 40.0 }, // 发车格轻推起步（仅首圈静止发车生效，后续圈不干预）
-            { a: 580, b: 744, targetSpeed: 35.0, accel: 54.0 }, // 仅机库直道爬坡段单条加速带，其余 70% 银石赛段纯重力飞驰！
-          ]
-        : [];
+    : id === 'f1gravity' ? [
+        { a: 3, b: 20, targetSpeed: 28, accel: 135 },
+        { a: 385, b: 398, targetSpeed: 90, accel: 520 },
+      ]
+    : id === 'silverstone' ? [
+        { a: 3, b: 20, targetSpeed: 28, accel: 135 },
+        { a: 577, b: 591, targetSpeed: 72, accel: 330 },
+        { a: 704, b: 716, targetSpeed: 65, accel: 315 },
+      ]
+    : [];
 
   const pitZone = isLoop ? pitLayout(length,pitCars) : null;
 
