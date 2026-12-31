@@ -1,6 +1,6 @@
 import {Vector3,Triangle,Group,MeshStandardMaterial,DoubleSide,FrontSide} from 'three';
-import {minHeap} from './skinHeap.js?v=271';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=271';
+import {minHeap} from './skinHeap.js?v=272';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=272';
 
 const metal=new MeshStandardMaterial({color:0xa9afb4,metalness:.90,roughness:.23,side:DoubleSide});
 const V=a=>new Vector3().fromArray(a);
@@ -193,11 +193,18 @@ export function carve(skin,loops){
         backs.set(cell.source,buf);
       });
       for(const [source,data] of backs)addGeometry(group,data,source.material,source.mesh);
-      for(const sides of (index?[loops[index-1]]:loops))for(const {a,b,face} of sides.flat()){
-        const c=inner(skin.faces[face],b),d=inner(skin.faces[face],a);
-        triangle(a,b,c);triangle(a,c,d);
-      }
-      addGeometry(group,lining,metal);
+      loops.forEach((sides,id)=>{
+        if(index&&index!==id+1)return;
+        lining.length=0;
+        for(const {a,b,face} of sides.flat()){
+          const c=inner(skin.faces[face],b),d=inner(skin.faces[face],a);
+          triangle(a,b,c);triangle(a,c,d);
+        }
+        if(lining.length){
+          addGeometry(group,lining,metal);
+          group.children.at(-1).userData.cutRim=id;
+        }
+      });
     }
     return group;
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {cutSides} from './shellCutData.js?v=271';
+import {cutSides} from './shellCutData.js?v=272';
 
 // Use the stock shell's actual triangles. All output geometry is in chassis
 // coordinates, including the normals, UVs and vertex colors.
@@ -75,6 +75,7 @@ export function addGeometry(group,data,material,source){
   mesh.castShadow=source?.castShadow??true;
   mesh.receiveShadow=source?.receiveShadow??true;
   if(source?.userData.facetShared)mesh.userData.facetShared=true;
+  if(source?.userData.cutRim!=null)mesh.userData.cutRim=source.userData.cutRim;
   group.add(mesh);
 }
 

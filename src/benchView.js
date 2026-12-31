@@ -1,6 +1,6 @@
-import {shellPieces} from './skinGeometry.js?v=271';
-import {fillTray} from './shellTray.js?v=271';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=271';
+import {shellPieces} from './skinGeometry.js?v=272';
+import {fillTray} from './shellTray.js?v=272';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=272';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=271';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=271';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=271';
+import {buildRapierCar} from './car.js?v=272';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=272';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=272';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -530,10 +530,11 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     if(cutKey!==stamp){
       clearCut();cutKey=stamp;cutShell??=car.prepareCut();
       if(!cutShell)return;
-      cutPreview=plans.length?shellPieces(cutShell,plans,legacy):splitShell(cutShell,legacy);
+      const removed=plans.filter(p=>p.mode==='remove');
+      const stock=legacy?.mode==='remove'?legacy:null;
+      cutPreview=removed.length?shellPieces(cutShell,removed,stock):splitShell(cutShell,stock);
       if(cutPreview){
         cutShell.meshes.forEach(m=>m.visible=false);car.rootGroup.add(cutPreview.keep);
-        for(const p of cutPreview.pieces||[])if(p.plan.mode==='release')car.rootGroup.add(p.mesh);
       }
     }
     if(cutPreview)tray.visible=true;

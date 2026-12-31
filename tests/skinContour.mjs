@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=271';
-import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=271';
-import {skinPlans} from '../src/shellCutData.js?v=271';
+import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=272';
+import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=272';
+import {skinPlans} from '../src/shellCutData.js?v=272';
 
 const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(4,2,2,1),material=new THREE.MeshBasicMaterial();
 root.add(new THREE.Mesh(geometry,material));
@@ -42,8 +42,8 @@ export const results=['shortest path on a flat surface','separate panels','area 
 // Real F40 car physics test (run in game page with Rapier initialized):
 // Two independent surface panels on the same car: roof (remove pre-race) + hood (release mid-race).
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=271';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=271';
+import {buildRapierCar} from '../src/car.js?v=272';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=272';
 {
   const V=THREE.Vector3;
   const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
@@ -86,12 +86,34 @@ import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=271';
     mode:'release',trigger:'time',threshold:0.35,
   };
   baseCar.dispose();
+  const intactCar=buildRapierCar({
+    wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
+    workbenchBuild:cloneWorkbenchBuild({parts:[],skin:[hoodPanel]}),
+  },frame(0),scene,world,RAPIER,0,{model:'f40',carIdx:0});
+  try{
+    const original=intactCar.prepareCut().meshes;
+    const pose=[0,1,0,0,0,0,1];
+    for(const detached of [false,true,false]){
+      intactCar.applyRemoteSnapshot({p:[0,1,0],q:[0,0,0,1],skin:[detached?pose:null]});
+      if(original.some(mesh=>mesh.visible===detached))throw Error('Intact car must show its original shell');
+      let edge=false;
+      intactCar.rootGroup.traverseVisible(m=>{if(m.userData.cutRim===0)edge=true});
+      if(edge!==detached)throw Error('Cut appeared out of sync with remote release');
+    }
+    results.push('original shell until release and after reattachment');
+  }finally{intactCar.dispose()}
 
   const car=buildRapierCar({
     wheel:'standard',mods:[],weightMass:0,comX:0,comY:0,comZ:0,
     workbenchBuild:cloneWorkbenchBuild({parts:[],skin:[roofPanel,hoodPanel]}),
   },frame(0),scene,world,RAPIER,0,{model:'f40',carIdx:0});
   try{
+    function checkRims(released){
+      const visible=new Set();
+      car.rootGroup.traverseVisible(m=>{if(m.userData.cutRim!=null)visible.add(m.userData.cutRim)});
+      if(!visible.has(0)||visible.has(1)!==released)throw Error('Visible cuts must match detached panels');
+    }
+    checkRims(false);
     const startMass=car.body.mass();
     if(!(startMass<baseMass-1e-4))throw Error('pre-race panel did not reduce mass: '+startMass+' vs '+baseMass);
     if(!car.shellRemoved)throw Error('expected shellRemoved true with pre-race panel');
@@ -106,12 +128,14 @@ import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=271';
       car.syncPose(1,dt);
       if(i===90)snapDuring=car.skinSnapshot;
     }
+    checkRims(true);
     const afterMass=car.body.mass();
     if(!(afterMass<startMass-1e-4))throw Error('mid-race panel did not detach: '+afterMass+' vs '+startMass);
     if(!snapDuring||snapDuring[0]!==null||!Array.isArray(snapDuring[1])||snapDuring[1].length!==7)
       throw Error('unexpected skinSnapshot after release: '+JSON.stringify(snapDuring));
     car.placeOnGrid(frame(0),0,road.handle,false);
     world.step();
+    checkRims(false);
     if(Math.abs(car.body.mass()-startMass)>.002||car.skinSnapshot?.some(Boolean))
       throw Error('skin reset mismatch: mass='+car.body.mass()+' start='+startMass+' snap='+JSON.stringify(car.skinSnapshot));
     results.push('f40 multi-panel remove + mid-race release + reset');
