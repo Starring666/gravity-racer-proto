@@ -1,6 +1,6 @@
 import {Vector3,Triangle,Group} from 'three';
-import {minHeap} from './skinHeap.js?v=268';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=268';
+import {minHeap} from './skinHeap.js?v=269';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=269';
 
 const V=a=>new Vector3().fromArray(a);
 const key=v=>[v.x,v.y,v.z].map(n=>Math.round(n*1e5)).join('/');
@@ -15,7 +15,7 @@ export function makeSkin(shell){
       const attrs=[0,1,2].map(j=>source.vertices[source.indices?.[i+j]??i+j]);
       const vertices=attrs.map(V),triangle=new Triangle(...vertices);
       if(triangle.getArea()<1e-10)continue;
-      const id=faces.length,face={id,attrs,source,triangle,center:triangle.getMidpoint(new Vector3()),neighbors:[]};
+      const id=faces.length,face={id,attrs,source,triangle,center:triangle.getMidpoint(new Vector3()),locked:isUnderfloor(shell,attrs,source,i),neighbors:[]};
       faces.push(face);byMesh.get(source.mesh).set(i/3,id);
       vertices.forEach((a,j)=>{
         const b=vertices[(j+1)%3],k=[key(a),key(b)].sort().join('|');
@@ -30,14 +30,15 @@ export function makeSkin(shell){
   function route(a,b){
     const cacheKey=JSON.stringify([a,b]);
     if(paths.has(cacheKey))return paths.get(cacheKey);
-    const A=faces[a.face],B=faces[b.face];if(!A||!B)return null;
+    const A=faces[a.face],B=faces[b.face];if(!A||!B||A.locked||B.locked)return null;
     const start=A.triangle.closestPointToPoint(V(a.at),new Vector3()),end=B.triangle.closestPointToPoint(V(b.at),new Vector3());
     const prev=new Map(),cost=new Map([[A.id,0]]),queue=minHeap();queue.push(0,A.id);
     while(queue.size){
       const id=queue.pop();if(id===B.id)break;
       const f=faces[id];
       for(const e of f.neighbors){
-        const n=faces[e.face],d=cost.get(id)+f.center.distanceTo(n.center);
+        const n=faces[e.face];if(n.locked)continue;
+        const d=cost.get(id)+f.center.distanceTo(n.center);
         if(d>=(cost.get(n.id)??Infinity))continue;
         cost.set(n.id,d);prev.set(n.id,{from:id,...e});queue.push(d+n.center.distanceTo(B.center),n.id);
       }
@@ -130,7 +131,11 @@ export function carve(skin,loops){
     const regions=new Map([...boundary[id]].map(i=>[find(i),0]));
     if(regions.size!==2)return null;
     cells.forEach((c,i)=>{const k=find(i);if(regions.has(k))regions.set(k,regions.get(k)+c.area)});
-    const picked=[...regions].sort((a,b)=>a[1]-b[1])[0][0];
+    const protectedRegions=new Set();
+    cells.forEach((c,i)=>{if(skin.faces[c.face].locked)protectedRegions.add(find(i))});
+    const candidates=[...regions].filter(([root])=>!protectedRegions.has(root)).sort((a,b)=>a[1]-b[1]);
+    if(!candidates.length)return null;
+    const picked=candidates[0][0];
     for(let i=0;i<cells.length;i++)if(find(i)===picked){
       if(owners[i]>=0)return null;
       owners[i]=id;
@@ -153,14 +158,20 @@ export function carve(skin,loops){
 // Stock cutouts from v2.63 remain separate pieces. Apply the stock cut to
 // the remaining shell so material can only belong to one detachable piece.
 export function shellPieces(shell,plans,legacy){
-  const skin=makeSkin(shell),loops=plans.map(p=>contour(skin,p.points,true));
-  if(loops.some(loop=>!loop))return null;
-  const layout=carve(skin,loops);if(!layout)return null;
+  const skin=makeSkin(shell),accepted=[],loops=[];
+  let layout=null;
+  for(const plan of plans){
+    const loop=contour(skin,plan.points,true);
+    const next=loop&&carve(skin,[...loops,loop]);
+    if(!next)continue;
+    accepted.push(plan);loops.push(loop);layout=next;
+  }
+  if(!layout)return null;
   let keep=layout.build(0);
   const total=layout.areas.reduce((a,b)=>a+b,0);
-  const pieces=plans.map((plan,i)=>({plan,mesh:layout.build(i+1),fraction:layout.areas[i+1]/total}));
+  const pieces=accepted.map((plan,i)=>({plan,mesh:layout.build(i+1),fraction:layout.areas[i+1]/total}));
   if(legacy){
-    const rest=prepareShell(keep,[]);rest.limits=shell.limits;
+    const rest=prepareShell(keep,[]);rest.limits=shell.limits;rest.protectFloor=shell.protectFloor;
     const split=splitShell(rest,legacy);
     if(split){disposeCutGeometry(keep);keep=split.keep;pieces.push({plan:legacy,mesh:split.piece,fraction:split.ratio*layout.areas[0]/total})}
   }

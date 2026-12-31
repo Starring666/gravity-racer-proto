@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {cutSides} from './shellCutData.js?v=268';
+import {cutSides} from './shellCutData.js?v=269';
 
 // Use the stock shell's actual triangles. All output geometry is in chassis
 // coordinates, including the normals, UVs and vertex colors.
@@ -39,6 +39,18 @@ export function prepareShell(root,anchors,parts=root.children) {
     return {axis,sign,edge,distance};
   }
   return {bounds,sources,limits,meshes:[...new Set(sources.map(s=>s.mesh))]};
+}
+
+// Identify the downward-facing skin near the chassis floor in model space.
+export function isUnderfloor(shell,triangle,source,index){
+  if(!shell.protectFloor)return false;
+  if(source?.mesh.userData.floorFaces?.includes(index/3))return true;
+  const [a,b,c]=triangle;
+  const height=(a[1]+b[1]+c[1])/3;
+  if(height>shell.bounds.min.y+(shell.bounds.max.y-shell.bounds.min.y)*.40)return false;
+  const normal=new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2])
+    .cross(new THREE.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
+  return Math.abs(normal.y)>.65*normal.length();
 }
 
 function triangleArea(a,b,c){
@@ -182,6 +194,7 @@ export function splitShell(shell,plan){
     for(let i=source.start;i+2<source.end;i+=3){
       const triangle=[0,1,2].map(j=>source.vertices[source.indices?.[i+j]??i+j]);
       totalArea+=triangleArea(...triangle);
+      if(isUnderfloor(shell,triangle,source,i)){kept.push(...triangle);continue}
       let cells=[triangle];
       for(const plane of planes)cells=partition(cells,plane);
       for(const cell of cells){

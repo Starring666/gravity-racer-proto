@@ -1,7 +1,7 @@
-import {fitSkin} from './skinRace.js?v=268';
-import {raceTray} from './shellTray.js?v=268';
-import {skinPlans,readShellCut} from './shellCutData.js?v=268';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=268';
+import {fitSkin} from './skinRace.js?v=269';
+import {raceTray} from './shellTray.js?v=269';
+import {skinPlans,readShellCut} from './shellCutData.js?v=269';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=269';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=268';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=268';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=269';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=269';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1082,6 +1082,7 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, l
   QS(c_tailB, t_outL, t_diffO, c_diff, 2, 0);
 
   // H. Watertight Crystal Underbody Floor
+  const floorStart=tris.length;
   const c_uF = V( 1.00, -0.155, 0.0);
   const c_uM = V( 0.04, -0.155, 0.0);
   const c_uR = V(-0.92, -0.155, 0.0);
@@ -1102,6 +1103,8 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, l
   TS(rLip[6], c_uR, k_rear, 2);
   TS(k_rear, c_uR, t_diffO, 2);
   TS(t_diffO, c_uR, c_diff, 2);
+
+  const floorEnd=tris.length;
 
   // 7. ICONIC INTEGRATED F40 HIGH REAR WING (Roof-height y=0.58, swept crystal endplates!)
   const e0 = V(-1.26, 0.365, 0.745);
@@ -1188,7 +1191,9 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, l
   // Build crisp non-indexed optically flat crystal BufferGeometries per material!
   const matCount = 8;
   const buckets = Array.from({ length: matCount }, () => []);
-  for (const { a, b, c, mat } of tris) {
+  const floorFaces=Array.from({length:matCount},()=>[]);
+  for (const [i,{ a, b, c, mat }] of tris.entries()) {
+    if(i>=floorStart&&i<floorEnd)floorFaces[mat].push(buckets[mat].length/9);
     const p0 = verts[a], p1 = verts[b], p2 = verts[c];
     buckets[mat].push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
   }
@@ -1303,6 +1308,7 @@ export function createFerrariF40Visual(isGhost = false, paintColor = 0xd40e0e, l
     geo.setAttribute('position', new THREE.Float32BufferAttribute(buckets[m], 3));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mats[m]);
+    if(floorFaces[m].length)mesh.userData.floorFaces=floorFaces[m];
     if (!isGhost && (m <= 2 || m === 7)) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -1533,7 +1539,12 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const shellParts=facet ? [] : rootGroup.children.slice();
   const originalShell=rootGroup.children.slice();
   const shellSupported=!facet||facet.radii.every(radius=>radius>0);
-  const prepareCut=()=>shellSupported?prepareShell(rootGroup,wheelAnchors,originalShell):null;
+  function prepareCut(){
+    if(!shellSupported)return null;
+    const shell=prepareShell(rootGroup,wheelAnchors,originalShell);
+    shell.protectFloor=true;
+    return shell;
+  }
   const designs=skinPlans(config.workbenchBuild?.skin);
   const skins=designs.length?fitSkin(prepareCut(),designs,rootGroup,scene,world,RAPIER,readShellCut(config.workbenchBuild?.shellCut)):null;
   const cutPlan=readShellCut(config.workbenchBuild?.shellCut);

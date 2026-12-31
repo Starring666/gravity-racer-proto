@@ -1,5 +1,5 @@
-import {makeSkin,contour,carve} from './skinGeometry.js?v=268';
-import {skinPlans} from './shellCutData.js?v=268';
+import {makeSkin,contour,carve} from './skinGeometry.js?v=269';
+import {skinPlans} from './shellCutData.js?v=269';
 
 const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const button=(key,label,active='')=>'<button data-do="cut:'+key+'" class="'+active+'">'+label+'</button>';
@@ -39,7 +39,14 @@ export function skinTool({stage,dock,view,state,change,toast}){
   function load(){
     clear();open=true;
     const source=view.skinSource();skin=source&&makeSkin(source);
-    plans=skinPlans(state().build.skin);mode='point';draw();ui();
+    const saved=skin?skinPlans(state().build.skin):[],accepted=[];
+    plans=[];
+    for(const plan of saved){
+      const loop=contour(skin,plan.points,true);
+      if(loop&&carve(skin,[...accepted,loop])){plans.push(plan);accepted.push(loop)}
+    }
+    if(plans.length<saved.length)toast('涉及受保护车底或无法闭合的旧切块已停用');
+    mode='point';draw();ui();
   }
   function persist(){
     change(()=>{state().build.skin=skinPlans(plans)});draft=false;
@@ -59,7 +66,7 @@ export function skinTool({stage,dock,view,state,change,toast}){
     if(k==='close'){
       if(points.length<3)return;
       plans.push({points,mode:'remove',trigger:'time',threshold:5});index=plans.length-1;
-      if(!draw(true)){plans.pop();index=-1;draw(false,true);toast('这圈没有分开车壳，试着挪开交叉或重合的边');return}
+      if(!draw(true)){plans.pop();index=-1;draw(false,true);toast('闭合后需保留完整车底，请调整切线或避开交叉边');return}
       persist();
     }else if(k==='delete'){
       if(index>=0)plans.splice(index,1);
@@ -83,7 +90,7 @@ export function skinTool({stage,dock,view,state,change,toast}){
   function hit(x,y){
     const h=view.skinHit(x,y);if(!h)return null;
     const face=skin?.byMesh.get(h.mesh)?.get(h.face);
-    return face==null?null:{face,at:h.at};
+    return face==null||skin.faces[face].locked?null:{face,at:h.at};
   }
   function target(mouse,point){
     if(!point)return {type:'orbit'};
