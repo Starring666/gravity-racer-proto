@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=269';
-import {readShellCut} from '../src/shellCutData.js?v=269';
+import {prepareShell,splitShell,disposeCutGeometry} from '../src/shellCut.js?v=270';
+import {readShellCut} from '../src/shellCutData.js?v=270';
 
 const root=new THREE.Group();
 const material=new THREE.MeshBasicMaterial();
@@ -35,8 +35,8 @@ geometry.dispose();material.dispose();
 
 // Run in the game page with Rapier initialized.
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=269';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=269';
+import {buildRapierCar} from '../src/car.js?v=270';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=270';
 const V=THREE.Vector3;
 const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
 const spline={sample:frame,findNearestS:p=>p.x,finishS:10000,minY:0};

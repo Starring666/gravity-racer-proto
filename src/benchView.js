@@ -1,6 +1,6 @@
-import {shellPieces} from './skinGeometry.js?v=269';
-import {fillTray} from './shellTray.js?v=269';
-import {splitShell,disposeCutGeometry} from './shellCut.js?v=269';
+import {shellPieces} from './skinGeometry.js?v=270';
+import {fillTray} from './shellTray.js?v=270';
+import {splitShell,disposeCutGeometry} from './shellCut.js?v=270';
 import {previewScene} from './actionPreview.js?v=244';
 import {footprint,snapFeatures} from './alignment.js?v=244';
 import {framesFor,endpoint,location,sheetKey} from './jointData.js?v=244';
@@ -11,9 +11,9 @@ import {sheetMesh} from './sheetMesh.js?v=244';
 import {makeStudio,motion} from './benchStudio.js?v=243';
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from './car.js?v=269';
-import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=269';
-import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=269';
+import {buildRapierCar} from './car.js?v=270';
+import {buildExternalPartMesh} from './workbenchExternalsMesh.js?v=270';
+import {BAY_GRID as G, WORKBENCH_PARTS as stock, EXTERNAL_HARDPOINTS as mounts} from './workbenchData.js?v=270';
 
 const V=THREE.Vector3, identity=new THREE.Quaternion();
 const origin={pos:new V(),T:new V(1,0,0),R:new V(0,0,1),U:new V(0,1,0)};
@@ -22,7 +22,7 @@ function discard(group,keep) {
   const assets=new Set();
   group.traverse(n=>{
     if(n.geometry) assets.add(n.geometry);
-    if(n.material&&n.material!==keep) assets.add(n.material);
+    if(n.material&&n.material!==keep&&!n.userData.sharedCutMaterial) assets.add(n.material);
   });
   group.clear();
   assets.forEach(a=>a.dispose());
@@ -439,7 +439,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     const travel=Math.max(.87,bounds.max.y+.24);
     const rise=travel*up;
     const tall=(bounds.max.y+rise)*(1-away)+.56*away;
-    tray.visible=lift>.015;
+    tray.visible=lift>.015||!!overlay?.userData.separated;
     plate.visible=shadow.visible=pitch>=0;
     shadow.material.opacity=1-.36*up;
     guides.visible=lift>.09&&lift<1.15;
@@ -541,6 +541,7 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
   let overlay=null,regions=[],glow=null,glowStart=0;
   function clearSkin(){
     if(!overlay)return;
+    if(overlay.userData.separated)cutShell.meshes.forEach(m=>m.visible=true);
     overlay.removeFromParent();discard(overlay);overlay=null;regions=[];glow=null;
   }
   function skinSource(){return cutShell??=car.prepareCut()}
@@ -558,16 +559,35 @@ export function benchView({renderer,stage,requestFrame,getScene}) {
     cast({clientX:x,clientY:y});
     const surface=ray.intersectObjects(cutShell.meshes,false)[0];
     const h=ray.intersectObjects(regions,true)[0];
-    return h&&surface&&h.distance<=surface.distance+.015?h.object.userData.region:-1;
+    return h&&(!surface||h.distance<=surface.distance+.015)?h.object.userData.region:-1;
   }
-  function skinOverlay({loops,openLine,layout,index,points,flash}){
+  function skinOverlay({loops,openLine,layout,index,points,flash,separate}){
     clearSkin();overlay=new THREE.Group();car.rootGroup.add(overlay);
+    let offset=new V();
+    if(separate&&layout){
+      overlay.userData.separated=true;
+      const faceCenter=new V(),shellCenter=cutShell.bounds.getCenter(new V());
+      for(const p of points)faceCenter.add(new V(...p.at));
+      offset.copy(faceCenter.divideScalar(points.length)).sub(shellCenter);
+      const size=cutShell.bounds.getSize(new V());
+      for(const axis of ['x','y','z'])offset[axis]/=Math.max(.01,size[axis]**2);
+      if(offset.lengthSq()<1e-6)offset.set(0,1,0);
+      offset.normalize().multiplyScalar(size.length()*.085);
+      cutShell.meshes.forEach(m=>m.visible=false);
+      for(let i=0;i<layout.areas.length;i++){
+        const solid=layout.build(i);
+        solid.traverse(o=>{if(o.isMesh)o.userData.sharedCutMaterial=true});
+        if(i===index+1)solid.position.copy(offset);
+        overlay.add(solid);
+      }
+    }
     if(layout)for(let i=1;i<layout.areas.length;i++){
-      const group=layout.build(i),selected=i-1===index;
+      const group=layout.build(i,false),selected=i-1===index;
       const material=new THREE.MeshBasicMaterial({color:selected?0xffad70:0x83d3d2,transparent:true,
         opacity:selected?.20:.12,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2,depthWrite:false,side:THREE.DoubleSide});
       if(selected){glow=material;glowStart=flash?performance.now():0}
       group.traverse(o=>{if(o.isMesh){o.material=material;o.userData.region=i-1;o.renderOrder=2}});
+      if(selected)group.position.copy(offset);
       overlay.add(group);regions.push(group);
     }
     const strokes=openLine?[...loops,openLine]:loops;

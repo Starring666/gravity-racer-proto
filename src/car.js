@@ -1,7 +1,7 @@
-import {fitSkin} from './skinRace.js?v=269';
-import {raceTray} from './shellTray.js?v=269';
-import {skinPlans,readShellCut} from './shellCutData.js?v=269';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=269';
+import {fitSkin} from './skinRace.js?v=270';
+import {raceTray} from './shellTray.js?v=270';
+import {skinPlans,readShellCut} from './shellCutData.js?v=270';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=270';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=269';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=269';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=270';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=270';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays
@@ -1541,9 +1541,7 @@ export function buildRapierCar(config, startFrame, scene, world, RAPIER, trackCo
   const shellSupported=!facet||facet.radii.every(radius=>radius>0);
   function prepareCut(){
     if(!shellSupported)return null;
-    const shell=prepareShell(rootGroup,wheelAnchors,originalShell);
-    shell.protectFloor=true;
-    return shell;
+    return prepareShell(rootGroup,wheelAnchors,originalShell);
   }
   const designs=skinPlans(config.workbenchBuild?.skin);
   const skins=designs.length?fitSkin(prepareCut(),designs,rootGroup,scene,world,RAPIER,readShellCut(config.workbenchBuild?.shellCut)):null;

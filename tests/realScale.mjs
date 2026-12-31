@@ -1,7 +1,7 @@
 // Import in the game after Rapier has initialized.
 import * as THREE from 'three';
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=269';
+import {buildRapierCar} from '../src/car.js?v=270';
 import * as units from '../src/scale.js?v=237';
 
 const V=THREE.Vector3,T=new V(Math.sqrt(.75),-.5,0),U=new V(.5,Math.sqrt(.75),0),R=new V(0,0,1);

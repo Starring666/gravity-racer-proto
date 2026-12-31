@@ -1,7 +1,8 @@
-import {Vector3,Triangle,Group} from 'three';
-import {minHeap} from './skinHeap.js?v=269';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=269';
+import {Vector3,Triangle,Group,MeshStandardMaterial,DoubleSide} from 'three';
+import {minHeap} from './skinHeap.js?v=270';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=270';
 
+const metal=new MeshStandardMaterial({color:0x898e94,metalness:.74,roughness:.36,side:DoubleSide});
 const V=a=>new Vector3().fromArray(a);
 const key=v=>[v.x,v.y,v.z].map(n=>Math.round(n*1e5)).join('/');
 const middle=(a,b)=>a.clone().lerp(b,.5);
@@ -26,6 +27,27 @@ export function makeSkin(shell){
         list.push(id);edges.set(k,list);
       });
     }
+  }
+  const normals=new Map();
+  for(const f of faces){
+    const normal=f.triangle.getNormal(new Vector3()).multiplyScalar(f.triangle.getArea());
+    for(const p of f.attrs){
+      const k=key(V(p));if(!normals.has(k))normals.set(k,new Vector3());
+      normals.get(k).add(normal);
+    }
+  }
+  for(const n of normals.values())n.normalize();
+  const depth=Math.min(.045,shell.bounds.getSize(new Vector3()).length()*.012);
+  for(const f of faces){
+    f.inset=f.attrs.map(p=>V(p).addScaledVector(normals.get(key(V(p))),-depth));
+    f.creases=[];
+    const normal=f.triangle.getNormal(new Vector3());
+    const verts=f.attrs.map(V);
+    verts.forEach((a,i)=>{
+      const b=verts[(i+1)%3],adjacent=edges.get([key(a),key(b)].sort().join('|'));
+      if(adjacent.length===1||adjacent.some(j=>faces[j].source.material!==f.source.material||
+        normal.dot(faces[j].triangle.getNormal(new Vector3()))<.94))f.creases.push([a,b]);
+    });
   }
   function route(a,b){
     const cacheKey=JSON.stringify([a,b]);
@@ -147,9 +169,30 @@ export function carve(skin,loops){
     for(let k=1;k+1<cell.attrs.length;k++)buf.push(cell.attrs[0],cell.attrs[k],cell.attrs[k+1]);
     g.set(cell.source,buf);areas[index]+=cell.area;
   });
-  function build(index){
+  function build(index,solid=true){
     const group=new Group();
     for(const [source,data] of groups[index])addGeometry(group,data,source.material,source.mesh);
+    if(solid){
+      const lining=[];
+      function inner(face,p){
+        const w=face.triangle.getBarycoord(p,new Vector3());
+        return face.inset[0].clone().multiplyScalar(w.x).addScaledVector(face.inset[1],w.y).addScaledVector(face.inset[2],w.z);
+      }
+      function triangle(a,b,c){
+        const n=new Triangle(a,b,c).getNormal(new Vector3()).toArray();
+        for(const p of [a,b,c])lining.push([...p.toArray(),...n,0,0,1,1,1]);
+      }
+      cells.forEach((cell,i)=>{
+        if(owners[i]+1!==index)return;
+        const face=skin.faces[cell.face],verts=cell.attrs.map(v=>inner(face,V(v)));
+        for(let j=1;j+1<verts.length;j++)triangle(verts[0],verts[j+1],verts[j]);
+      });
+      for(const sides of (index?[loops[index-1]]:loops))for(const {a,b,face} of sides.flat()){
+        const c=inner(skin.faces[face],b),d=inner(skin.faces[face],a);
+        triangle(a,b,c);triangle(a,c,d);
+      }
+      addGeometry(group,lining,metal);
+    }
     return group;
   }
   return {build,areas};

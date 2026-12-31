@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=269';
-import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=269';
-import {skinPlans} from '../src/shellCutData.js?v=269';
+import {prepareShell,disposeCutGeometry} from '../src/shellCut.js?v=270';
+import {makeSkin,contour,carve,shellPieces} from '../src/skinGeometry.js?v=270';
+import {skinPlans} from '../src/shellCutData.js?v=270';
 
 const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(4,2,2,1),material=new THREE.MeshBasicMaterial();
 root.add(new THREE.Mesh(geometry,material));
@@ -24,6 +24,12 @@ if(!split||split.areas.some((n,i)=>Math.abs(n-[7.5,.25,.25][i])>1e-4))throw Erro
 if(carve(skin,[loops[0],loops[0]]))throw Error('Overlapping panels');
 const {keep,pieces}=shellPieces(shell,plans,null);
 if(pieces.length!==2)throw Error('Missing panel');
+for(const mesh of [keep,...pieces.map(p=>p.mesh)]){
+  const lining=mesh.children.at(-1).geometry;
+  lining.computeBoundingBox();
+  if(lining.boundingBox.min.z>=-.01||Math.abs(lining.boundingBox.max.z)>1e-6)
+    throw Error('Cut must bridge the painted surface and recessed metal lining');
+}
 disposeCutGeometry(keep,...pieces.map(p=>p.mesh));
 geometry.dispose();material.dispose();
 export const results=['shortest path on a flat surface','separate panels','area conservation','overlap rejection'];
@@ -31,8 +37,8 @@ export const results=['shortest path on a flat surface','separate panels','area 
 // Real F40 car physics test (run in game page with Rapier initialized):
 // Two independent surface panels on the same car: roof (remove pre-race) + hood (release mid-race).
 import RAPIER from 'rapier3d';
-import {buildRapierCar} from '../src/car.js?v=269';
-import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=269';
+import {buildRapierCar} from '../src/car.js?v=270';
+import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=270';
 {
   const V=THREE.Vector3;
   const frame=s=>({s,pos:new V(s,0,0),T:new V(1,0,0),U:new V(0,1,0),R:new V(0,0,1)});
@@ -59,13 +65,13 @@ import {cloneWorkbenchBuild} from '../src/workbenchData.js?v=269';
     ray.set(new V(x,-3,z),new V(0,1,0));
     const h=ray.intersectObjects(carShell.meshes,false)[0];
     const face=carSkin.byMesh.get(h?.object)?.get(h?.faceIndex);
-    if(face==null||!carSkin.faces[face].locked)throw Error('F40 underfloor should be protected');
+    if(face==null||carSkin.faces[face].locked)throw Error('F40 underfloor should be editable');
     return {face,at:baseCar.rootGroup.worldToLocal(h.point.clone()).toArray()};
   }
   const bottom=[[-.2,-.22],[.18,-.22],[.18,.22],[-.2,.22]].map(([x,z])=>pickBottom(x,z));
-  if(contour(carSkin,bottom,true)||shellPieces(carShell,[{points:bottom,mode:'remove'}],null))
-    throw Error('A saved bottom cut must not remove the underfloor');
-  results.push('F40 underfloor protected in editor and saved layouts');
+  if(!contour(carSkin,bottom,true)||!shellPieces(carShell,[{points:bottom,mode:'remove'}],null))
+    throw Error('A saved bottom cut must remove the underfloor');
+  results.push('F40 underfloor editable in editor and saved layouts');
   const roofPanel={
     points:[[-0.20,-0.25],[0.08,-0.25],[0.08,0.25],[-0.20,0.25]].map(([x,z])=>pickTop(x,z)),
     mode:'remove',trigger:'time',threshold:5,
