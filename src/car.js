@@ -1,7 +1,7 @@
-import {fitSkin} from './skinRace.js?v=274';
-import {raceTray} from './shellTray.js?v=274';
-import {skinPlans,readShellCut} from './shellCutData.js?v=274';
-import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=274';
+import {fitSkin} from './skinRace.js?v=275';
+import {raceTray} from './shellTray.js?v=275';
+import {skinPlans,readShellCut} from './shellCutData.js?v=275';
+import {prepareShell,splitShell,disposeCutGeometry} from './shellCut.js?v=275';
 import * as scale from './scale.js?v=237';
 import {STRIDE,makeAero} from './aero.js?v=232';
 import {strokeLimiter,deployment,powerScale} from './deployment.js?v=248';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { createDraftFlow } from './draftFlow.js?v=220';
 import { WHEELS, MODS } from './parts.js?v=232';
 import { getContactShadowTexture, attachUnicornWallWings } from './fx.js?v=180';
-import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=274';
-import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=274';
+import { computeBuildPhysics, hasCustomWorkbenchBuild } from './workbenchData.js?v=275';
+import { buildExternalPartMesh } from './workbenchExternalsMesh.js?v=275';
 
 /**
  * Helper to create a flat-shaded angular BufferGeometry from a list of triangle/quad vertex arrays

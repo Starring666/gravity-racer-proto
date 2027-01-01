@@ -471,7 +471,10 @@ export function buildTrackSpline(id, pitCars = null, energyLane = null, energyHa
       const arc=THREE.MathUtils.clamp((phase-55)/160,0,1);
       curvature=Math.PI/160*(1-Math.cos(2*Math.PI*arc));
       const onWall=s<300;
-      const tilt=smoothC(45,115,phase)*(1-smoothC(148,225,phase));
+      // Let the turn carry cars outward before lifting the outside edge.
+      const tilt=onWall
+        ? smoothC(51,118,phase)*(1-smoothC(150,222,phase))
+        : smoothC(45,115,phase)*(1-smoothC(148,225,phase));
       bank=-(onWall?82:32)*Math.PI/180*tilt;
       widthMult=1.28+(onWall?2.8:.25)*tilt;
       slope=-.16*(smoothC(12,30,s)-smoothC(75,95,s))

@@ -1,6 +1,6 @@
 import {Vector3,Triangle,Group,MeshStandardMaterial,DoubleSide,FrontSide} from 'three';
-import {minHeap} from './skinHeap.js?v=274';
-import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=274';
+import {minHeap} from './skinHeap.js?v=275';
+import {addGeometry,partition,prepareShell,splitShell,disposeCutGeometry,isUnderfloor} from './shellCut.js?v=275';
 
 const metal=new MeshStandardMaterial({color:0xa9afb4,metalness:.90,roughness:.23,side:DoubleSide});
 const V=a=>new Vector3().fromArray(a);
